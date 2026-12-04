@@ -1,3 +1,14 @@
+## What's new in 1.3.0-beta.1
+
+- **Fable in the model menu.** Claude's most capable model is first in Claude's list, and you can pick it as a chat's
+  model or for parallel agents. Kural uses it only when you pick it yourself: Auto never chooses it, and neither does
+  switching to another model near a usage limit.
+- **The Projects bar is gone.** Kural is one project per window again, like VS Code: File > Open Folder, File > Open
+  Recent, File > New Window. The Explorer has its own icon again, and the views the Projects bar had taken go back to
+  it once. History (the clock on the chat's tab line) still has every chat from every workspace.
+- **Building Kural yourself:** `./install.sh` uses VSCodium's download again (about a minute). `./install.sh --source`
+  still builds VS Code from its source.
+
 ## What's new in 1.2.1-beta.6
 
 - **Design Mode, like Cursor's.** The pen button in the browser bar, left of the inspect button (or **Cmd+Shift+D**,
