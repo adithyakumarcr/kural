@@ -60,7 +60,7 @@ your next message, because which tools the model has is fixed when it starts.
 
 ## The model menu (bottom of the chat)
 
-- **Model.** **Auto** (the [[Model Router]] picks a model for each message), Claude's **Opus**, **Sonnet** or **Haiku**,
+- **Model.** **Auto** (the [[Model Router]] picks a model for each message), Claude's **Fable** (the most capable; only when you pick it: Auto never does), **Opus**, **Sonnet** or **Haiku**,
   **Google Gemini** and **ChatGPT (Codex)** models (see [[Google Gemini and ChatGPT]]), or a model **on this computer**
   (see [[Your Own Model]]). Only the AIs you've set up are listed; set one up in Get started or Kural Settings. A model
   on this computer is listed once you've downloaded one that can chat. You can switch in the middle of a

@@ -8,8 +8,7 @@
 #                the source, node_modules and the .deb live in the Docker volume kural-linux-work-<arch>, not in the repo.
 #                30-60 minutes natively; minutes to hours under emulation. Docker needs 8 GB of memory or more and about 40 GB of disk.
 #   live         installs that .deb in a fresh container and, under Xvfb + openbox (a small desktop), checks that the app
-#                opens a window and Kural's extension loads, then runs test/one-frame.live.js (never two windows shown, never
-#                none, same bounds, closing the shown one shows the last hidden one).
+#                opens a window and Kural's extension loads.
 #   shell        a shell in the container (repo at /repo, read-only; the volume at /work).
 #   build-image  (re)builds the Docker image from scripts/linux-container/Dockerfile (the other modes do it when it is missing).
 #   clean        removes this architecture's volume (the build, node_modules, the .deb): asks first, -y does not.

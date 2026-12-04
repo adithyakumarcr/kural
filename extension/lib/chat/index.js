@@ -58,8 +58,11 @@ function withNote(answers, questions, note) {
   return out;
 }
 
+// Fable (Claude Code's alias "fable") is the most capable, and only your own pick: Auto never chooses it (manualOnly,
+// lib/router/policy.js eligible), nor does switching near a limit.
 const MODELS = [
-  { id: "opus", label: "Opus", hint: "most capable" },
+  { id: "fable", label: "Fable", hint: "most capable", manualOnly: true },
+  { id: "opus", label: "Opus", hint: "deep reasoning" },
   { id: "sonnet", label: "Sonnet", hint: "fast and smart" },
   { id: "haiku", label: "Haiku", hint: "fastest" },
 ];
@@ -202,14 +205,8 @@ class ChatView {
       run: (cmd, args, env) => new Promise((res) => require("child_process").execFile(cmd, args,
         { env: { ...process.env, ...env }, timeout: 15000, windowsHide: true, cwd: os.tmpdir() }, (err, _o, stderr) => { if (err) log(`notify: ${cmd} failed: ${err.message}${stderr ? ` (${String(stderr).trim().slice(0, 200)})` : ""}`); res(!err); })),
       inApp: async (title, body) => (await vscode.window.showInformationMessage(`${title}. ${body}`, "Show")) === "Show",
-      // A card in another Kural window that's in front (lib/projects sets cardElsewhere): true = it was shown there.
-      elsewhere: (o) => this.cardElsewhere ? this.cardElsewhere(o) : false,
       log, platform: process.platform,
     });
-    // Set by lib/projects (the Projects bar): onChatsChanged() whenever what projectChats() reports may have changed;
-    // cardElsewhere({ tabId, title, body }) → Promise<boolean>.
-    this.onChatsChanged = null;
-    this.cardElsewhere = null;
     this.load();
   }
 
@@ -465,7 +462,7 @@ class ChatView {
     if (own && own.panel) { own.panel.reveal(); return; }
     if (own) { this.focusPane = own; this.postTo(own, { type: "focus" }); return; }
     if (pane) pane.activeId = id; else this._activeId = id;
-    tab.unread = false; tab.unseen = false;
+    tab.unread = false;
     this.clearNotice(id);   // (its notification, if any, is old news now)
     if (this.onChoice) try { this.onChoice(tab); } catch { /* (the status bar's own problem) */ }
     if (pane) this.postTo(pane, { type: "full", tab: this.viewTab(tab) });
@@ -560,67 +557,6 @@ class ChatView {
     this.save();
   }
 
-  // The Projects bar moves a chat to another project (lib/projects): it leaves this window but stays in History, and that
-  // project's window takes it in (adopt). Only a chat of this project with something in it that isn't working or waiting
-  // for you. false: it can't go now.
-  moveOut(id) {
-    const tab = this.tab(id);
-    if (!tab || tab.visiting || !tab.messages.length) return false;
-    const state = (this.projectChats().find((c) => c.id === id) || {}).state;
-    if (state === "run" || state === "ask") return false;
-    this.closeTab(id, true);
-    return true;
-  }
-  // A chat moved here from another project: like Continue here, a new conversation in this folder that's given the old
-  // one (Claude keeps conversations per folder), but with the same id, so History, its lesson and handoff notes follow it.
-  adopt(id, from) {
-    if (this.tab(id)) { this.activate(id); return true; }
-    const old = this.archive.read(id);
-    if (!old) return false;
-    this.clean(old);
-    const tab = { ...old, sessionId: newSessionId(), started: false, visiting: false, workspace: this.here, updatedAt: Date.now(),
-      carryOver: old.carryOver && old.carryOver.fork ? old.carryOver   // (a fork not sent yet keeps its own: "branches from that conversation")
-        : { from: from || (old.workspace && old.workspace.name) || "another project", text: ChatView.transcript(old) } };
-    const blank = this.tabs.find((t) => !t.messages.length && t.status === "idle" && !this.panes.some((p) => p !== this.cur() && p.activeId === t.id));
-    if (blank) this.tabs.splice(this.tabs.indexOf(blank), 1, tab); else this.tabs.push(tab);
-    this.archive.save(tab, this.card(tab));
-    this.activate(tab.id);
-    this.postHistory();
-    this.save();
-    return true;
-  }
-
-  // ---------- the Projects bar's History, moves to a project that isn't open, and forks (lib/projects) ----------
-  // The saved chats' cards (all projects); fromDisk: other windows may have saved some since.
-  historyCards(fromDisk = false) { return fromDisk ? this.archive.refresh() : this.archive.list(); }
-  // A saved chat, not open here, moved to another project's History without that project's window (adopt does it for a
-  // window that takes it in): same id, `home` ({key, name, open}) as its workspace, a fresh conversation given the old one.
-  rehome(id, home, from) {
-    if (this.tab(id) || !home) return false;
-    this.archive.refresh();
-    const old = this.archive.read(id);
-    if (!old) return false;
-    this.clean(old);
-    const tab = { ...old, sessionId: newSessionId(), started: false, visiting: false, workspace: home, updatedAt: Date.now(),
-      carryOver: old.carryOver && old.carryOver.fork ? old.carryOver
-        : { from: from || (old.workspace && old.workspace.name) || "another project", text: ChatView.transcript(old) } };
-    return this.archive.save(tab, this.card(tab));
-  }
-  // Fork: a copy of the whole recorded conversation (an open chat as it is now, else the saved one) as a NEW chat, saved in
-  // History under `home`; the original stays. The window of the project that gets it then adopts it. The new id, or null.
-  forkCopy(id, home) {
-    let src = this.tab(id);
-    if (!src) {
-      src = this.archive.read(id);
-      if (!src) return null;
-      this.clean(src); src.visiting = false;
-    }
-    const tab = forkConversation(src, src.messages.length - 1, { id: shortId(), sessionId: newSessionId() });
-    if (!tab) return null;
-    if (home) tab.workspace = home;
-    return this.archive.save(tab, this.card(tab)) ? tab.id : null;
-  }
-
   // Open the folder a visiting chat came from, in a new window.
   openWorkspaceOf(id) {
     const t = this.tab(id);
@@ -690,42 +626,6 @@ class ChatView {
     this.post({ type: "tabs", tabs: this.tabs.map((t) => this.summary(t)) });   // each pane gets its own activeId (post)
     for (const p of this.panes) if (p.panel) { const t = this.tab(p.activeId); p.panel.title = t ? t.title : "Kural chat"; }
     if (this.onTabs) try { this.onTabs(); } catch { /* (the caller's own problem) */ }
-    this.chatsChanged();
-  }
-
-  // ---------- the Projects bar (lib/projects) ----------
-  // Every change of a tab's state goes through postTabs (status, a card waiting or answered, a tab added, closed or renamed),
-  // so that tells the bar; unseen and the shown tab call it themselves.
-  chatsChanged() {
-    if (this.onChatsChanged) try { this.onChatsChanged(); } catch { /* (the bar's own problem) */ }
-  }
-  // The card a tab is waiting on, in a few words (notify.js says it the same way), or null.
-  askOf(tab) {
-    const last = tab.messages[tab.messages.length - 1];
-    const b = last && last.role === "assistant" ? (last.blocks || []).slice().reverse().find((x) => (x.k === "perm" || x.k === "question" || x.k === "split") && x.state === "pending") : null;
-    if (!b) return tab.status === "waiting" ? "Waiting for you" : null;
-    const text = b.k === "perm" ? notifyText("permission", { tool: b.tool, detail: b.detail, where: b.where, site: b.site, label: b.label }).body
-      : b.k === "question" ? notifyText("question", { question: ((b.questions || [])[0] || {}).question }).body
-      : `Split the work between ${(b.tasks || []).length} agents?`;
-    return text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text;
-  }
-  // This window's open chats in tab order, for the Projects bar: state run (answering), ask (a card waits for you), done
-  // (finished while you weren't looking: tab.unseen), idle. Chats from other workspaces (visiting) aren't this project's.
-  projectChats() {
-    return this.tabs.filter((t) => !t.visiting).map((t) => {
-      const ask = this.askOf(t);
-      const last = t.messages[t.messages.length - 1];
-      const state = ask ? "ask" : t.status !== "idle" || (last && last.role === "assistant" && last.running) ? "run" : t.unseen ? "done" : "idle";
-      return { id: t.id, title: t.title, state, ask: state === "ask" ? ask : null, doneAt: t.unseen ? t.doneAt || null : null, onScreen: this.onScreen(t.id),
-        empty: !t.messages.length };   // nothing sent yet: the Projects bar leaves it out
-    });
-  }
-  // The tab is in front of you (activated, its pane became visible, a click on its notification): nothing unseen about it.
-  markSeen(id) {
-    const t = this.tab(id);
-    if (!t || !t.unseen) return;
-    t.unseen = false;
-    this.postTabs(); this.save();
   }
 
   // History: every saved chat (all workspaces), with this window's open tabs as they are right now.
@@ -838,8 +738,6 @@ class ChatView {
     // The panel shown again: its chat's program back, ready for your next message (it may have stopped while idle).
     if (view.onDidChangeVisibility) view.onDidChangeVisibility(() => {
       const t = view.visible && this.tab(pane.activeId); if (t && t.status === "idle") this.warm(t);
-      if (view.visible) for (const p of pane.layout || [pane]) this.markSeen(p.activeId);
-      this.chatsChanged();   // (the Projects bar shows whether the chat is on screen)
     });
   }
 
@@ -933,7 +831,7 @@ class ChatView {
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "media", "chat-icon.svg");
     const pane = this.attach(panel.webview, "editor", panel, tabId);
     this.focusPane = pane;
-    panel.onDidChangeViewState((e) => { if (e.webviewPanel.active) this.focusPane = pane; if (e.webviewPanel.visible) this.markSeen(pane.activeId); this.chatsChanged(); });
+    panel.onDidChangeViewState((e) => { if (e.webviewPanel.active) this.focusPane = pane; });
     panel.onDidDispose(() => {
       this.listen.paneGone(pane);
       this.panes.splice(this.panes.indexOf(pane), 1);
@@ -1794,7 +1692,6 @@ class ChatView {
 
   // A new answer, empty for now.
   newReply(tab, routed) {
-    tab.unseen = false;   // (a new answer starts: the old "done" is old news)
     return { role: "assistant", blocks: [], running: true, t0: Date.now(), mode: tab.mode, model: tab.model, models: [tab.model], routing: routed, journal: { tools: [] } };
   }
 
@@ -2352,7 +2249,7 @@ class ChatView {
     if (!parent && (m.type === "stream_event" || m.type === "assistant") && !reply.running && tab.status === "idle" && !r.stale) {
       reply.running = true;
       delete reply.error;
-      tab.status = "running"; tab.unseen = false;
+      tab.status = "running";
       const last = reply.blocks[reply.blocks.length - 1];
       if (last && last.k === "text" && !/\n\n$/.test(last.text)) last.text += "\n\n";
       this.post({ type: "patch", tabId: tab.id, msg: this.patchOf(reply) });
@@ -2540,9 +2437,6 @@ class ChatView {
     } else if (reply.error !== "stopped") {
       log(`chat ${tab.id}: no notification: ${reply.notified ? "already notified for this answer" : queued ? "a queued message is answered next" : "carried on by another AI"}`);
     }
-    // Finished while you weren't looking: the Projects bar shows "done" until you open the chat. Not after Stop (that was you),
-    // not while a queued message is answered next or Auto carries the request on with another AI.
-    if (reply.error !== "stopped" && !queued && !retry && !this.shown(tab.id)) { tab.unseen = true; tab.doneAt = Date.now(); }
     this.finishTurn(tab, r);
     // The answer is done: Kural lets go of the browser tabs it used (its network stop is lifted; the tab is yours again).
     if (this.browserAi) this.browserAi.release(tab.id);
@@ -2851,7 +2745,7 @@ class ChatView {
       const { title, body } = notifyText(kind, { chat: tab.title, ...info });
       log(`chat ${tab.id}: notification (${kind}): ${title}; ${d.why}`);
       if (!this.notifier) { log("notify: no notifier"); return; }
-      return Promise.resolve(this.notifier.show({ id: `kural-chat-${tab.id}`, title, body, attention: ["permission", "question", "login"].includes(kind), tabId: tab.id }, () => this.showChat(tab.id)))
+      return Promise.resolve(this.notifier.show({ id: `kural-chat-${tab.id}`, title, body, attention: ["permission", "question", "login"].includes(kind) }, () => this.showChat(tab.id)))
         .then((route) => { log(`chat ${tab.id}: notification route: ${route}`); return route; });
     } catch (e) { log(`chat: notification failed: ${e.message}`); }
   }
@@ -3327,17 +3221,15 @@ class ChatView {
     vscode.window.setStatusBarMessage("Kural: added part of the lesson to the chat", 3000);
     return true;
   }
-  // This chat on screen, in its own editor or the side panel: a clicked notification, a lesson beside it, another window's request
-  // (the Projects bar). It's the one place that shows a chat, so it's also where "unseen" ends.
+  // This chat on screen, in its own editor or the side panel: a clicked notification, a lesson beside it.
   async showChat(id) {
     if (!this.tab(id)) return;
     const own = this.panes.find((p) => p.single && p.activeId === id);
-    if (own && own.panel) { own.panel.reveal(undefined, true); this.markSeen(id); return; }
+    if (own && own.panel) { own.panel.reveal(undefined, true); return; }
     // (Not shown anywhere yet: the side panel takes it. In a column of the side panel it's there already.)
     if (!own && !this.shown(id)) this.activate(id, this.side() || this.cur());
     await vscode.commands.executeCommand("kural.chat.focus");
     if (own) this.postTo(own, { type: "focus" });
-    this.markSeen(id);
   }
   // The chat shows in the editor area (dragged out of the panel): a lesson opens beside it instead of over it.
   inEditor(id) { return this.panes.some((p) => p.single && p.activeId === id && !!p.panel); }
@@ -3409,7 +3301,7 @@ function prettyServer(name) { return String(name).replace(/^claude[._ ]ai[_ ]/i,
 function shownModel(tab, id) { return isLocal(tab.model) ? localName(tab.model) : isClaude(tab.model) ? prettyModel(id) : String(id || "").replace(/^models\//, ""); }
 
 function prettyModel(id) {
-  const m = id.match(/claude-(opus|sonnet|haiku)-(\d+)-(\d+)/i);
+  const m = id.match(/claude-(fable|opus|sonnet|haiku)-(\d+)-(\d+)/i);
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : id;
 }
 

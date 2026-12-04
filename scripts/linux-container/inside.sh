@@ -66,9 +66,6 @@ case "$MODE" in
       WINS="$(xdotool search --onlyvisible --pid "$APP_PID" 2>/dev/null | wc -l | tr -d " ")"
       echo "       X11 windows of the app visible: $WINS"
       kill "$APP_PID" 2>/dev/null || true; sleep 3; pkill -KILL -f -- "--user-data-dir $UD" 2>/dev/null || true
-      # 2. One-frame windows.
-      echo "== one-frame windows (test/one-frame.live.js)"
-      node /work/src/test/one-frame.live.js
     '
   ;;
 

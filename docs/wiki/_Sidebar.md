@@ -2,7 +2,6 @@
 
 - [[Getting Started]]
 - [[Chat]]
-- [[Projects]]
 - [[Parallel Agents]]
 - [[Fix with Kural]]
 - [[Rules]]

@@ -48,7 +48,7 @@ function fixture(extra = {}) {
 
   await check("the agents' model: yours for the chat's AI (kept per AI), else that AI's lightest", async () => {
     const { chat, tab } = fixture();
-    assert.deepStrictEqual(chat.workerModels(tab).map((m) => m.id), ["opus", "sonnet", "haiku"]);
+    assert.deepStrictEqual(chat.workerModels(tab).map((m) => m.id), ["fable", "opus", "sonnet", "haiku"]);
     assert.strictEqual(chat.workersFor(tab), "haiku");
     await chat.handle({ type: "setWorkers", tabId: tab.id, model: "sonnet" });
     assert.strictEqual(chat.workersFor(tab), "sonnet");

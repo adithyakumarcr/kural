@@ -7,10 +7,8 @@ of the patch that doesn't).
 
 ## Numbers
 
-| Range | What |
-|---|---|
-| 0100-0199 | window management (one-frame windows) |
-| 0200-0299 | the Projects bar's ports of `scripts/rebrand.py` patches |
+There are none at the moment: the one-frame windows (0100-0102) and the Projects bar's ports (0200-0203) were removed
+with the Projects bar (Dec 2026). Number a new one from 0100, by topic, leaving gaps for later ones.
 
 Name a patch `NNNN-what-it-does.patch`. Its name goes into the app's `product.json` (`kuralSource.patches`), and
 `rebrand.py` skips the patches that are already in the source when `kuralSource` is there.

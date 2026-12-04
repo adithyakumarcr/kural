@@ -30,8 +30,6 @@ On top of that, Kural adds:
 - **Tab Completion.** Grey suggestions as you type; **Tab** accepts. Change a name, and Kural offers to change it in
   the other files that use it.
 - **Inline edit (Ctrl+K).** Select code, say what to change, review it red/green.
-- **Projects.** The first tab in the left bar lists your projects, each in its own color, with their chats (working,
-  waiting for you, finished) and a History of earlier ones; one click brings a project forward or opens it.
 - **Parallel agents.** A big request split between agents that work at the same time, each in its own copy of the
   project, on a cheaper model you pick; Kural merges their work.
 - **Fix with Kural, Rules, Agent Review.** One click from an error or a failed command to the chat; project rules in
@@ -195,7 +193,7 @@ Also in the chat:
 - **Send while it works.** Enter while an answer runs doesn't stop it: your message is queued and the AI takes it in
   at its next step, inside the same answer ("You added this while it worked"), or answers it right after. **Stop** (or
   Esc) stops the answer and puts a queued message back into the box.
-- **Model and intensity.** The model menu (with a search box) has Claude's Opus / Sonnet / Haiku, Google Gemini and
+- **Model and intensity.** The model menu (with a search box) has Claude's Fable / Opus / Sonnet / Haiku (Fable only when you pick it: Auto never does), Google Gemini and
   ChatGPT (Codex) models, or a model on your computer, and Low → Max. Its **Auto** switch lets the Model Router pick the
   model and the intensity for each message. You can switch in the middle of a conversation; the new model gets the
   conversation so far.
@@ -264,21 +262,6 @@ it to your chat message ("Fix this."); with two or more problems in the file the
 file with Kural**. When a command fails in the terminal, **Fix with Kural** shows in the status bar for 15 seconds and
 adds the command, its exit code and its last 8,000 characters of output. Nothing is sent until you press Send.
 More: [docs/wiki/Fix-with-Kural.md](docs/wiki/Fix-with-Kural.md).
-
-### Projects
-
-The first tab in the left bar lists your projects (**Pinned**, **Open**, **Recent**) as folders, each in its own color,
-with its chats under it: a spinner while one works, an orange dot while it waits for you, a blue dot when it finished
-and you haven't seen it. Under them, a folded **History** holds the project's earlier chats (**Clear all** on its
-heading deletes them, after asking). Click a project to bring its window forward (or open it), a chat to show it there.
-Right-click a chat to **Rename** it (or F2), **Fork to** or **Move to** another open project (point at either and the
-open projects show right under it), or **Delete** it; or drag it onto another project to move it. The red **×** closes a
-project (after asking, naming chats that are working); **+** opens a folder, clones a repository or makes a new empty
-project with Git. The Explorer's views are in the same side bar, under Projects (**Ctrl+Shift+E**). The icon shows a
-number and the status bar says "N projects need a look" for finished or waiting chats in your other projects; a chat
-finishing in another window shows a small card in the window you're in. When you build Kural yourself, every project
-keeps its window but they share one frame: switching keeps the place and size, and the chats you left keep running.
-More: [docs/wiki/Projects.md](docs/wiki/Projects.md).
 
 ### Rules
 
@@ -441,7 +424,7 @@ On a Mac, use **Cmd** where it says Ctrl, except for the chat shortcuts marked *
 | **Ctrl+Alt+Space** | Tab Completion on/off *(Ctrl on Mac too)* |
 | **Ctrl+Alt+A** | Ask |
 | **Ctrl+Shift+F** / **Ctrl+Shift+H** | search / replace in your files |
-| **Ctrl+Shift+E** | the Explorer's files (under Projects) |
+| **Ctrl+Shift+E** | the Explorer's files |
 | In the Ctrl+K box: **Alt+Enter** / **Ctrl+L** | quick question / send to the chat |
 | In the chat: **Ctrl+Alt+V** | voice input |
 | **Ctrl+Shift+D** (a browser tab in front) | Design Mode on / off |
@@ -476,8 +459,8 @@ No GitHub needed: one command builds Kural from the code in this folder and inst
 (a Mac with Apple Silicon, or Ubuntu / Debian):
 
 ```bash
-./install.sh            # build and install (on a Mac it opens Kural when done); VS Code is built from its source
-./install.sh --quick    # the same with VSCodium's download instead (about a minute; no one-frame project windows)
+./install.sh            # build and install with VSCodium's download (about a minute; on a Mac it opens Kural when done)
+./install.sh --source   # the same, but VS Code is built from its source with Kural's patches (30-60 minutes the first time)
 ./install.sh --ext      # changed only files in extension/? put them into the installed Kural in a few seconds
 ./install.sh --no-open  # don't open Kural afterwards (Mac)
 ./install.sh --fresh    # install like a new user: your Kural settings and chats go to a backup folder first
@@ -485,13 +468,12 @@ No GitHub needed: one command builds Kural from the code in this folder and inst
                         # Codex and Antigravity logged out, macOS permissions for Kural reset; asks first
 ```
 
-`./install.sh` builds VS Code from its source with Kural's patches (below): the first time 30 to 60 minutes, later about
-5. With `--quick` it downloads VSCodium instead, and the platform's patched Electron runtime (about 120–150 MB extra,
+`./install.sh` downloads VSCodium, and the platform's patched Electron runtime (about 120–150 MB extra,
 cached in `downloads/`). Builds verify the VSCodium pins in `codium.lock` and the Electron pins in
 `vendor/electron-runtime.json`; a mismatch stops the build. The runtime replacement keeps the editor core,
 bundle identities and vendor security fuses. A weekly job (`upstream-check`) updates both pins when VSCodium or
 Electron publish a newer version (`scripts/update-codium.sh`, `scripts/update-electron.py`), builds it and opens a
-pull request. After that, a `--quick` build takes about a
+pull request. After that, a build takes about a
 minute. On a Mac you need Apple's command-line tools once (`xcode-select --install`). `install.sh` sets up
 everything else itself. After `--ext` on Ubuntu, reload the window (**Developer: Reload Window**). On a Mac,
 Kural restarts.
@@ -505,13 +487,11 @@ The separate build scripts, if you only want the files in `dist/`:
 | Windows (built on Linux) | `./build-win.sh` | `dist/Kural-*-windows-x64-setup.exe` + portable `.zip` (needs `nsis`, `node`; signed when a code signing certificate is set up: [docs/windows-signing.md](docs/windows-signing.md)) |
 
 **Building from source.** Kural can also build VS Code from its own source and apply Kural's patches
-(`patches/kural/`) instead of editing a finished VSCodium download. On a Mac or Ubuntu (x64) `./install.sh` does that by
-default (one window for all your projects needs it; `./install.sh --quick` uses VSCodium's download), or
-`KURAL_SOURCE=1 ./build-mac.sh` / `KURAL_SOURCE=1 ./make-deb.sh`. The first build takes 30 to 60 minutes (later ones about
+(`patches/kural/`, none at the moment) instead of editing a finished VSCodium download: on a Mac or Ubuntu (x64)
+`./install.sh --source`, or `KURAL_SOURCE=1 ./build-mac.sh` / `KURAL_SOURCE=1 ./make-deb.sh`. The first build takes 30 to 60 minutes (later ones about
 5) and needs Node at VS Code's `.nvmrc` version, Python and a compiler (Apple's command-line tools; on Ubuntu `install.sh`
 installs the packages).
-Windows still uses the download. The Mac build and its one-frame project windows were checked in a running app
-(`node test/one-frame.live.js`); the Ubuntu build was built and started in Docker (`scripts/linux-container/`), not yet on
+Windows still uses the download. The Ubuntu build was built and started in Docker (`scripts/linux-container/`), not yet on
 a real Ubuntu computer. Details:
 [the wiki page](docs/wiki/Building-from-Source.md) and
 [the design](docs/superpowers/specs/2026-10-24-vscode-source-build-design.md).
@@ -571,7 +551,6 @@ extension/            the Kural extension (plain JavaScript, no build step)
                       archive.js (History), attachments, tickets, changes
   lib/split/          parallel agents: agent.js (the lead, the agents, the merge), worktrees.js (git), plan.js (prompts)
   lib/fix/            Fix with Kural: core.js (the text, no vscode), index.js (light bulb, terminal button)
-  lib/projects/       Projects bar: status.js (each window's status file and inbox), model.js (the list), index.js (view, clicks, card)
   lib/rules/          Rules (.kural/rules): the rule files and what each message gets
   lib/agent-review/   Agent Review: a read-only agent reviews your uncommitted changes, findings as comments
   lib/tab/            Tab Completion: completion.js (editor), terminal.js (terminal, plain words), local.js
