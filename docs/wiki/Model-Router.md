@@ -18,7 +18,7 @@ What each profile asks for, by task size (1 light, 2 balanced, 3 most capable):
 | Balance | 1 | 2 | 3 |
 | Intelligence | 2 | 3 | 3 |
 
-Auto then takes the **lightest model that has that level**. Levels come from the model's name and the description its program gives: Claude Haiku, Gemini Flash and Codex's "fast and affordable" models are light; Sonnet and most models balanced; Opus, Gemini Pro and models described as "most capable", "frontier" or "flagship" the most capable. Models described as "legacy" or "older" lose close calls. Adjust a level with `kural.modelRouter.modelPreferences`. When no model of the needed level is set up, Auto uses the most capable one there is and says so.
+Auto then takes the **lightest model that has that level**. Levels come from the model's name and the description its program gives: Claude Haiku, Gemini Flash and Codex's "fast and affordable" models are light; Sonnet and most models balanced; Opus, Gemini Pro and models described as "most capable", "frontier" or "flagship" the most capable. Models described as "legacy" or "older" lose close calls. Adjust a level with `kural.modelRouter.modelPreferences`. Claude's **Fable** is never picked by Auto (not even near a limit): pick it yourself in the model menu. When no model of the needed level is set up, Auto uses the most capable one there is and says so.
 
 Older settings and chats saying Balanced, Speed or Quality keep working (they mean Balance, Cost and Intelligence). Capability checks come first: models that aren't set up, and ones that can't take the request's images or PDFs, parallel agents, a device, connectors or (in Agent mode) commands, are left out.
 

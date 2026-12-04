@@ -90,7 +90,8 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   answer and press Ask (beside Add to chat) to ask a quick question about it right under the answer; a fast model answers
   (Haiku, or the lightest Gemini model, or your own model; not ChatGPT, which can't be limited to answering), without tools. It's separate from the conversation (the
   chat's AI never sees it, it doesn't wait for or stop the main answer) and saved with the answer; follow-ups in the same
-  box remember it; Add to chat under a side answer brings that Q&A into your message. Model menu (bottom of the chat): a search box and an Auto switch (Model Router; its profile shows only while Auto is on), Claude's Opus/Sonnet/Haiku, Google Gemini and
+  box remember it; Add to chat under a side answer brings that Q&A into your message. Model menu (bottom of the chat): a search box and an Auto switch (Model Router; its profile shows only while Auto is on), Claude's Fable/Opus/Sonnet/Haiku (Fable, the most capable, only
+  when you pick it: Auto never does), Google Gemini and
   ChatGPT (Codex) models (only the AIs you've set up), or a model on this computer (once you have one that can chat).
   The gear beside each name opens its settings: Auto's opens the Model Router; Claude's, Gemini's, ChatGPT's and your
   own model's open Kural Settings at that AI's page (where its connectors are, when to switch away near a limit); intensity Low to Max (hidden while Auto is on: the router picks it with the model; for Gemini it picks the model's thinking
@@ -106,8 +107,8 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   the next message). Parallel agents (like Cursor's): the model menu's "Split big tasks" (Agent and Auto, in a Git
   repository, not with a model on this computer): the chat's model plans the request read only and splits it into up to
   four independent tasks; a small request isn't split (it answers by itself). A plan card shows each agent's task, the
-  files it plans to change and its model: your default from the menu's "Agents use" row (the chat's AI's models: Opus,
-  Sonnet, Haiku for Claude; ChatGPT's or Gemini's for those), changeable per agent; Go ahead, Stop, or write what to
+  files it plans to change and its model: your default from the menu's "Agents use" row (the chat's AI's models: Fable,
+  Opus, Sonnet, Haiku for Claude; ChatGPT's or Gemini's for those), changeable per agent; Go ahead, Stop, or write what to
   change (it plans again). Auto doesn't ask. The agents work at the same time, each in its own git worktree of your files
   as they are (uncommitted ones too), shown as cards; they never touch your files. Kural merges their work (a conflict
   goes to the lead) and brings the result into the project through the usual checkpoint (Files changed, Undo, Restore
@@ -196,39 +197,9 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   model and looks harder. It only reads: nothing is changed. Each finding shows as a comment on its line with "Fix in
   Chat" (adds the finding to your message, then you press Send) and "Dismiss"; "Clear Review Comments" removes them.
 - Debug mode was removed (27 Oct 2026): ask for a bug fix in Agent mode. A chat that was in Debug goes on in Agent.
-- Projects: the first tab in the left bar (a folder-library icon) lists every project with a Kural window (one window
-  per project), like ChatGPT's project list: a folder per project with its chats under it (five, then
-  "Show N more"); each project's name and folder have their own color (the same every time; softer for a Recent one);
-  the project in this window is bold, the folder is in the tooltip. The Explorer's views (files, Open Editors, NPM
-  Scripts; Outline and Timeline start hidden) are in the same side bar, below Projects (Ctrl/Cmd+Shift+E goes there):
-  there is no separate Explorer icon; drag a view's title to reorder them. At a chat's end: a spinner while it
-  works, an orange dot while it waits for you (the question in the tooltip), a blue dot and bold title when it finished
-  and you haven't seen it; a chat with nothing sent yet ("New chat") isn't listed. Click a project's folder icon to fold
-  its chats (a folded one shows its chats' marks on its own row). Three headings: Pinned (the pin on a row; kept for
-  every window), Open, and Recent (VS Code's Open Recent, folders on this computer only). The search button in its title bar opens a box that finds a project or a
-  chat (Esc closes it). Click an open project and its window comes forward;
-  click a Recent (or pinned, not open) one and it opens in this window, like File > Open Recent (if a chat here is
-  working or waiting, Kural asks first: Open Here stops it, or Open in New Window); click a chat and that window shows it. The red cross on an open project closes it after asking (working chats are
-  named and stop; chats stay in History); the red bin on a Recent one removes it from Recent. Right-click a chat: Rename
-  (also F2: the title becomes a box; a History chat has Open instead), Fork to › and Move to › (pointing at one, or a click,
-  opens the list of open projects right under it in the menu; Fork copies the chat into the project you pick, its own
-  too) and Delete (asks first; also removes
-  it from History); right-click a project: Pin/Unpin, Close Project or Remove from Recent. Each project has a folded
-  History of its saved chats; pointing at its heading shows "Clear all", which deletes all of them after asking (the open
-  chats stay). Drag a chat onto another project (its name, its chats or its History) to move it
-  there: it keeps its messages and History, and its next message starts a new conversation in that folder that's given
-  the whole chat (like Continue here); a working or waiting chat can't be moved. + has Open folder, Clone Git
-  repository and "New empty project (with Git)", which asks for a name and a place, makes the folder, runs git init and
-  opens it. The icon in the left bar shows a number for finished-and-unseen and waiting chats in other projects, and the
-  status bar says "N projects need a look" while that is so (click it to open Projects). When a chat finishes in a window
-  that isn't the one in front, the window in front shows a small card ("Go to weld-sim") instead of a system notification
-  (the notifications setting still decides whether anything is shown). With a Kural built from VS Code's source, switching
-  projects keeps one window frame: the new project's window appears in the same place and size, no reload, and the chats
-  in the window you left keep running (setting kural.window.oneFrame). Choosing Open after a Git clone opens a
-  new window like that too, and a window you can't see that needs to ask something (Save changes?) comes forward first.
-  Show Next Window and Show Previous Window switch between them on every system (Mac: Cmd+\` and Shift+Cmd+\`; Windows
-  and Linux: Ctrl+Alt+. and Ctrl+Alt+, also "Show Next/Previous Window in Frame" in the Command Palette). On Linux with Wayland a window's place can't be set, so the new one keeps only
-  the old one's size and state. Projects and this source build are meant for Windows, Linux and the Mac.
+- The Projects bar was removed (Dec 2026), with one window frame for several projects: Kural is one project per window,
+  like VS Code (File > Open Folder, File > Open Recent, File > New Window). The Explorer has its own icon again. Every chat
+  from every workspace is still in History (the clock on the chat's tab line).
 - Source Control panel: the sparkle button in the commit message box writes a short commit message (at most 200
   characters: a subject line, maybe a line or two more) from your staged changes (or all changes), in the style of your
   recent commits, with the chat's model; edit it and commit as usual.

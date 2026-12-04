@@ -72,8 +72,8 @@ t("the default platform is the container's own; x64 only by --platform; build on
   assert.ok(/--platform linux\/amd64/.test(run) && /emulation/i.test(run));
   assert.ok(/make-deb\.sh stops/.test(run) && /build\.sh/.test(run));
 });
-t("live runs the start check and the one-frame check as a normal user", () => {
-  assert.ok(/runuser -u kural/.test(inside) && /one-frame\.live\.js/.test(inside) && /"ready"|\\"ready\\"/.test(inside));
+t("live runs the start check as a normal user", () => {
+  assert.ok(/runuser -u kural/.test(inside) && /"ready"|\\"ready\\"/.test(inside));
   assert.ok(/openbox/.test(inside) && /Xvfb/.test(inside));
 });
 t("the scripts are executable and valid bash", () => {

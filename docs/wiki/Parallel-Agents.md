@@ -7,7 +7,7 @@ build the parts at the same time, each in its own copy of the project, and Kural
 ## Turn it on
 
 Open the chat's model menu and tick **Split big tasks** under **Parallel agents**. Below it, **Agents use** is the model
-the agents get by default: one of the chat's AI's models (Opus, Sonnet or Haiku for Claude; ChatGPT's or Gemini's
+the agents get by default: one of the chat's AI's models (Fable, Opus, Sonnet or Haiku for Claude; ChatGPT's or Gemini's
 models for those). Kural remembers it for each AI. The model button then says "· Parallel".
 
 It works in **Agent** and **Auto** modes, in a project that is a **Git repository**, with Claude, ChatGPT (Codex) and

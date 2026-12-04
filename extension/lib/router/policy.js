@@ -27,9 +27,10 @@ function needTier(profile, task) {
   if (p === "cost") return ["edit", "review"].includes(task.intent) ? 2 : 1;
   return 2;
 }
-// Auto picks from the AIs with accounts (Claude, Gemini, Codex): never a model on this computer, never a Tab-only one.
+// Auto picks from the AIs with accounts (Claude, Gemini, Codex): never a model on this computer, never a Tab-only one,
+// never one you can only pick yourself (Claude's Fable).
 function eligible(models, request) {
-  return models.filter((m) => m.ready && !m.completionOnly && !m.local && !excludedModel(m.id) &&
+  return models.filter((m) => m.ready && !m.completionOnly && !m.local && !m.manualOnly && !excludedModel(m.id) &&
     (!request.provider || m.providerId === request.provider) &&
     (!request.split || m.split) && (!request.device || m.device) &&
     (!request.images || m.images) && (!request.pdf || m.pdf) &&
