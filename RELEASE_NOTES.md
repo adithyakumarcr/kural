@@ -1,3 +1,7 @@
+## Not released yet
+
+- Kural is built on VSCodium 1.143.17232 with Electron 43.9.1: the latest editor and browser security fixes.
+
 ## What's new in 1.3.0-beta.1
 
 - **Fable in the model menu.** Claude's most capable model is first in Claude's list, and you can pick it as a chat's
