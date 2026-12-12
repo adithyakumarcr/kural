@@ -1,5 +1,7 @@
 # Downloaded / built files (make-deb.sh recreates them)
 /codium.deb
+/codium.deb.part
+/*.zip.part
 /dist/
 /pkg/
 /root/

@@ -38,9 +38,14 @@ PYEOF
 )"
 else
   # 0. Download VSCodium (the open-source build of VS Code) if we don't have it yet
+  # A file left from an earlier run is used only if it is whole; one cut short (curl stopped) is fetched again.
+  if [ -f codium.deb ] && ! ./scripts/check-codium.sh "codium_${CODIUM_VER}_amd64.deb" codium.deb >/dev/null; then
+    echo "The VSCodium download from an earlier run is incomplete or wrong: downloading it again"; rm -f codium.deb
+  fi
   if [ ! -f codium.deb ]; then
     echo "Downloading VSCodium $CODIUM_VER ..."
-    curl -fL -o codium.deb "https://github.com/VSCodium/vscodium/releases/download/$CODIUM_VER/codium_${CODIUM_VER}_amd64.deb"
+    # (to a .part file first: an interrupted download never looks like a finished one)
+    curl -fL -o codium.deb.part "https://github.com/VSCodium/vscodium/releases/download/$CODIUM_VER/codium_${CODIUM_VER}_amd64.deb" && mv codium.deb.part codium.deb || { rm -f codium.deb.part; echo "Downloading VSCodium failed."; exit 1; }
   fi
   ./scripts/check-codium.sh "codium_${CODIUM_VER}_amd64.deb" codium.deb || exit 1   # (also a file left from an earlier run)
   VER="$(python3 -c 'import json;print(json.load(open("extension/package.json"))["version"])')+$(dpkg-deb -f codium.deb Version)"

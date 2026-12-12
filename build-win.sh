@@ -34,9 +34,14 @@ if [ "${KURAL_SOURCE:-0}" = 1 ]; then
   rm -rf "$WORK" && mkdir -p "$APP"
   cp -a build/vscode-out/win32-x64/. "$APP/"
 else
+  # A file left from an earlier run is used only if it is whole; one cut short (curl stopped) is fetched again.
+  if [ -f "$SRC" ] && ! ./scripts/check-codium.sh "$(basename "$SRC")" "$SRC" >/dev/null; then
+    echo "The VSCodium download from an earlier run is incomplete or wrong: downloading it again"; rm -f "$SRC"
+  fi
   if [ ! -f "$SRC" ]; then
     echo "Downloading VSCodium $CODIUM_VER for Windows (x64) ..."
-    curl -fL -o "$SRC" "https://github.com/VSCodium/vscodium/releases/download/$CODIUM_VER/VSCodium-win32-x64-$CODIUM_VER.zip"
+    # (to a .part file first: an interrupted download never looks like a finished one)
+    curl -fL -o "$SRC".part "https://github.com/VSCodium/vscodium/releases/download/$CODIUM_VER/VSCodium-win32-x64-$CODIUM_VER.zip" && mv "$SRC".part "$SRC" || { rm -f "$SRC".part; echo "Downloading VSCodium failed."; exit 1; }
   fi
   ./scripts/check-codium.sh "$(basename "$SRC")" "$SRC" || exit 1   # (also a file left from an earlier run)
   rm -rf "$WORK" && mkdir -p "$APP"
