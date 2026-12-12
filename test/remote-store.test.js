@@ -121,6 +121,13 @@ check("protect: files inside, folders that contain it, commands that name it", (
     assert.ok(p.named(cmd), cmd);
   for (const cmd of ["npm test", "ls ~/.kural/agy-gate", "cat ~/project/config.json", "echo kural remote"])
     assert.ok(!p.named(cmd), cmd);
+  // The folder's name written as text in backticks (a pull request's words through a heredoc, a document) isn't a read.
+  for (const cmd of ["python3 - <<'EOF'\nbody = \"State only in `~/.kural/remote` (0700/0600).\"\nEOF",
+    "cat > notes.md <<'EOF'\nKeys live in `~/.kural/remote/config.json` and `$HOME/.kural`.\nEOF", "git commit -m 'docs: `~/.kural/remote`'"])
+    assert.ok(!p.named(cmd), cmd);
+  // Backticks around a real command, or a read next to a mention, still count.
+  for (const cmd of ["echo `cat ~/.kural/remote/config.json`", "x=`$(cat<~/.kural/remote/config.json)`", "echo `~/.kural/remote` && cat ~/.kural/remote/state.json"])
+    assert.ok(p.named(cmd), cmd);
 });
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

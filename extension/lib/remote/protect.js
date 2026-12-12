@@ -15,8 +15,13 @@ function make({ home = os.homedir() } = {}) {
   // A folder that contains Remote's folder: a search that walks it (Grep, Glob, find, rg) reads the keys too.
   const walksInto = (folder) => !!folder && within(dir, [expand(folder)]);
   // A command that names Remote's folder, or ~/.kural with a wildcard or on its own. $HOME, ~ and the real path count.
+  // Not a name written as text in backticks (`~/.kural/remote` in a pull request's or a document's words, written
+  // through a heredoc): in a shell, backticks around a bare path would run that path as a program, which reads nothing,
+  // and in a quoted heredoc they're just text. It asked about such a mention while Adithya was away (12 Dec 2026).
+  // Backticks around anything more ($(…), a command with spaces) still count.
   const named = (command) => {
-    const c = String(command || "").replace(/\$\{?HOME\}?/g, home).replace(/(^|[\s"'=:])~(?=[\\/]|\s|$)/g, `$1${home}`);
+    const text = String(command || "").replace(/`[~$\w.{}\/\\-]+`/g, " ");
+    const c = text.replace(/\$\{?HOME\}?/g, home).replace(/(^|[\s"'=:])~(?=[\\/]|\s|$)/g, `$1${home}`);
     const forms = new Set([dir, real(dir)].map((d) => d.replace(/\\/g, "/")));
     const flat = c.replace(/\\/g, "/");
     if ([...forms].some((d) => flat.includes(d))) return true;
