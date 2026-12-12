@@ -60,7 +60,11 @@ function stateLine(st) {
   return `Working${since}. Last step: ${step(st.tool)}.`;
 }
 
-const quote = (t, max = 200) => { const c = filter.check(t, { max }); return c.ok ? `\n"${c.text}"` : ""; };
+const LEFT_OUT = { type: "they aren't a picture, a PDF or a text file", big: "they're over 20 MB", broken: "they couldn't be downloaded" };
+const MODE_NOTE = { agent: " It's in Multi-agent mode: commands wait for you at the computer.", plan: " It's in Plan mode: it plans and changes nothing.",
+  ask: " It's in Ask mode: it answers and changes nothing." };
+const withFiles = (n) => n ? `, with ${count(n, "file", "files")}` : "";
+const rows = (d) => (d.options || []).map((o, i) => [{ label: o, key: d.keys[i] }]);
 
 // kind → (data) → { text, buttons? }. data's fields are already safe (built by say()).
 const BUILD = {
@@ -73,11 +77,23 @@ const BUILD = {
   unlocked: (d) => ({ text: `Unlocked for ${d.hours || 48} hours.` }),
   badCode: (d) => ({ text: `That code didn't work. ${count(d.left, "try", "tries")} left before Kural Remote turns off.` }),
   turnedOff: (d) => ({ text: `${STOPPED_WHY[d.why] || STOPPED_WHY.other} Turn it on again at the computer.` }),
-  confirmStart: (d) => ({ text: `Start this in ${d.project || "the project"}?${quote(d.request)}`, buttons: d.keys ? [[{ label: "Start", key: d.keys.yes }, { label: "Cancel", key: d.keys.no }]] : undefined }),
-  confirmAdd: (d) => ({ text: `Add this to the running request?${quote(d.request)}`, buttons: d.keys ? [[{ label: "Add", key: d.keys.yes }, { label: "Cancel", key: d.keys.no }]] : undefined }),
-  started: () => ({ text: "Started. I'll message you when it's done or needs you." }),
-  added: () => ({ text: "Added. It's taken in at the next step." }),
-  cancelled: () => ({ text: "Cancelled. Nothing was sent." }),
+  started: (d) => ({ text: `Started${withFiles(d.files)}. I'll message you when it's done or needs you.` }),
+  added: (d) => ({ text: `Added to the running request${withFiles(d.files)}. It's taken in at the next step.` }),
+  leftOut: (d) => ({ text: `Left out ${count(d.left, "file", "files")}: ${LEFT_OUT[d.why] || LEFT_OUT.broken}.` }),
+  tooBig: () => ({ text: "That file is over 20 MB, Telegram's limit for bots. Send a smaller one." }),
+  fileType: () => ({ text: "From the phone Kural takes photos, PDFs, and text or code files. Send it as one of those." }),
+  model: (d) => ({ text: `The phone's chat uses ${d.current || "its own model"}. Pick another:`, buttons: rows(d) }),
+  modelSet: (d) => ({ text: `The phone's chat now uses ${d.current || "the model you picked"}.` }),
+  noModels: () => ({ text: "There's no other model to pick: set up an AI at the computer." }),
+  chats: (d) => ({ text: `Talking to: ${d.current || "a new chat"}. Pick a chat:`, buttons: rows(d) }),
+  chatSet: (d) => ({ text: `Now talking to ${d.current || "that chat"}.${MODE_NOTE[d.mode] || ""}` }),
+  noChats: () => ({ text: "There are no other chats open in this window. Send /new for a new one." }),
+  undoAsk: (d) => ({ text: `Undo the last answer's changes to ${count(d.changes, "file", "files")}?`, buttons: d.keys ? [[{ label: "Undo", key: d.keys.yes }, { label: "Keep", key: d.keys.no }]] : undefined }),
+  undone: (d) => ({ text: `Put back ${count(d.changes, "file", "files")} as they were before the last answer.` }),
+  kept: () => ({ text: "Kept the changes." }),
+  nothingToUndo: () => ({ text: "The last answer has no changes to undo." }),
+  undoBusy: () => ({ text: "It's still working: send /stop first, then /undo." }),
+  undoFailed: () => ({ text: "Couldn't undo the changes. Check Kural at the computer." }),
   done: (d) => {
     const files = d.changes ? `${count(d.changes, "file", "files")} changed` : "No files changed";
     const commands = d.commands ? `, ${count(d.commands, "command", "commands")} run` : "";
@@ -95,7 +111,7 @@ const BUILD = {
   expired: () => ({ text: "That button has expired." }),
   answerSent: () => ({ text: "Answer sent." }),
   answeredAtComputer: () => ({ text: "Answered at the computer." }),
-  unknown: () => ({ text: "I don't know that one. Send /status, /new, /stop, /unlock or /lock, or just write your request." }),
+  unknown: () => ({ text: "I don't know that one. Send /status, /model, /chats, /new, /undo, /stop, /unlock or /lock, or just write your request." }),
   tooLong: () => ({ text: "That's too long for one request: keep it under 4,000 characters." }),
   notReady: (d) => ({ text: NOT_READY[d.why] || NOT_READY.other }),
   newChat: () => ({ text: "The next request starts a new chat." }),
@@ -113,11 +129,17 @@ function clean(kind, data = {}) {
   if (data.bot) d.bot = filter.name(data.bot);
   if (data.project) d.project = filter.name(data.project);
   if (data.branch) d.branch = filter.name(data.branch, { slash: true });
-  for (const k of ["hours", "left", "ms", "changes", "commands", "unlockedHours"]) if (data[k] != null) d[k] = num(data[k]);
-  for (const k of ["why", "what", "category"]) if (typeof data[k] === "string") d[k] = data[k];
+  for (const k of ["hours", "left", "ms", "changes", "commands", "unlockedHours", "files"]) if (data[k] != null) d[k] = num(data[k]);
+  for (const k of ["why", "what", "category", "mode"]) if (typeof data[k] === "string") d[k] = data[k];
+  if (data.current) { const c = filter.check(data.current, { max: 60 }); if (c.ok) d.current = c.text; }
+  // Buttons of a list (models, chats): each label checked; one that fails is left out with its key.
+  if (kind !== "question" && Array.isArray(data.options) && Array.isArray(data.keys)) {
+    const pairs = data.options.map((o, i) => [filter.check(o, { max: 60 }), data.keys[i]]).filter(([c, k]) => c.ok && k);
+    d.options = pairs.map(([c]) => c.text); d.keys = pairs.map(([, k]) => k);
+  }
   if (data.status && typeof data.status === "object") d.status = { state: String(data.status.state || "idle"), since: num(data.status.since), tool: String(data.status.tool || "") };
   if (data.request) d.request = String(data.request);
-  if (data.keys) d.keys = data.keys;
+  if (data.keys && !d.keys) d.keys = data.keys;   // (a list's keys were already paired with its checked labels above)
   let why = null;
   if (kind === "done" && data.line != null) {
     const c = typeof data.line === "object" ? data.line : filter.check(data.line);
@@ -146,7 +168,7 @@ function say(kind, data = {}) {
   // (Hello and the like are mostly fixed; if a field still trips the whole check, build it without fields.)
   if (!whole.ok || whole.text !== out.text.trim()) {
     why = why || whole.why || "length";
-    out = BUILD[c.kind](c.kind === "question" ? c.d : { keys: c.d.keys });
+    out = BUILD[c.kind](c.kind === "question" ? c.d : { keys: c.d.keys, options: c.d.options });
     whole = filter.check(out.text, { max: MAX });
     if (!whole.ok) { out = BUILD.questionInKural(); whole = { ok: true, text: out.text }; }
   }

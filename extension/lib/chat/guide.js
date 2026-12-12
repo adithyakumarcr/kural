@@ -472,8 +472,12 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   an unlock code from an authenticator app (Microsoft Authenticator: Add account, Other account; or any other; a QR
   picture or a key to type); then agree to what it may do. On the phone: hi or /status (the project, its branch, what
   the chat does, locked or not), /unlock and the 6-digit code (requests work for 48 hours; five wrong codes turn
-  Remote off), a request in plain words (Start or Cancel first; while it works, Add), /new (a new chat), /stop, /lock
-  (stops and turns Remote off until you're at the computer). The bot says when it's done (time, files changed,
+  Remote off), a request in plain words (it goes straight in; while the chat works it's added to the running answer),
+  photos and documents (pictures, PDFs, text and code files up to 20 MB, Telegram's limit for bots; the caption is the
+  request; photos sent together go as one; Kural checks the bytes are what they claim, other files are left out),
+  /model (the chat's model, as buttons, Auto too), /chats (switch to another chat open in this window; it keeps its own
+  mode: in Multi-agent, commands wait at the computer), /undo (the last answer's changes put back, after Undo/Keep),
+  /new (a new chat), /stop, /lock (stops and turns Remote off until you're at the computer). The bot says when it's done (time, files changed,
   commands run, one sentence), asks the AI's questions with buttons (one question, up to six options; else "a question
   is waiting in Kural"), and says when something waits at the computer. Requests run in Auto in one chat tab of their
   own (a phone icon; "From your phone" on its messages): commands without asking, connectors, browser and devices,

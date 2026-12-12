@@ -20,10 +20,16 @@ const waitFor = async (cond, what = "condition", ms = 4000) => {
 
 function makeHost() {
   return {
-    st: { state: "idle" }, sent: [], answers: [], stops: 0, freshCount: 0, sendResult: { ok: true }, answerResult: true, isReady: true,
+    st: { state: "idle" }, sent: [], files: [], answers: [], stops: 0, freshCount: 0, sendResult: { ok: true }, answerResult: true, isReady: true,
+    model: "Claude Sonnet", picked: [], used: [], changes: null, undone: [], undoResult: { ok: true, count: 2 },
     ready() { return this.isReady; }, project: () => ({ name: "kural", branch: "main" }), status() { return this.st; },
-    send(t) { this.sent.push(t); return this.sendResult; }, fresh() { this.freshCount++; }, answer(pid, v) { this.answers.push([pid, v]); return this.answerResult; },
+    send(t, files = []) { this.sent.push(t); this.files.push(files); return this.sendResult; }, fresh() { this.freshCount++; }, answer(pid, v) { this.answers.push([pid, v]); return this.answerResult; },
     stop() { this.stops++; },
+    models() { return { current: this.model, list: [{ id: "auto", label: "Auto" }, { id: "opus", label: "Claude Opus" }, { id: "codex:gpt", label: "GPT-5.5" }] }; },
+    setModel(id) { this.picked.push(id); return { ok: true, label: { auto: "Auto", opus: "Claude Opus", "codex:gpt": "GPT-5.5" }[id] }; },
+    chats() { return { current: { id: "c1", title: "Fix the login" }, list: [{ id: "c1", title: "Fix the login", mode: "auto" }, { id: "c2", title: "Update the wiki", mode: "agent" }] }; },
+    useChat(id) { this.used.push(id); return { ok: true, title: id === "c2" ? "Update the wiki" : "Fix the login", mode: id === "c2" ? "agent" : "auto" }; },
+    lastChanges() { return this.changes; }, undo(i) { this.undone.push(i); return this.undoResult; },
   };
 }
 
@@ -43,6 +49,8 @@ async function world({ setUp = true, unlocked = true } = {}) {
     texts: () => fake.sent.map((s) => s.text),
     last: () => fake.sent[fake.sent.length - 1],
     async said(re, what) { await waitFor(() => fake.sent.some((s) => re.test(s.text)), what || String(re)); return fake.sent.filter((s) => re.test(s.text)).pop(); },
+    // (The NEXT message matching re, not one sent before.)
+    async saysNext(re, fn) { const n = fake.sent.filter((s) => re.test(s.text)).length; fn(); await waitFor(() => fake.sent.filter((s) => re.test(s.text)).length > n, String(re)); return fake.sent.filter((s) => re.test(s.text)).pop(); },
     code() { clock.t += 31000; return totp.codeAt(svc.config.secret, clock.t); },
     async close() { await svc.dispose(); await fake.stop(); },
   };
@@ -71,7 +79,7 @@ async function world({ setUp = true, unlocked = true } = {}) {
     assert.strictEqual(w.svc.config.token, undefined);
     assert.deepStrictEqual(await w.svc.setToken(TOKEN, "Adithya's Home Server"), { ok: true });
     assert.strictEqual(w.fake.methods("setMyName")[0].params.name, "Adithya's Home Server");
-    assert.deepStrictEqual(w.fake.methods("setMyCommands")[0].params.commands.map((c) => c.command), ["status", "new", "stop", "unlock", "lock"]);
+    assert.deepStrictEqual(w.fake.methods("setMyCommands")[0].params.commands.map((c) => c.command), ["status", "model", "chats", "new", "undo", "stop", "unlock", "lock"]);
     assert.ok(w.fake.methods("deleteWebhook").length);
     assert.deepStrictEqual(w.fake.methods("setMySettings")[0].params, LOCKDOWN);
     const v = w.svc.view();
@@ -179,53 +187,122 @@ async function world({ setUp = true, unlocked = true } = {}) {
     await w.close();
   });
 
-  await check("a request: Start and Cancel first; Start sends it to the chat once; old buttons expire", async () => {
+  await check("a request goes straight to the chat (no Start or Cancel); while it works it's added", async () => {
     const w = await world();
     w.fake.message(YOU, "add retry logic to the websocket client");
-    const ask = await w.said(/^Start this in kural\?/);
-    const [start, cancel] = ask.reply_markup.inline_keyboard[0];
-    assert.deepStrictEqual([start.text, cancel.text], ["Start", "Cancel"]);
-    assert.deepStrictEqual(w.host.sent, []);          // nothing started yet
-    w.fake.press(YOU, start.callback_data, ask.message_id);
-    await w.said(/^Started\./);
+    await w.said(/^Started\. I'll message you/);
     assert.deepStrictEqual(w.host.sent, ["add retry logic to the websocket client"]);
-    assert.ok(w.fake.methods("editMessageReplyMarkup").some((c) => c.params.message_id === ask.message_id));
     assert.ok(w.svc.state.running);
-    // (Pressed again, or Cancel after Start: expired.)
-    w.fake.press(YOU, start.callback_data); await w.said(/^That button has expired\./);
-    const n = w.fake.sent.length;
-    w.fake.press(YOU, cancel.callback_data);
-    await waitFor(() => w.fake.sent.length > n, "an answer");
-    assert.strictEqual(w.last().text, "That button has expired.");
-    assert.strictEqual(w.host.sent.length, 1);
-    // (A stranger pressing your button: nothing.)
-    w.fake.message(YOU, "another"); const ask2 = await w.said(/another/);
-    const m = w.fake.sent.length;
-    w.fake.press(STRANGER, ask2.reply_markup.inline_keyboard[0][0].callback_data);
-    await new Promise((r) => setTimeout(r, 200));
-    assert.strictEqual(w.fake.sent.length, m); assert.strictEqual(w.host.sent.length, 1);
-    w.fake.press(YOU, ask2.reply_markup.inline_keyboard[0][1].callback_data);
-    await w.said(/^Cancelled\./);
-    assert.strictEqual(w.host.sent.length, 1);
+    assert.ok(!w.fake.sent.some((x) => x.reply_markup && /Start/.test(JSON.stringify(x.reply_markup))));
+    w.host.st = { state: "running", since: Date.now() };
+    w.fake.message(YOU, "also update the docs");
+    await w.said(/^Added to the running request\./);
+    assert.deepStrictEqual(w.host.sent, ["add retry logic to the websocket client", "also update the docs"]);
+    w.host.st = { state: "idle" }; w.host.sendResult = { error: "untrusted" };
+    w.fake.message(YOU, "do it");
+    await w.said(/folder isn't trusted/);
     await w.close();
   });
 
-  await check("a request while it works asks to add it; Kural not ready says so; buttons time out", async () => {
+  await check("photos and documents: downloaded, checked, sent with the caption; an album goes as one request", async () => {
     const w = await world();
-    w.host.st = { state: "running", since: Date.now() };
-    w.fake.message(YOU, "also update the docs");
-    const ask = await w.said(/^Add this to the running request\?/);
-    w.fake.press(YOU, ask.reply_markup.inline_keyboard[0][0].callback_data);
-    await w.said(/^Added\./);
-    w.host.st = { state: "idle" }; w.host.sendResult = { error: "untrusted" };
-    w.fake.message(YOU, "do it"); const a2 = await w.said(/do it/);
-    w.fake.press(YOU, a2.reply_markup.inline_keyboard[0][0].callback_data);
-    await w.said(/folder isn't trusted/);
-    w.host.sendResult = { ok: true };
-    w.fake.message(YOU, "later"); const a3 = await w.said(/"later"/);
-    w.clock.t += 11 * 60000;
-    w.fake.press(YOU, a3.reply_markup.inline_keyboard[0][0].callback_data);
-    await waitFor(() => /expired/.test(w.last().text), "expired");
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 1)]);
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 2)]);
+    const id1 = w.fake.addFile(jpg);
+    w.fake.photo(YOU, id1, { caption: "why does the button look like this?" });
+    await w.said(/^Started, with 1 file\./);
+    assert.deepStrictEqual(w.host.sent, ["why does the button look like this?"]);
+    assert.strictEqual(w.host.files[0].length, 1);
+    assert.match(w.host.files[0][0].name, /^photo-1\.jpg$/);
+    assert.ok(w.host.files[0][0].data.equals(jpg));
+    // Two photos together (one media_group_id, the caption on the first): one request with both.
+    w.host.st = { state: "idle" };
+    const a = w.fake.addFile(png), b = w.fake.addFile(jpg);
+    w.fake.photo(YOU, a, { media_group_id: "album1", caption: "compare these" });
+    w.fake.photo(YOU, b, { media_group_id: "album1" });
+    await w.said(/^Started, with 2 files\./);
+    assert.strictEqual(w.host.sent[1], "compare these");
+    assert.deepStrictEqual(w.host.files[1].map((f) => f.name), ["photo-1.png", "photo-2.jpg"]);
+    // A PDF and a code file as documents, no caption.
+    const pdf = w.fake.addFile(Buffer.from("%PDF-1.7\n...")), code = w.fake.addFile(Buffer.from("const x = 1;\n"));
+    w.fake.document(YOU, pdf, "spec.pdf", "application/pdf");
+    await waitFor(() => w.host.files.length === 3, "the PDF");
+    assert.strictEqual(w.host.files[2][0].name, "spec.pdf"); assert.strictEqual(w.host.sent[2], "");
+    w.fake.document(YOU, code, "../../etc/app.js", "text/javascript");
+    await waitFor(() => w.host.files.length === 4, "the code file");
+    assert.strictEqual(w.host.files[3][0].name, "app.js");
+    await w.close();
+  });
+
+  await check("files that aren't what they claim, aren't taken, or are too big never reach the chat", async () => {
+    const w = await world();
+    const fake = w.fake.addFile(Buffer.from("MZ this is a program, not a picture"));
+    w.fake.document(YOU, fake, "cat.png", "image/png");
+    await w.said(/^Left out 1 file: they aren't a picture, a PDF or a text file\./);
+    const bin = w.fake.addFile(Buffer.from([0x00, 0x01, 0x02]));
+    w.fake.document(YOU, bin, "notes.txt", "text/plain");
+    await waitFor(() => w.fake.sent.filter((x) => /^Left out/.test(x.text)).length === 2, "the second");
+    w.fake.document(YOU, w.fake.addFile(Buffer.from("x")), "setup.exe", "application/x-msdownload");
+    await w.said(/^From the phone Kural takes photos, PDFs/);
+    w.fake.document(YOU, w.fake.addFile(Buffer.from("%PDF-"), 25 * 1024 * 1024), "huge.pdf", "application/pdf");
+    await w.said(/over 20 MB/);
+    assert.deepStrictEqual(w.host.sent, []);
+    // (A locked phone's photo isn't even downloaded.)
+    w.svc.lockNow();
+    const n = w.fake.downloads;
+    w.fake.photo(YOU, w.fake.addFile(Buffer.from([0xff, 0xd8, 0xff, 0x00])), { caption: "x" });
+    await w.said(/^Locked\. Send \/unlock/);
+    assert.strictEqual(w.fake.downloads, n);
+    await w.close();
+  });
+
+  await check("/model: the models as buttons; a pick changes the chat's model; a pressed list expires", async () => {
+    const w = await world();
+    w.fake.message(YOU, "/model");
+    const m = await w.said(/^The phone's chat uses Claude Sonnet\. Pick another:/);
+    assert.deepStrictEqual(m.reply_markup.inline_keyboard.map((r) => r[0].text), ["Auto", "Claude Opus", "GPT-5.5"]);
+    w.fake.press(YOU, m.reply_markup.inline_keyboard[1][0].callback_data, m.message_id);
+    await w.said(/^The phone's chat now uses Claude Opus\./);
+    assert.deepStrictEqual(w.host.picked, ["opus"]);
+    w.fake.press(YOU, m.reply_markup.inline_keyboard[2][0].callback_data);
+    await w.said(/^That button has expired\./);
+    assert.deepStrictEqual(w.host.picked, ["opus"]);
+    await w.close();
+  });
+
+  await check("/chats: the other open chats as buttons; a pick moves the phone to it and says its mode", async () => {
+    const w = await world();
+    w.fake.message(YOU, "/chats");
+    const m = await w.said(/^Talking to: Fix the login\. Pick a chat:/);
+    assert.deepStrictEqual(m.reply_markup.inline_keyboard.map((r) => r[0].text), ["Update the wiki"]);
+    w.fake.press(YOU, m.reply_markup.inline_keyboard[0][0].callback_data, m.message_id);
+    await w.said(/^Now talking to Update the wiki\. It's in Multi-agent mode/);
+    assert.deepStrictEqual(w.host.used, ["c2"]);
+    await w.close();
+  });
+
+  await check("/undo: asks first; Undo puts the files back, Keep doesn't; nothing to undo, or still working, says so", async () => {
+    const w = await world();
+    w.fake.message(YOU, "/undo"); await w.said(/^The last answer has no changes to undo\./);
+    w.host.changes = { busy: true };
+    w.fake.message(YOU, "/undo"); await w.said(/^It's still working: send \/stop first/);
+    w.host.changes = { index: 5, count: 2 };
+    w.fake.message(YOU, "/undo");
+    const ask = await w.said(/^Undo the last answer's changes to 2 files\?/);
+    assert.deepStrictEqual(w.host.undone, []);
+    w.fake.press(YOU, ask.reply_markup.inline_keyboard[0][0].callback_data, ask.message_id);
+    await w.said(/^Put back 2 files/);
+    assert.deepStrictEqual(w.host.undone, [5]);
+    const ask2 = await w.saysNext(/changes to 2 files\?/, () => w.fake.message(YOU, "/undo"));
+    w.fake.press(YOU, ask2.reply_markup.inline_keyboard[0][1].callback_data, ask2.message_id);
+    await w.said(/^Kept the changes\./);
+    assert.deepStrictEqual(w.host.undone, [5]);
+    // (A stranger can't press it.)
+    const ask3 = await w.saysNext(/changes to 2 files\?/, () => w.fake.message(YOU, "/undo"));
+    const n = w.fake.sent.length;
+    w.fake.press(STRANGER, ask3.reply_markup.inline_keyboard[0][0].callback_data);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.strictEqual(w.fake.sent.length, n); assert.deepStrictEqual(w.host.undone, [5]);
     await w.close();
   });
 
@@ -365,13 +442,14 @@ async function world({ setUp = true, unlocked = true } = {}) {
   await check("crash safety: an update's number is saved before it's acted on, so it never runs twice", async () => {
     const w = await world();
     w.fake.message(YOU, "first");
-    await w.said(/"first"/);
+    await w.said(/^Started/);
     const offset = w.svc.state.offset;
     assert.ok(offset > 0);
     // (The same update handed in again, as after a crash where Telegram sends it once more.)
-    const before = w.fake.sent.length;
+    const before = w.fake.sent.length, sentBefore = w.host.sent.length;
     await w.svc.handle({ update_id: offset - 1, message: { message_id: 1, date: Math.floor(Date.now() / 1000), text: "first", from: { id: YOU.id }, chat: { id: YOU.id, type: "private" } } }, Date.now());
     assert.strictEqual(w.fake.sent.length, before);
+    assert.strictEqual(w.host.sent.length, sentBefore);
     // (And a new service on the same folder starts after it.)
     assert.strictEqual(new Store({ home: w.home }).load().state.offset, offset);
     await w.close();
@@ -430,8 +508,7 @@ async function world({ setUp = true, unlocked = true } = {}) {
 
   await check("restart: a request from the phone that was running when Kural closed is reported once", async () => {
     const w = await world();
-    w.fake.message(YOU, "long job"); const a = await w.said(/"long job"/);
-    w.fake.press(YOU, a.reply_markup.inline_keyboard[0][0].callback_data); await w.said(/^Started\./);
+    w.fake.message(YOU, "long job"); await w.said(/^Started\./);
     await w.svc.dispose();
     // (Kural starts again: a new service on the same folder, the chat idle.)
     const svc2 = new RemoteService({ store: new Store({ home: w.home, isAlive: () => false }), host: w.host, now: () => w.clock.t, beatMs: 60000,

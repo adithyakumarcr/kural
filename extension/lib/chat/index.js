@@ -1955,7 +1955,7 @@ class ChatView {
   }
 
   // What the AI is told for this chat's mode and mood (the parts of its instructions you can change mid-chat).
-  instructionsOf(tab) { return { mode: PROMPTS[tab.mode] || "", mood: this.moodText(tab).trim(), rules: this.rulesText(tab).trim() }; }
+  instructionsOf(tab) { return { mode: PROMPTS[tab.mode] || "", mood: this.moodText(tab).trim(), rules: this.rulesText(tab).trim(), remote: tab.remote ? REMOTE_NOTE.trim() : "" }; }
   // Claude Code keeps a resumed conversation's first instructions: on --resume it ignores a new --append-system-prompt
   // (checked with Claude Code 2.1.289). So a mood or mode you change after the first message would never reach it;
   // instead your next message starts with what changed. (The other programs get it the same way: harmless.)
@@ -1964,13 +1964,15 @@ class ChatView {
   instructionsNote(tab) {
     const now = this.instructionsOf(tab), was = tab.sessionInstructions;
     const print = (t) => require("crypto").createHash("sha1").update(t).digest("hex").slice(0, 12);
-    tab.sessionInstructions = { mode: print(now.mode), mood: print(now.mood), rules: print(now.rules) };
+    tab.sessionInstructions = { mode: print(now.mode), mood: print(now.mood), rules: print(now.rules), remote: print(now.remote) };
     if (!tab.started || !was) return "";
     const changed = [];
     if (was.mode !== print(now.mode)) changed.push(now.mode);
     if (was.mood !== print(now.mood)) changed.push(now.mood || "Mood: Default. Drop the earlier mood's instructions and work in your normal, balanced way.");
     // (A chat saved before rules existed has no fingerprint for them: it was given none.)
     if ((was.rules === undefined ? print("") : was.rules) !== print(now.rules)) changed.push(now.rules || "The project's rules were removed. Drop the earlier rules' instructions.");
+    // (Kural Remote: the phone now talks to this chat, or not any more. A chat saved before had no phone.)
+    if ((was.remote === undefined ? print("") : was.remote) !== print(now.remote)) changed.push(now.remote || "Requests in this chat no longer come from the user's phone: drop the earlier instruction about the phone.");
     return changed.length ? "<kural_instructions_update>\nI changed how you should work in this chat. These replace your earlier instructions about the " +
       "same things (mode, mood, project rules):\n" + changed.join("\n\n") + "\n</kural_instructions_update>\n\n" : "";
   }
@@ -2577,29 +2579,108 @@ class ChatView {
   }
 
   // ---------- Kural Remote (lib/remote): the phone's chat ----------
-  // The phone's requests go into one chat tab of their own (tab.remote), in Auto: Adithya chose that phone requests may
-  // do what an Auto chat does (docs/superpowers/specs/2026-12-12-kural-remote-design.md). The newest such tab is the one;
-  // fresh (/new on the phone) or none open: a new one.
+  // The phone talks to one chat tab (tab.remote: the phone icon). A new one is in Auto: Adithya chose that phone requests
+  // may do what an Auto chat does (docs/superpowers/specs/2026-12-12-kural-remote-design.md); a chat you pick with
+  // /chats keeps its own mode. fresh (/new on the phone) or none open: a new one, and the icon moves to it.
   remoteTab({ create = false, fresh = false } = {}) {
     const mine = this.tabs.filter((t) => t.remote && !t.visiting).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     if (mine.length && !fresh) return mine[0];
     if (!create) return fresh ? null : mine[0] || null;
     const tab = this.newTab(false);
-    Object.assign(tab, { remote: true, mode: "auto", title: "From your phone", renamed: false });
+    for (const t of this.tabs) if (t !== tab) t.remote = false;
+    Object.assign(tab, { remote: true, mode: "auto" });
     this.postTabs(); this.save();
     return tab;
   }
-  // A request from the phone. → { ok } | { error: "untrusted" | "setup" | "other" }. While the chat answers it queues,
-  // like Enter at the computer.
-  async remoteSend(text, { fresh = false } = {}) {
+  // A request from the phone, with its photos and documents (files: [{ name, data: Buffer }], already checked by
+  // lib/remote/files.js), attached like + → Add files. → { ok } | { error: "untrusted" | "setup" | "other" }. While the
+  // chat answers it queues, like Enter at the computer.
+  async remoteSend(text, { fresh = false, files = [] } = {}) {
     if (vscode.workspace.isTrusted === false) return { error: "untrusted" };
     if (!this.isReady()) return { error: "setup" };
     const tab = this.remoteTab({ create: true, fresh });
     if (!tab) return { error: "other" };
     try {
-      await this.send(tab, [{ t: "text", v: String(text) }], [], [], null, null, [], "phone");
+      const ids = (files || []).map((f) => this.attachments.addData(f.name, Buffer.from(f.data).toString("base64"))).filter(Boolean).map((a) => a.id);
+      await this.send(tab, [{ t: "text", v: String(text || "") }], [], ids, null, null, [], "phone");
       return { ok: true };
     } catch (e) { log(`chat ${tab.id}: a request from the phone failed: ${e.message}`); return { error: "other" }; }
+  }
+  // The models the phone may pick for its chat: Auto (when the Model Router is there) and every model that's ready.
+  remoteModels() {
+    const tab = this.remoteTab();
+    const list = this.routerModels().filter((m) => m.ready && !m.completionOnly)
+      .map((m) => ({ id: m.id, label: m.providerId === "claude" ? `Claude ${m.label}` : m.local ? `${m.label} (this computer)` : m.label }));
+    const all = [...(this.router ? [{ id: "auto", label: "Auto" }] : []), ...list];
+    const cur = !tab ? null : tab.autoRoute ? "Auto" : (all.find((m) => m.id === tab.model) || {}).label || null;
+    return { current: cur, list: all.filter((m) => !(tab && (tab.autoRoute ? m.id === "auto" : m.id === tab.model))) };
+  }
+  // The phone picked a model for its chat (like the model menu: a switch to another AI hands the conversation over).
+  remoteSetModel(id) {
+    const tab = this.remoteTab({ create: true });
+    const pick = [{ id: "auto", label: "Auto" }, ...this.remoteModels().list].find((m) => m.id === id);
+    if (!tab || !pick) return { error: "model" };
+    if (id === "auto") {
+      if (!this.router) return { error: "model" };
+      tab.autoRoute = true; tab.effortPinned = false;
+    } else {
+      if (!validModel(id)) return { error: "model" };
+      const was = tab.model;
+      tab.autoRoute = false; tab.model = id;
+      if (id !== was) this.revokeAllowAll(tab);
+      const r = this.runtime.get(tab.id);
+      if (engineOf(id) !== engineOf(was) || isLocal(id)) {
+        if (tab.status === "idle" && !(tab.engine && tab.engine !== engineOf(id))) this.warm(tab);
+      } else if (r && r.proc && !r.proc.exited) r.proc.setModel(isClaude(id) ? id : cliModel(id));
+      tab.modelName = null;
+      this.post({ type: "modelName", tabId: tab.id, name: null });
+    }
+    this.postTabs(); this.save();
+    log(`chat ${tab.id}: the phone picked ${id}`);
+    return { ok: true, label: pick.label };
+  }
+  // The chats the phone may switch to: the ones open in this window (not ones from other workspaces), newest first.
+  remoteChats() {
+    const cur = this.remoteTab();
+    const list = this.tabs.filter((t) => !t.visiting && (t.messages.length || t === cur))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map((t, i) => ({ id: t.id, title: t.title && t.title !== "New chat" ? t.title : `Chat ${i + 1}`, mode: t.mode }));
+    return { current: cur ? { id: cur.id, title: (list.find((x) => x.id === cur.id) || {}).title || "a new chat" } : null, list };
+  }
+  // The phone talks to this chat from now on (the phone icon moves to it; it keeps its own mode and model).
+  remoteUse(id) {
+    const tab = this.tab(id);
+    if (!tab || tab.visiting) return { error: "chat" };
+    for (const t of this.tabs) t.remote = t === tab;
+    this.postTabs(); this.save();
+    log(`chat ${tab.id}: the phone talks to this chat now`);
+    return { ok: true, title: tab.title && tab.title !== "New chat" ? tab.title : "that chat", mode: tab.mode };
+  }
+  // The phone's chat's last answer with changes still to undo: { index, count }, { busy } while it works, or null.
+  remoteLastChanges() {
+    const tab = this.remoteTab();
+    if (!tab) return null;
+    for (let i = tab.messages.length - 1; i >= 0; i--) {
+      const m = tab.messages[i];
+      if (m.role !== "assistant" || !(m.changes || []).length) continue;
+      const pending = m.changes.filter((c) => c.state === "pending" || !c.state);
+      if (!pending.length) return null;
+      return tab.status !== "idle" ? { busy: true } : { index: i, count: pending.length };
+    }
+    return null;
+  }
+  // Undo that answer's changes (like Undo all on its Files changed card). → { ok, count } | { error }.
+  async remoteUndo(index) {
+    const tab = this.remoteTab();
+    if (!tab) return { error: "chat" };
+    if (tab.status !== "idle") return { error: "busy" };
+    const m = tab.messages[index];
+    if (!m || m.role !== "assistant" || !(m.changes || []).length) return { error: "changes" };
+    const before = m.changes.filter((c) => c.state === "undone").length;
+    try { await this.onChangeAction(tab, { msgIndex: index, id: "*", action: "undo" }); }
+    catch (e) { log(`chat ${tab.id}: undo from the phone failed: ${e.message}`); return { error: "undo" }; }
+    const count = m.changes.filter((c) => c.state === "undone").length - before;
+    return count ? { ok: true, count } : { error: "undo" };
   }
   // What the phone's chat is doing: { state: idle | running | waiting, since, tool }.
   remoteStatus() {

@@ -38,13 +38,34 @@ and it protects the account your bot listens to.
 |---|---|
 | `hi` or `/status` | The bot's name, the project and its branch, what the chat is doing, locked or unlocked |
 | `/unlock 123456` | Your authenticator code: requests work for 48 hours. The bot deletes your message. Five wrong codes in a row turn Remote off. |
-| a request in plain words | "Start this in kural?" with **Start** and **Cancel**. While it works: "Add this to the running request?" |
+| a request in plain words | It goes to the chat at once: "Started." While the chat works, it's added to the running answer. |
+| a photo or a document | Attached to the request, with its caption as the words (see below) |
 | a reply while a question waits | Your answer to that question |
+| `/model` | The chat's model, and the others as buttons (Auto too): tap one to switch |
+| `/chats` | The other chats open in this window as buttons: tap one and the phone talks to it from then on |
+| `/undo` | "Undo the last answer's changes to 3 files?" with **Undo** and **Keep** |
 | `/new` | The next request starts a new chat |
 | `/stop` | Stops the running request |
 | `/lock` | Stops it and turns Remote off until you turn it on again at the computer |
 
-`hi`, `/status`, `/stop`, `/lock` and `/unlock` work while it's locked. Requests and answers need the unlock code.
+`hi`, `/status`, `/stop`, `/lock` and `/unlock` work while it's locked. Requests, files, answers, `/model`, `/chats`,
+`/undo` and `/new` need the unlock code.
+
+### Photos and documents
+
+Send a screenshot, a photo, a PDF, or a text or code file (`.txt`, `.md`, `.json`, `.js`, `.py`…), up to 20 MB each
+(Telegram's limit for bots). The caption is your request; without one, the AI just has a look. Several photos sent
+together go as one request. They're attached like **+ → Add files** at the computer, so the chat shows them.
+
+Kural checks that each file really is what it says (a picture's or PDF's first bytes, text that is valid text); a file
+that isn't, or another kind (a zip, a program, a video), is left out and the bot says so. Telegram can read what you
+send it.
+
+### Switching chats and models
+
+`/chats` lists the chats open in this Kural window. The one you pick keeps its own mode and model: if it's in
+**Multi-agent**, its commands wait for your OK at the computer; a new chat from the phone is in **Auto**. The phone icon
+moves to the chat the phone talks to. `/model` changes that chat's model, as the model menu would.
 
 The bot tells you:
 

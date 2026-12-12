@@ -19,14 +19,18 @@ const check = async (name, fn) => { try { await fn(); console.log("ok  ", name);
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
 function fixture() {
-  const chat = Object.create(ChatView.prototype), posted = [], sent = [], events = [];
+  const chat = Object.create(ChatView.prototype), posted = [], sent = [], events = [], undone = [];
   let made = 0;
   Object.assign(chat, { tabs: [], routingJobs: new Map(), runtime: new Map(), localReady: new Map(), attachments: new Attachments(),
     panes: [], post: (m) => posted.push(m), postTo: (_, m) => posted.push(m), postTabs: () => {}, save: () => {}, remember: () => {}, isReady: () => true,
     endDevice: () => {}, shown: () => true, onScreen: () => true, warm: () => {}, here: { key: "w", name: "kural" }, clearNotice: () => {}, notifier: null,
     lastChoices: () => ({ model: "sonnet", effort: "medium", mode: "agent", mood: "default" }), activate: () => {}, cur: () => null,
     buildPrompt: async (text) => text, prepareLocal: async () => ({ ok: true }), procKey: (t) => t.model, projectRoots: () => ["/p"], root: () => "/p",
-    changes: { summary: () => [{ file: "/p/a.js", rel: "a.js" }, { file: "/p/b.js", rel: "b.js" }] },
+    changes: { summary: () => [{ file: "/p/a.js", rel: "a.js" }, { file: "/p/b.js", rel: "b.js" }], undo: async (id) => { undone.push(id); return true; } },
+    routerFeedback: () => {}, revokeAllowAll: () => {},
+    routerModels: () => [{ id: "sonnet", label: "Sonnet", providerId: "claude", ready: true }, { id: "opus", label: "Opus", providerId: "claude", ready: true },
+      { id: "codex:gpt-5.5", label: "GPT-5.5", providerId: "codex", ready: true }, { id: "codex:off", label: "Off", providerId: "codex", ready: false },
+      { id: "ollama:qwen3", label: "qwen3", providerId: "ollama", local: true, ready: true }, { id: "ollama:tab", label: "tab (Tab only)", completionOnly: true, ready: true }],
     summarizeTitle: () => {}, usageOptions: () => ({ enabled: false }), switchUsage: async () => {},
     startProc: (t) => {
       made++;
@@ -39,7 +43,7 @@ function fixture() {
   const r = (tab) => chat.runtime.get(tab.id);
   const result = (tab, extra = {}) => chat.onClaude(tab, r(tab), { type: "result", subtype: "success", is_error: false, result: "done", ...extra });
   const say = (tab, text) => chat.onClaude(tab, r(tab), { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
-  return { chat, posted, sent, events, r, result, say, made: () => made };
+  return { chat, posted, sent, events, undone, r, result, say, made: () => made };
 }
 
 (async () => {
@@ -47,12 +51,13 @@ function fixture() {
     const f = fixture();
     assert.strictEqual(f.chat.remoteTab(), null);
     const a = f.chat.remoteTab({ create: true });
-    assert.ok(a.remote); assert.strictEqual(a.mode, "auto"); assert.strictEqual(a.title, "From your phone");
+    assert.ok(a.remote); assert.strictEqual(a.mode, "auto");
     assert.strictEqual(f.chat.remoteTab({ create: true }), a);
     a.createdAt = 1;
     const b = f.chat.remoteTab({ create: true, fresh: true });
     assert.notStrictEqual(b, a);
     assert.strictEqual(f.chat.remoteTab(), b);
+    assert.strictEqual(a.remote, false);   // (the phone icon moved to the new one)
     f.chat.tabs = f.chat.tabs.filter((t) => t !== b && t !== a);
     const c = f.chat.remoteTab({ create: true });
     assert.ok(c !== a && c !== b && c.remote);
@@ -158,6 +163,80 @@ function fixture() {
     const pid = f.events.find((e) => e[0] === "question")[1].pid;
     assert.ok(f.chat.remoteAnswer(pid, "call it retryPolicy"));
     assert.deepStrictEqual((await waiting).updatedInput.answers, { "Name?": "call it retryPolicy" });
+  });
+
+  await check("photos and documents from the phone are attached to its message, like + → Add files", async () => {
+    const f = fixture();
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+    assert.deepStrictEqual(await f.chat.remoteSend("what is this?", { files: [{ name: "photo-1.png", data: png }, { name: "notes.md", data: Buffer.from("# hi\n") }] }), { ok: true });
+    const tab = f.chat.remoteTab(), user = tab.messages[0];
+    assert.strictEqual(user.origin, "phone");
+    assert.deepStrictEqual((user.attachments || []).map((a) => [a.name, a.kind]), [["photo-1.png", "image"], ["notes.md", "text"]]);
+    // (Only files: the chat's own words for that.)
+    await f.chat.remoteSend("", { fresh: true, files: [{ name: "a.md", data: Buffer.from("x") }] });
+    assert.strictEqual(require("../extension/lib/chat").ChatView.textOf(f.chat.remoteTab().messages[0].segments), "Have a look at what I attached.");
+  });
+
+  await check("models: the ready ones (not Tab-only, not one that isn't set up), Auto first; a pick changes the phone's chat", async () => {
+    const f = fixture();
+    await f.chat.remoteSend("go");
+    const tab = f.chat.remoteTab();
+    tab.status = "idle";
+    f.chat.router = {};   // (Auto is offered only with the Model Router)
+    const m = f.chat.remoteModels();
+    assert.strictEqual(m.current, "Claude Sonnet");
+    assert.deepStrictEqual(m.list.map((x) => x.label), ["Auto", "Claude Opus", "GPT-5.5", "qwen3 (this computer)"]);
+    assert.deepStrictEqual(f.chat.remoteSetModel("opus"), { ok: true, label: "Claude Opus" });
+    assert.strictEqual(tab.model, "opus"); assert.strictEqual(tab.autoRoute, false);
+    assert.deepStrictEqual(f.chat.remoteSetModel("auto"), { ok: true, label: "Auto" });
+    assert.strictEqual(tab.autoRoute, true);
+    assert.strictEqual(f.chat.remoteModels().current, "Auto");
+    assert.deepStrictEqual(f.chat.remoteSetModel("codex:off"), { error: "model" });
+    assert.deepStrictEqual(f.chat.remoteSetModel("ollama:tab"), { error: "model" });
+    assert.deepStrictEqual(f.chat.remoteSetModel("rm -rf"), { error: "model" });
+  });
+
+  await check("chats: the open ones of this window; a pick moves the phone icon and tells the chat at its next message", async () => {
+    const f = fixture();
+    await f.chat.remoteSend("go");
+    const phone = f.chat.remoteTab();
+    phone.title = "Fix the login"; phone.status = "idle";
+    const other = f.chat.newTab(false);
+    Object.assign(other, { title: "Update the wiki", mode: "agent", messages: [{ role: "user", segments: [] }], updatedAt: Date.now() + 1000 });
+    const visiting = f.chat.newTab(false);
+    Object.assign(visiting, { title: "Elsewhere", visiting: true, messages: [{}] });
+    const c = f.chat.remoteChats();
+    assert.deepStrictEqual(c.current, { id: phone.id, title: "Fix the login" });
+    assert.deepStrictEqual(c.list.map((x) => x.title), ["Update the wiki", "Fix the login"]);
+    assert.deepStrictEqual(f.chat.remoteUse(other.id), { ok: true, title: "Update the wiki", mode: "agent" });
+    assert.strictEqual(other.remote, true); assert.strictEqual(phone.remote, false);
+    assert.strictEqual(f.chat.remoteTab(), other);
+    assert.strictEqual(other.mode, "agent");   // (it keeps its own mode)
+    assert.deepStrictEqual(f.chat.remoteUse(visiting.id), { error: "chat" });
+    // The chat that now hears from the phone is told so with its next message; the one it left, that it no longer does.
+    other.started = true;
+    f.chat.moodText = () => ""; f.chat.rulesText = () => "";
+    other.sessionInstructions = (() => { const print = (t) => require("crypto").createHash("sha1").update(t).digest("hex").slice(0, 12); return { mode: print(f.chat.instructionsOf(other).mode), mood: print(""), rules: print("") }; })();
+    assert.match(f.chat.instructionsNote(other), /user's phone through Kural Remote/);
+    phone.started = true;
+    phone.sessionInstructions = (() => { const print = (t) => require("crypto").createHash("sha1").update(t).digest("hex").slice(0, 12); return { mode: print(f.chat.instructionsOf(phone).mode), mood: print(""), rules: print(""), remote: print(REMOTE_NOTE.trim()) }; })();
+    assert.match(f.chat.instructionsNote(phone), /no longer come from the user's phone/);
+  });
+
+  await check("undo: the last answer's pending changes; refused while it works; puts them back like Undo all", async () => {
+    const f = fixture();
+    assert.strictEqual(f.chat.remoteLastChanges(), null);
+    await f.chat.remoteSend("go");
+    const tab = f.chat.remoteTab();
+    tab.messages[1].changes = [{ id: "c1", rel: "a.js", state: "pending" }, { id: "c2", rel: "b.js", state: "pending" }, { id: "c3", rel: "c.js", state: "kept" }];
+    assert.deepStrictEqual(f.chat.remoteLastChanges(), { busy: true });
+    assert.deepStrictEqual(await f.chat.remoteUndo(1), { error: "busy" });
+    tab.status = "idle";
+    assert.deepStrictEqual(f.chat.remoteLastChanges(), { index: 1, count: 2 });
+    assert.deepStrictEqual(await f.chat.remoteUndo(1), { ok: true, count: 2 });
+    assert.deepStrictEqual(f.undone, ["c1", "c2"]);
+    assert.strictEqual(f.chat.remoteLastChanges(), null);
+    assert.deepStrictEqual(await f.chat.remoteUndo(0), { error: "changes" });
   });
 
   await check("the instruction: only the phone's chat gets the note about its first sentence", () => {

@@ -1,7 +1,11 @@
 // Kural Remote's service (no vscode): reads the bot's messages, lets the gate decide, acts, and tells the phone what
 // happened, only through messages.say(). The chat's side comes in as `host` (lib/remote/index.js builds it):
 //   ready() → bool   project() → { name, branch }   status() → { state, since, tool }
-//   send(text) → { ok } | { error }   fresh()   answer(pid, textOrIndex) → bool   stop()
+//   send(text, files?) → { ok } | { error }   (files: [{ name, data: Buffer }])   fresh()   stop()
+//   answer(pid, textOrIndex) → bool
+//   models() → { current, list: [{ id, label }] }   setModel(id) → { ok, label } | { error }
+//   chats() → { current: { id, title } | null, list: [{ id, title, mode }] }   useChat(id) → { ok, title, mode } | { error }
+//   lastChanges() → { index, count } | { busy: true } | null   undo(index) → { ok, count } | { error }
 // Kural's own UI calls the setup methods (setToken, openPairing, answerPairing, enroll, confirmEnroll, consent) and
 // pause / resume / lockNow / unpair / remove. view() is what a page may see: never the token or the unlock secret.
 // Spec: docs/superpowers/specs/2026-12-12-kural-remote-design.md.
@@ -14,6 +18,7 @@ const filter = require("./filter");
 const totp = require("./totp");
 const { Corrupt } = require("./store");
 const { Telegram, validToken } = require("./telegram");
+const { sniff, safeName, MAX_FILE, MAX_FILES } = require("./files");
 
 const HOUR = 3600000;
 const UNLOCK_MS = 48 * HOUR;
@@ -25,10 +30,15 @@ const NEEDS_YOU_MS = 10 * 60000;
 const RATE = { n: 20, ms: 10 * 60000 };
 const CONFLICT_MS = 60000;
 const BEAT_MS = 10000;
+const ALBUM_MS = 1500;          // photos sent together arrive one by one: wait this long after the last for the rest
+const LIST_MAX = { model: 12, chats: 8 };
 
 const COMMANDS = [
   { command: "status", description: "What Kural is doing" },
+  { command: "model", description: "Pick the chat's model" },
+  { command: "chats", description: "Pick which chat you talk to" },
   { command: "new", description: "The next request starts a new chat" },
+  { command: "undo", description: "Undo the last answer's changes" },
   { command: "stop", description: "Stop the running request" },
   { command: "unlock", description: "Unlock requests with your 6-digit code" },
   { command: "lock", description: "Turn Kural Remote off until you're at the computer" },
@@ -49,7 +59,7 @@ class RemoteService {
     this.buttons = new Map(); this.question = null; this.pairing = null; this.pendingPair = null; this.pendingSecret = null;
     this.listeners = new Set(); this.warnings = new Set(); this.problem = null; this.sentAt = []; this.needsYouAt = 0;
     this.phoneStopped = false; this.conflictSince = 0; this.strangers = 0; this.serving = false;
-    this.ctl = null; this.loop = null; this.timers = new Set(); this.beatMs = beatMs;
+    this.ctl = null; this.loop = null; this.timers = new Set(); this.beatMs = beatMs; this.albums = new Map();
     this.load();
   }
 
@@ -118,6 +128,8 @@ class RemoteService {
         if (info && info.url) { await this.trouble("conflict"); return false; }
       } catch (e) { if (e.code === 401) { await this.trouble("token"); return false; } }
       if (ctl.signal.aborted) return false;
+      // (The bot's command list, again: a bot set up by an older Kural doesn't list the newer commands.)
+      await this.quiet("setMyCommands", { commands: COMMANDS });
       await this.afterRestart();
     }
     this.loop = this.tg.poll({ offset: this.state.offset || 0, signal: ctl.signal,
@@ -214,7 +226,11 @@ class RemoteService {
         await this.send("stopped");
         return;
       case "new": this.audit({ dir: "in", kind: "new" }); safe(() => this.host.fresh()); await this.send("newChat"); return;
-      case "confirm": return this.confirm(a);
+      case "request": this.audit({ dir: "in", kind: "request", text: String(a.text).slice(0, 200) }); return this.request(a.text, st);
+      case "files": return this.onFiles(a);
+      case "model": this.audit({ dir: "in", kind: "model" }); return this.offerModels();
+      case "chats": this.audit({ dir: "in", kind: "chats" }); return this.offerChats();
+      case "undo": this.audit({ dir: "in", kind: "undo" }); return this.offerUndo();
       case "answer": return this.answerText(a);
       case "press": return this.press(a);
       case "say":
@@ -259,15 +275,81 @@ class RemoteService {
   }
 
   // ---------- requests ----------
-  async confirm(a) {
+  // A request goes to the phone's chat at once (no Start/Cancel: Adithya, 12 Dec 2026); while the chat works it's added
+  // to the running answer, like Enter at the computer.
+  async request(text, st, files = []) {
+    if (!safe(() => this.host.ready(), false)) { await this.send("notReady", { why: "setup" }); return; }
+    const busy = !!st && st.state !== "idle";
+    const r = (await Promise.resolve(safe(() => this.host.send(text, files), { error: "other" }))) || { error: "other" };
+    if (!r.ok) { await this.send("notReady", { why: r.error }); return; }
+    if (busy) { await this.send("added", { files: files.length }); return; }
+    this.saveState({ running: { at: this.now() } });
+    await this.send("started", { files: files.length });
+  }
+
+  // A photo or document. Photos sent together (an album) come as separate messages with one media_group_id and the
+  // caption on one of them: they're collected for a moment and go as one request.
+  async onFiles(a) {
+    this.audit({ dir: "in", kind: "file" });
+    if (!a.group) return this.deliver([a.file], a.text);
+    let g = this.albums.get(a.group);
+    if (!g) { g = { files: [], text: "", timer: null }; this.albums.set(a.group, g); }
+    if (g.files.length < MAX_FILES) g.files.push(a.file);
+    if (a.text && !g.text) g.text = a.text;
+    if (g.timer) { clearTimeout(g.timer); this.timers.delete(g.timer); }
+    g.timer = this.later(() => {
+      this.albums.delete(a.group);
+      this.deliver(g.files, g.text).catch((e) => this.log(`Kural Remote: files failed: ${e && e.message}`));
+    }, ALBUM_MS);
+  }
+  // Download each file, check its bytes are what it claims, then send them with the text as one request.
+  async deliver(files, text) {
+    if (!this.isOn() || !this.tg) return;
+    const got = [], left = { type: 0, big: 0, broken: 0 };
+    for (const [i, f] of files.entries()) {
+      if (!f.kind) { left.type++; continue; }
+      if (f.size > MAX_FILE) { left.big++; continue; }
+      let buf;
+      try { buf = await this.tg.download(f.fileId, { max: MAX_FILE }); }
+      catch (e) { if (/too big/.test(e.description || "")) left.big++; else left.broken++; continue; }
+      if (!sniff(buf, f.kind)) { left.type++; continue; }
+      got.push({ name: safeName(f.name, f.kind, buf, i + 1), data: buf });
+    }
+    for (const why of ["type", "big", "broken"]) if (left[why]) await this.send("leftOut", { left: left[why], why });
+    if (!got.length || !this.isOn()) return;
+    this.audit({ dir: "in", kind: "request", files: got.length, text: String(text || "").slice(0, 200) });
+    await this.request(text, safe(() => this.host.status(), { state: "idle" }), got);
+  }
+
+  // A list of choices as buttons: one group, one key each, 10 minutes.
+  addChoices(kind, items, extra = {}) {
     this.prune();
-    this.audit({ dir: "in", kind: "request", text: String(a.text).slice(0, 200) });
-    const group = key(), yes = key(), no = key(), until = this.now() + BUTTON_MS;
-    this.buttons.set(yes, { kind: a.how, text: a.text, until, used: false, group });
-    this.buttons.set(no, { kind: "cancel", until, used: false, group });
-    const p = safe(() => this.host.project(), {}) || {};
-    const sent = await this.send(a.how === "add" ? "confirmAdd" : "confirmStart", { project: p.name, request: a.text, keys: { yes, no } });
-    for (const k of [yes, no]) { const b = this.buttons.get(k); if (b) b.messageId = sent && sent.id; }
+    const group = key(), until = this.now() + BUTTON_MS;
+    const keys = items.map((it) => { const k = key(); this.buttons.set(k, { kind, ...it, ...extra, until, used: false, group }); return k; });
+    return { keys, group };
+  }
+  markMessage(keys, sent) { for (const k of keys) { const b = this.buttons.get(k); if (b) b.messageId = sent && sent.id; } }
+
+  async offerModels() {
+    const m = safe(() => this.host.models(), null);
+    const list = m && Array.isArray(m.list) ? m.list.slice(0, LIST_MAX.model) : [];
+    if (!list.length) { await this.send("noModels"); return; }
+    const { keys } = this.addChoices("model", list.map((x) => ({ value: x.id, label: x.label })));
+    this.markMessage(keys, await this.send("model", { current: m.current, options: list.map((x) => x.label), keys }));
+  }
+  async offerChats() {
+    const c = safe(() => this.host.chats(), null);
+    const list = c && Array.isArray(c.list) ? c.list.filter((x) => !c.current || x.id !== c.current.id).slice(0, LIST_MAX.chats) : [];
+    if (!list.length) { await this.send("noChats"); return; }
+    const { keys } = this.addChoices("chat", list.map((x) => ({ value: x.id, label: x.title })));
+    this.markMessage(keys, await this.send("chats", { current: c.current && c.current.title, options: list.map((x) => x.title), keys }));
+  }
+  async offerUndo() {
+    const c = safe(() => this.host.lastChanges(), null);
+    if (!c) { await this.send("nothingToUndo"); return; }
+    if (c.busy) { await this.send("undoBusy"); return; }
+    const { keys } = this.addChoices("undo", [{ index: c.index }, { keep: true }]);
+    this.markMessage(keys, await this.send("undoAsk", { changes: c.count, keys: { yes: keys[0], no: keys[1] } }));
   }
 
   async press(a) {
@@ -276,7 +358,6 @@ class RemoteService {
     if (!b) return;
     await this.closeGroup(b.group);
     this.audit({ dir: "in", kind: `press:${b.kind}` });
-    if (b.kind === "cancel") { await this.send("cancelled"); return; }
     if (b.kind === "option") {
       const q = this.question;
       if (!q || q.pid !== b.pid) { await this.send("answeredAtComputer"); return; }
@@ -285,11 +366,21 @@ class RemoteService {
       await this.send(ok ? "answerSent" : "answeredAtComputer");
       return;
     }
-    if (!safe(() => this.host.ready(), false)) { await this.send("notReady", { why: "setup" }); return; }
-    const r = (await Promise.resolve(safe(() => this.host.send(b.text), { error: "other" }))) || { error: "other" };
-    if (!r.ok) { await this.send("notReady", { why: r.error }); return; }
-    if (b.kind === "start") { this.saveState({ running: { at: this.now() } }); await this.send("started"); }
-    else await this.send("added");
+    if (b.kind === "model") {
+      const r = (await Promise.resolve(safe(() => this.host.setModel(b.value), { error: "other" }))) || { error: "other" };
+      await this.send(r.ok ? "modelSet" : "noModels", { current: r.label || b.label });
+      return;
+    }
+    if (b.kind === "chat") {
+      const r = (await Promise.resolve(safe(() => this.host.useChat(b.value), { error: "other" }))) || { error: "other" };
+      await this.send(r.ok ? "chatSet" : "noChats", { current: r.title || b.label, mode: r.mode });
+      return;
+    }
+    if (b.kind === "undo") {
+      if (b.keep) { await this.send("kept"); return; }
+      const r = (await Promise.resolve(safe(() => this.host.undo(b.index), { error: "other" })).catch(() => ({ error: "other" }))) || { error: "other" };
+      await this.send(r.ok ? "undone" : r.error === "busy" ? "undoBusy" : "undoFailed", { changes: r.count });
+    }
   }
 
   async answerText(a) {

@@ -34,7 +34,7 @@ down: it is his hobby computer and he wants real work done while he is away. Don
 |---|---|
 | Phone chat | Its own chat tab in Auto. `/new` starts a fresh one. |
 | Model | The same choice a new chat at the computer gets. |
-| Before a request starts | The bot asks "Start this in <project>?" with Start and Cancel. |
+| Before a request starts | Nothing: it goes straight in (Adithya, 12 Dec 2026, after trying it: the Start question went away). |
 | While locked | `hi`, `/status`, `/stop` and `/lock` work. Requests and answers need the code. |
 | Unlock after a Kural restart | Kept until its 48 hours end. |
 | Wrong codes | Five in a row turn Remote off until you turn it on at the computer. |
@@ -47,7 +47,7 @@ down: it is his hobby computer and he wants real work done while he is away. Don
 - Several chats at once (topics): next step, below.
 - Other projects than the one the serving window has open.
 - Approving a command or a file from the phone. Never: together with editing it is a remote shell.
-- Files, pictures or voice from the phone. Text only.
+- Voice messages, videos and other files from the phone. (Photos and documents came in after v1: below.)
 - Sending code, diffs, paths or raw errors to the phone.
 
 ## How it works
@@ -72,8 +72,8 @@ dropped when it is back.
 |---|---|
 | `hi`, `/start`, `/status` | The bot's name, "Kural is running", the project's folder name and branch, what the chat is doing, locked or unlocked. |
 | `/unlock 123456` | Unlocks requests for 48 hours. The bot deletes your code message. |
-| plain text, chat idle | "Start this in kural?" with Start and Cancel. Start sends it to the phone's chat. |
-| plain text, chat working | "Add this to the running request?" with Add and Cancel (it queues, as Enter does at the computer). |
+| plain text, chat idle | Sent to the phone's chat at once: "Started." |
+| plain text, chat working | Added to the running answer, as Enter does at the computer: "Added to the running request." |
 | plain text, a question waiting | Your answer to that question. |
 | a button under a question | Your pick. |
 | `/new` | The next request starts a fresh chat. |
@@ -92,9 +92,6 @@ You:  /unlock 482913
 Bot:  Unlocked for 48 hours.
 
 You:  add retry logic to the websocket client
-Bot:  Start this in kural?
-      "add retry logic to the websocket client"
-      [Start]  [Cancel]
 Bot:  Started. I'll message you when it's done or needs you.
 
 Bot:  Question: retry forever, or give up after 5 tries?
@@ -149,7 +146,7 @@ carry on in it at the computer.
 | Someone gets into your Telegram account | They still need the authenticator code. A code works once, five wrong ones turn Remote off. Within an unlocked 48 hours they have what you have. |
 | Your phone is taken while unlocked | `/lock` from any device of yours, or Pause at the computer. |
 | A request sent earlier runs late, or twice | Messages older than 10 minutes (Telegram's clock) are dropped. An update's number is saved before it is acted on. |
-| A pocket send | Start and Cancel before a request starts. |
+| A pocket send | Nothing stops it (Adithya chose no Start question): /stop, and /undo for its changes. |
 | An old button | One-time button IDs that expire. The sender is checked on buttons too. They die when the card is answered at the computer. |
 | Code, paths, secrets, raw errors reach Telegram | Fixed messages. Free text passes the filter or is replaced by a fixed sentence. Command text and error text are never sent. |
 | A link in a message makes Telegram fetch a stranger's address | Any web address fails the filter. Link previews are off on every message. Plain text, no formatting mode. |
@@ -226,6 +223,25 @@ The filter guards against accidents. It is not a wall: someone who writes the pr
 - **Sleep.** An idle computer that suspends can't be reached. Keep-awake is new on Ubuntu and must be tried on GNOME.
 - **Bot API 10.5** (22 Nov 2026) is three weeks old: `setMySettings` and the changed `getMe` answer are read defensively,
   with BotFather's own switch as the fallback.
+
+## After v1: files, model, chats, undo (Adithya, 12 Dec 2026)
+
+After the basics worked on his phone: no Start question; photos and documents; /model, /chats and /undo.
+
+- **Files** (`lib/remote/files.js`): a photo (the biggest size under 20 MB) or a document whose name or type says
+  picture, PDF, or text/code. The gate takes them like a request (unlocked, fresh, from you; a caption is never a
+  command). The service downloads each (`getFile` + the file address; ≤ 20 MB), checks the bytes (`sniff`: picture and
+  PDF magic, text = UTF-8 without NUL), names it safely (`safeName`) and sends them with the caption through
+  `chat.remoteSend(text, {files})` → `attachments.addData`. An album (one `media_group_id`) waits 1.5 s for the rest and
+  goes as one request (≤ 10). Anything refused: "Left out N files: …".
+- **/model**: the ready models (not Tab-only), Auto first when the Model Router is there; a pick = the model menu's
+  switch for the phone's chat (`chat.remoteSetModel`).
+- **/chats**: the chats open in this window (not other workspaces'); a pick moves `tab.remote` (the phone icon) there.
+  It keeps its own mode and model (a Multi-agent chat's commands wait at the computer, and the phone is told). The
+  chat's instructions say whether its requests come from the phone (`instructionsOf.remote`: the next message tells
+  both chats what changed).
+- **/undo**: the phone's chat's last answer with pending changes; Undo / Keep buttons; refused while it works
+  (`chat.remoteUndo` = Undo all on its Files changed card).
 
 ## Next: several chats (topics)
 

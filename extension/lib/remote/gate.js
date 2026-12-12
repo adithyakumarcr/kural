@@ -3,7 +3,10 @@
 // permissions). Spec: docs/superpowers/specs/2026-12-12-kural-remote-design.md ("The gate").
 //
 // "You" = the paired numeric ID as sender AND as the chat, a private chat, not a bot. Never the username. Dropped
-// whoever sends them: edited and forwarded messages, messages through another bot, anything but plain text.
+// whoever sends them: edited and forwarded messages, messages through another bot, anything but text, a photo or a
+// document (voice, stickers, locations, contacts…). A request goes to the chat at once (no Start/Cancel: Adithya,
+// 12 Dec 2026); a photo or document goes with its caption as the request.
+const { fileOf, MAX_FILE } = require("./files");
 
 const STALE_MS = 600000;          // a message older than 10 minutes (Telegram's clock) isn't acted on
 const MAX_TEXT = 4000;
@@ -39,17 +42,18 @@ function decide(update, s = {}, { now = Date.now(), serverNow = now } = {}) {
   if (m.edit_date) return drop("edited");
   if (m.forward_origin || m.forward_from || m.forward_from_chat || m.forward_date || m.forward_sender_name) return drop("forwarded");
   if (m.via_bot) return drop("viaBot");
-  if (!isText(m)) return drop("notText");                              // photos (also with a caption), files, voice, stickers…
+  const file = fileOf(m);
+  if (!isText(m) && !file) return drop("notText");                     // voice, stickers, locations, contacts…
   const from = m.from || {}, chat = m.chat || {};
   if (from.is_bot) return drop("bot");
   if (chat.type !== "private") return drop("notPrivate");
   if (from.id !== chat.id) return drop("notSame");
-  const text = m.text.trim();
+  const text = (isText(m) ? m.text : typeof m.caption === "string" ? m.caption : "").trim();
 
   // Pairing: open for 10 minutes and five tries, only a code noticed. Anyone may try (the computer still asks).
   const p = s.pairing;
   const pairCmd = /^\/(pair|start)(?:@\w+)?\s+([\d\s-]{6,20})$/i.exec(text);
-  if (p && p.until > now && (p.tries || 0) < PAIR_TRIES && pairCmd) {
+  if (p && p.until > now && (p.tries || 0) < PAIR_TRIES && pairCmd && !file) {
     return digits(pairCmd[2]) === digits(p.code)
       ? { act: "pairAsk", from: { id: from.id, first_name: from.first_name, username: from.username } }
       : { act: "pairMiss" };
@@ -59,7 +63,8 @@ function decide(update, s = {}, { now = Date.now(), serverNow = now } = {}) {
   if (!you) return drop("stranger");
   if (s.phase !== "on") return drop("notOn");
 
-  const cmd = /^\/([a-z]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(text);
+  // (A photo's or document's caption is never a command: /lock and the rest are typed.)
+  const cmd = file ? null : /^\/([a-z]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(text);
   const name = cmd ? cmd[1].toLowerCase() : null, arg = cmd ? (cmd[2] || "").trim() : "";
 
   // /lock always works, also late: stopping must never be refused.
@@ -67,18 +72,27 @@ function decide(update, s = {}, { now = Date.now(), serverNow = now } = {}) {
   const date = Number(m.date) * 1000;
   if (!Number.isFinite(date) || serverNow - date > STALE_MS) return { act: "say", kind: "stale" };
 
-  if (/^(hi|hello|hey|hallo|moin)[\s.!?]*$/i.test(text) || name === "status" || (name === "start" && !arg)) return { act: "status" };
+  if (!file && (/^(hi|hello|hey|hallo|moin)[\s.!?]*$/i.test(text) || name === "status" || (name === "start" && !arg))) return { act: "status" };
   if (name === "stop") return { act: "stop" };
   if (name === "unlock") return arg ? { act: "unlock", code: arg, messageId: m.message_id } : { act: "say", kind: "locked" };
 
   if (!(s.unlockedUntil > now)) return { act: "say", kind: "locked" };
 
+  if (file) {
+    if (!file.kind) return { act: "say", kind: "fileType" };
+    if (file.size > MAX_FILE) return { act: "say", kind: "tooBig" };
+    if (text.length > MAX_TEXT) return { act: "say", kind: "tooLong" };
+    return { act: "files", file, text, group: typeof m.media_group_id === "string" ? m.media_group_id : null };
+  }
   if (name === "new") return { act: "new" };
+  if (name === "model") return { act: "model" };
+  if (name === "chats") return { act: "chats" };
+  if (name === "undo") return { act: "undo" };
   if (name) return { act: "say", kind: "unknown" };
   if (!text) return drop("empty");
   if (text.length > MAX_TEXT) return { act: "say", kind: "tooLong" };
   if (s.question) return { act: "answer", text };
-  return { act: "confirm", how: s.busy ? "add" : "start", text };
+  return { act: "request", text };
 }
 
 module.exports = { decide, STALE_MS, MAX_TEXT, PAIR_TRIES };

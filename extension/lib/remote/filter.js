@@ -10,7 +10,7 @@ const { plainLine } = require("../chat/notify");
 // their lines are indented too.)
 const RULES = [
   // Control characters (a newline is fine) and the marks that turn text around or hide it.
-  ["control", /[\x00-\x08\x0b-\x1f\x7f-\x9f​-‏‪-‮⁠-⁩﻿]/],
+  ["control", /[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/],
   // A diff's headers.
   ["diff", /(^|\n)\s*(@@ -?\d|\+\+\+ |--- [ab/]|diff --git)/],
   // Stack traces: Node, Python, Rust, Java, Go.

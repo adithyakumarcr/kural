@@ -32,10 +32,16 @@ function registerRemote(context, { chat, page, log = () => {} }) {
     ready: () => chat.isReady(),
     project: () => ({ name: ws.root() ? path.basename(ws.root()) : "", branch: branchOf(ws.root()) }),
     status: () => chat.remoteStatus(),
-    send: async (text) => { const r = await chat.remoteSend(text, { fresh }); if (r.ok) fresh = false; return r; },
+    send: async (text, files = []) => { const r = await chat.remoteSend(text, { fresh, files }); if (r.ok) fresh = false; return r; },
     fresh: () => { fresh = true; },
     answer: (pid, value) => chat.remoteAnswer(pid, value),
     stop: () => chat.remoteStop(),
+    models: () => chat.remoteModels(),
+    setModel: (id) => chat.remoteSetModel(id),
+    chats: () => chat.remoteChats(),
+    useChat: (id) => { const r = chat.remoteUse(id); if (r.ok) fresh = false; return r; },
+    lastChanges: () => chat.remoteLastChanges(),
+    undo: (index) => chat.remoteUndo(index),
   };
   const service = new RemoteService({ store, host, log });
   chat.remote = { event: (kind, info) => service.event(kind, info) };

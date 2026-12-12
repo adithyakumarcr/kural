@@ -127,9 +127,14 @@ check("say: the exact sentences", () => {
   assert.strictEqual(messages.say("done", normal).text, "Done in 6 min. 2 files changed, 14 commands run.\nAdded exponential backoff to the reconnect.");
   assert.strictEqual(messages.say("unlocked", { hours: 48 }).text, "Unlocked for 48 hours.");
   assert.strictEqual(messages.say("badCode", { left: 1 }).text, "That code didn't work. 1 try left before Kural Remote turns off.");
-  const start = messages.say("confirmStart", normal);
-  assert.strictEqual(start.text, "Start this in kural?\n\"add retry logic to the websocket client\"");
-  assert.deepStrictEqual(start.buttons, [[{ label: "Start", key: "a".repeat(32) }, { label: "Cancel", key: "b".repeat(32) }]]);
+  assert.strictEqual(messages.say("started", { files: 2 }).text, "Started, with 2 files. I'll message you when it's done or needs you.");
+  assert.strictEqual(messages.say("started", {}).text, "Started. I'll message you when it's done or needs you.");
+  assert.strictEqual(messages.say("added", { files: 1 }).text, "Added to the running request, with 1 file. It's taken in at the next step.");
+  assert.strictEqual(messages.say("leftOut", { left: 1, why: "type" }).text, "Left out 1 file: they aren't a picture, a PDF or a text file.");
+  const undo = messages.say("undoAsk", { changes: 3, keys: { yes: "a".repeat(32), no: "b".repeat(32) } });
+  assert.strictEqual(undo.text, "Undo the last answer's changes to 3 files?");
+  assert.deepStrictEqual(undo.buttons, [[{ label: "Undo", key: "a".repeat(32) }, { label: "Keep", key: "b".repeat(32) }]]);
+  assert.strictEqual(messages.say("chatSet", { current: "Fix the login", mode: "agent" }).text, "Now talking to Fix the login. It's in Multi-agent mode: commands wait for you at the computer.");
   const hello = messages.say("hello", { ...normal, status: { state: "idle" }, unlockedHours: 0 });
   assert.strictEqual(hello.text, "Adithya's Home Server\nKural is running. Project: kural (branch main).\nIdle. Locked: send /unlock and your 6-digit code.");
 });
@@ -151,9 +156,12 @@ check("say: a refused question, a refused option or more than six options become
   assert.deepStrictEqual(ok.buttons.map((r) => r[0].label), ["Forever", "5 tries"]);
 });
 
-check("say: the request isn't quoted when it fails the filter", () => {
-  const m = messages.say("confirmStart", { project: "kural", request: "read /home/adithya/.ssh/id_rsa", keys: normal.keys });
-  assert.strictEqual(m.text, "Start this in kural?");
+check("say: a list's buttons (models, chats): each label checked, a failing one left out with its key", () => {
+  const m = messages.say("chats", { current: "Fix the login", options: ["Update the wiki", HOSTILE.posix, "Add tests"], keys: ["k1", "k2", "k3"] });
+  assert.strictEqual(m.text, "Talking to: Fix the login. Pick a chat:");
+  assert.deepStrictEqual(m.buttons, [[{ label: "Update the wiki", key: "k1" }], [{ label: "Add tests", key: "k3" }]]);
+  // (The current one's title fails: a neutral word instead.)
+  assert.strictEqual(messages.say("model", { current: HOSTILE.url, options: ["Auto"], keys: ["k"] }).text, "The phone's chat uses its own model. Pick another:");
 });
 
 check("sounds: only done, questions, needs-you, errors and turned-off", () => {

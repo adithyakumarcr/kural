@@ -5,6 +5,7 @@
 //   fail(method, code, description, { times, retryAfter })   the next call(s) of a method fail
 //   setDate(ms)            Telegram's clock (the Date header) for the next answers
 //   webhook                getWebhookInfo's url (someone else set one)
+//   addFile(bytes, size?)  a file someone sent: → its file_id (getFile + /file/bot<token>/<path> give it back)
 const http = require("http");
 
 const TOKEN = "123456789:AAEexampleTOKENexampleTOKENexample12345";
@@ -14,6 +15,7 @@ class FakeTelegram {
     Object.assign(this, { token, bot });
     this.updates = []; this.nextId = 1; this.nextMessage = 100;
     this.sent = []; this.calls = []; this.fails = []; this.waiters = []; this.webhook = ""; this.date = null; this.settings = {};
+    this.files = new Map(); this.downloads = 0;
   }
   start(port = 0) {
     this.server = http.createServer((req, res) => this.handle(req, res));
@@ -40,6 +42,22 @@ class FakeTelegram {
   message(from, text, extra = {}) {
     return this.push({ message: { message_id: this.nextMessage++, date: Math.floor(this.now() / 1000), text, from: { is_bot: false, first_name: "Adithya", ...from }, chat: { id: from.id, type: "private" }, ...extra } });
   }
+  addFile(bytes, size) {
+    const id = `file${this.files.size + 1}`;
+    this.files.set(id, { bytes: Buffer.from(bytes), path: `documents/${id}.bin`, size: size == null ? Buffer.from(bytes).length : size });
+    return id;
+  }
+  // A photo (Telegram sends several sizes; the last is the biggest) or a document, with an optional caption.
+  photo(from, fileId, extra = {}) {
+    const f = this.files.get(fileId);
+    return this.push({ message: { message_id: this.nextMessage++, date: Math.floor(this.now() / 1000), from: { is_bot: false, first_name: "Adithya", ...from }, chat: { id: from.id, type: "private" },
+      photo: [{ file_id: "thumb", file_unique_id: "t", width: 90, height: 90, file_size: 100 }, { file_id: fileId, file_unique_id: "u" + fileId, width: 1280, height: 720, file_size: f ? f.size : 1 }], ...extra } });
+  }
+  document(from, fileId, fileName, mime, extra = {}) {
+    const f = this.files.get(fileId);
+    return this.push({ message: { message_id: this.nextMessage++, date: Math.floor(this.now() / 1000), from: { is_bot: false, first_name: "Adithya", ...from }, chat: { id: from.id, type: "private" },
+      document: { file_id: fileId, file_unique_id: "u" + fileId, file_name: fileName, mime_type: mime, file_size: f ? f.size : 1 }, ...extra } });
+  }
   // A press on one of the bot's buttons.
   press(from, data, messageId = 1) {
     return this.push({ callback_query: { id: `cb${this.nextId}`, data, from: { is_bot: false, ...from }, message: { message_id: messageId, chat: { id: from.id, type: "private" } } } });
@@ -54,6 +72,15 @@ class FakeTelegram {
     let raw = "";
     req.on("data", (c) => { raw += c; });
     req.on("end", () => {
+      // A file's bytes: /file/bot<token>/<path>.
+      const fm = /^\/file\/bot([^/]+)\/(.+)$/.exec(req.url || "");
+      if (fm) {
+        const f = [...this.files.values()].find((x) => x.path === fm[2]);
+        this.downloads++;
+        if (fm[1] !== this.token || !f) { res.writeHead(404); return res.end("Not Found"); }
+        res.writeHead(200, { "content-type": "application/octet-stream" });
+        return res.end(f.bytes);
+      }
       const m = /^\/bot([^/]+)\/(\w+)$/.exec(req.url || "");
       const send = (status, body) => {
         if (res.writableEnded) return;
@@ -88,6 +115,12 @@ class FakeTelegram {
           const message = { message_id: this.nextMessage++, date: Math.floor(this.now() / 1000), chat: { id: p.chat_id, type: "private" }, text: p.text };
           this.sent.push({ ...p, message_id: message.message_id });
           return ok(message);
+        }
+        case "getFile": {
+          const f = this.files.get(p.file_id);
+          if (!f) return send(400, { ok: false, error_code: 400, description: "Bad Request: invalid file_id" });
+          if (f.size > 20 * 1024 * 1024) return send(400, { ok: false, error_code: 400, description: "Bad Request: file is too big" });
+          return ok({ file_id: p.file_id, file_unique_id: "u" + p.file_id, file_size: f.size, file_path: f.path });
         }
         case "getWebhookInfo": return ok({ url: this.webhook, pending_update_count: this.updates.length });
         case "deleteWebhook": this.webhook = ""; if (p.drop_pending_updates) this.updates = []; return ok(true);

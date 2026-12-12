@@ -5,6 +5,7 @@
 
 const HOST = "https://api.telegram.org";
 const MAX_BODY = 1 << 20;
+const MAX_FILE = 20 * 1024 * 1024;   // Telegram's own limit for files a bot downloads
 const FATAL = new Set([401, 403, 404]);
 
 class TelegramError extends Error {
@@ -60,7 +61,7 @@ class Telegram {
       throw new TelegramError(method, 0, signal && signal.aborted ? "stopped" : timeout.aborted ? "timed out" : "network");
     }
     let text;
-    try { text = await readCapped(res, MAX_BODY, sig); } catch (e) { throw new TelegramError(method, res.status, e.message === "too big" ? "answer too big" : "network"); }
+    try { text = (await readCapped(res, MAX_BODY, sig)).toString("utf8"); } catch (e) { throw new TelegramError(method, res.status, e.message === "too big" ? "answer too big" : "network"); }
     let body = null;
     try { body = JSON.parse(text); } catch { /* below */ }
     if (!body || typeof body !== "object") throw new TelegramError(method, res.status, "not JSON");
@@ -72,6 +73,23 @@ class Telegram {
     return { result: body.result, date: Number.isFinite(date) ? date : Date.now() };
   }
   async call(method, params, opts) { return (await this.request(method, params, opts)).result; }
+
+  // A file someone sent the bot (a photo, a document): getFile, then its bytes from Telegram's file address (which has
+  // the token in it, like every address here). → Buffer. At most max bytes (Telegram's limit for bots is 20 MB).
+  async download(fileId, { max = MAX_FILE, timeoutMs = 60000, signal } = {}) {
+    const info = await this.call("getFile", { file_id: String(fileId) }, { signal });
+    const filePath = info && info.file_path;
+    if (typeof filePath !== "string" || !/^[\w./-]{1,256}$/.test(filePath) || filePath.split("/").includes("..")) throw new TelegramError("getFile", 0, "no usable file path");
+    if (info.file_size && info.file_size > max) throw new TelegramError("getFile", 0, "file too big");
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const sig = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let res;
+    try { res = await this.fetch(`${this.base}/file/bot${this.#token}/${filePath}`, { signal: sig, redirect: "error" }); }
+    catch { throw new TelegramError("download", 0, timeout.aborted ? "timed out" : "network"); }
+    if (!res.ok) throw new TelegramError("download", res.status);
+    try { return await readCapped(res, max, sig); }
+    catch (e) { throw new TelegramError("download", res.status, e.message === "too big" ? "file too big" : "network"); }
+  }
 
   // getUpdates in a loop until signal: onBatch(updates, serverNow) for each answer (also an empty one). Network trouble
   // backs off 1 s to 60 s; 429 waits what Telegram says. onError(e) → false stops the loop (its default: 401, 403, 404).
@@ -99,9 +117,9 @@ class Telegram {
   }
 }
 
-// A response's text, refusing more than max bytes (a stand-in or a proxy that answers endlessly).
+// A response's bytes, refusing more than max (a stand-in or a proxy that answers endlessly). → Buffer.
 async function readCapped(res, max, signal) {
-  if (!res.body || !res.body.getReader) { const t = await res.text(); if (Buffer.byteLength(t) > max) throw new Error("too big"); return t; }
+  if (!res.body || !res.body.getReader) { const b = Buffer.from(await res.arrayBuffer()); if (b.length > max) throw new Error("too big"); return b; }
   const reader = res.body.getReader(), parts = [];
   let size = 0;
   for (;;) {
@@ -112,7 +130,7 @@ async function readCapped(res, max, signal) {
     if (size > max) { reader.cancel().catch(() => {}); throw new Error("too big"); }
     parts.push(Buffer.from(value));
   }
-  return Buffer.concat(parts).toString("utf8");
+  return Buffer.concat(parts);
 }
 
-module.exports = { Telegram, TelegramError, validToken, apiBase, sleep, HOST };
+module.exports = { Telegram, TelegramError, validToken, apiBase, sleep, HOST, MAX_FILE };

@@ -70,10 +70,10 @@ check("setup: paired but not switched on yet: your messages are dropped too", ()
 check("age: older than 10 minutes by Telegram's clock is stale; /lock always locks", () => {
   const old = msg("do it", { date: (NOW - 601000) / 1000 });
   is(old, base(), { act: "say", kind: "stale" });
-  is(msg("do it", { date: (NOW - 599000) / 1000 }), base(), { act: "confirm" });
+  is(msg("do it", { date: (NOW - 599000) / 1000 }), base(), { act: "request" });
   is(msg("/lock", { date: (NOW - 3600000) / 1000 }), base(), { act: "lock" });
   // (Telegram's clock, not this computer's: a computer whose clock is an hour ahead still takes a fresh message.)
-  is(msg("do it"), base({ unlockedUntil: NOW + 7200000 }), { act: "confirm" }, { now: NOW + 3600000, serverNow: NOW });
+  is(msg("do it"), base({ unlockedUntil: NOW + 7200000 }), { act: "request" }, { now: NOW + 3600000, serverNow: NOW });
 });
 
 check("locked: hi, status, stop, lock and unlock work; requests, /new and buttons don't", () => {
@@ -89,14 +89,52 @@ check("locked: hi, status, stop, lock and unlock work; requests, /new and button
   is(press(KEY), s, { act: "say", kind: "locked", callbackId: "cb" });
 });
 
-check("unlocked: a request asks to start, or to add while busy, or answers the waiting question", () => {
-  is(msg("add retry logic"), base(), { act: "confirm", how: "start", text: "add retry logic" });
-  is(msg("also the tests"), base({ busy: true }), { act: "confirm", how: "add" });
+check("unlocked: a request goes straight in (no Start/Cancel), also while busy; or answers the waiting question", () => {
+  is(msg("add retry logic"), base(), { act: "request", text: "add retry logic" });
+  is(msg("also the tests"), base({ busy: true }), { act: "request", text: "also the tests" });
   is(msg("5 tries"), base({ busy: true, question: { pid: "p1" } }), { act: "answer", text: "5 tries" });
   is(msg("/new"), base(), { act: "new" });
+  is(msg("/model"), base(), { act: "model" });
+  is(msg("/chats"), base(), { act: "chats" });
+  is(msg("/undo"), base(), { act: "undo" });
+  for (const t of ["/model", "/chats", "/undo"]) is(msg(t), base({ unlockedUntil: NOW - 1 }), { act: "say", kind: "locked" });
   is(msg("/frobnicate"), base(), { act: "say", kind: "unknown" });
   is(msg("x".repeat(4001)), base(), { act: "say", kind: "tooLong" });
   is(msg("hi"), base(), { act: "status" });
+});
+
+const photo = (over = {}, from = YOU) => { const u = msg("x", over, from); delete u.message.text;
+  u.message.photo = [{ file_id: "small", width: 90, height: 90, file_size: 900 }, { file_id: "big", width: 1280, height: 720, file_size: 90000 }]; return u; };
+const doc = (name, mime, size = 1000, over = {}) => { const u = msg("x", over); delete u.message.text; u.message.document = { file_id: "d1", file_name: name, mime_type: mime, file_size: size }; return u; };
+
+check("files: a photo or a document goes with its caption as the request; the biggest photo size is taken", () => {
+  is(photo({ caption: "what's wrong here?" }), base(), { act: "files", text: "what's wrong here?", group: null });
+  assert.strictEqual(act(photo()).file.fileId, "big");
+  assert.strictEqual(act(photo()).file.kind, "image");
+  is(photo({ media_group_id: "g1" }), base(), { act: "files", group: "g1", text: "" });
+  for (const [name, mime, kind] of [["report.pdf", "application/pdf", "pdf"], ["shot.png", "image/png", "image"], ["app.js", "text/javascript", "text"],
+    ["notes.md", "", "text"], ["data.json", "application/json", "text"], ["Dockerfile", "", "text"]]) {
+    const a = act(doc(name, mime));
+    assert.strictEqual(a.act, "files", name); assert.strictEqual(a.file.kind, kind, name); assert.strictEqual(a.file.name, name);
+  }
+});
+
+check("files: other kinds, too big, locked, stale, a stranger's, or a command as caption", () => {
+  for (const [name, mime] of [["setup.exe", "application/x-msdownload"], ["archive.zip", "application/zip"], ["song.mp3", "audio/mpeg"], ["x", ""]])
+    is(doc(name, mime), base(), { act: "say", kind: "fileType" });
+  is(doc("big.pdf", "application/pdf", 20 * 1024 * 1024 + 1), base(), { act: "say", kind: "tooBig" });
+  is(photo({ caption: "fix this" }), base({ unlockedUntil: NOW - 1 }), { act: "say", kind: "locked" });
+  is(photo({ date: (NOW - 700000) / 1000 }), base(), { act: "say", kind: "stale" });
+  is(photo({}, STRANGER), base(), { act: "drop", why: "stranger" });
+  is(photo({ forward_origin: { type: "user" } }), base(), { act: "drop", why: "forwarded" });
+  is(photo({ chat: { id: -100, type: "group" } }), base(), { act: "drop", why: "notPrivate" });
+  // (A caption is never a command: "/lock" under a photo is just its text.)
+  is(photo({ caption: "/lock" }), base(), { act: "files", text: "/lock" });
+  // (And never a pairing code.)
+  is(photo({ caption: "/pair 73194402" }, STRANGER), base({ phase: "setup", paired: null, pairing: { code: "73194402", until: NOW + 60000, tries: 0 } }), { act: "drop" });
+  // (Voice, video notes and the like are still dropped.)
+  const voice = msg("x"); delete voice.message.text; voice.message.voice = { file_id: "v" };
+  is(voice, base(), { act: "drop", why: "notText" });
 });
 
 check("buttons: a known, unused, unexpired key; anything else has expired", () => {

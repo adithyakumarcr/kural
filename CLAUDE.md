@@ -166,7 +166,8 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
   file that isn't JSON is never overwritten: `Corrupt`); no `kural.remote.*` settings and no `context.secrets`, so a
   project or an import can't switch it on; shared by every profile. **The gate** (`gate.js`, pure; `test/remote-gate.test.js`
   IS the specification): "you" = the paired numeric ID as sender and chat, private, not a bot, not edited/forwarded/via
-  a bot, text only; pairing = an 8-digit code, 10 minutes, 5 tries, then the COMPUTER confirms (modal); locked: hi,
+  a bot, text or a photo/document (`files.js`: pictures, PDFs, text/code ≤ 20 MB; the downloaded bytes are checked by
+  `sniff`, names by `safeName`; a caption is never a command; an album waits 1.5 s and goes as one); pairing = an 8-digit code, 10 minutes, 5 tries, then the COMPUTER confirms (modal); locked: hi,
   /status, /stop, /lock, /unlock only; messages older than 10 min by Telegram's clock (the Date header) are stale,
   except /lock. Unlock = RFC 6238 TOTP (`totp.js`: SHA-1, 6 digits, 30 s: what Microsoft Authenticator handles; don't
   change), 48 h, each step once (`lastStep`), 5 wrong → `pause("codes")`. **The service** (`service.js`): an update's
@@ -174,7 +175,9 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
   every update (`tampered` → off, silent); a webhook at start or a 409 lasting 60 s → `conflict`, 401 → `token`;
   resume skips everything pending (`getUpdates offset -1`); one window serves (`serving.json` claim + 10 s heartbeat;
   taken over only when stale AND its pid is gone); never stop the loop from inside it (`stopLoop(false)`, `later`).
-  Requests: Start/Cancel one-time buttons (16 random bytes, 10 min), `host.send` → `chat.remoteSend`; questions: one
+  Requests go straight in (no Start/Cancel since 12 Dec 2026), `host.send(text, files)` → `chat.remoteSend`; /model,
+  /chats, /undo answer with one-time buttons (16 random bytes, 10 min; `remoteModels/SetModel`, `remoteChats/Use` (moves
+  `tab.remote`, keeps that chat's mode; `instructionsOf.remote` tells both chats), `remoteLastChanges/Undo`); questions: one
   single-choice question, ≤6 options, else "waiting in Kural"; at most 20 messages per 10 minutes. **Everything sent
   goes through `messages.say()`**: fixed sentences, fields through `filter.name`/`filter.check` (code, diff, trace,
   path, link, secret, control; then the whole message again, else rebuilt without fields); `sendMessage` always plain
