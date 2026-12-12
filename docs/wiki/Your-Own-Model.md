@@ -28,7 +28,7 @@ needs to be fast.
 
 ## What needs a cloud AI
 
-- [[Parallel Agents]] (Claude, ChatGPT or Gemini: every agent on this computer's one GPU would be slower, not faster)
+- [[Multi-agent Mode]]'s split (Claude only; every agent on this computer's one GPU would be slower, not faster)
 
 ## What needs Claude
 

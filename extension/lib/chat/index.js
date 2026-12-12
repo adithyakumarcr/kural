@@ -27,6 +27,7 @@ const { PROMPTS, MOOD_PROMPTS, customMoods, shownMoods, moodPrompt, lessonPrompt
 const { GUIDE, GUIDE_LOCAL } = require("./guide");
 const { registerTabEditor, openBeside, tabOf, SCHEME } = require("./tab-editor");
 const { profileOf, limitUsed, limitParts } = require("../router/policy");
+const { splitHint } = require("../split/hint");
 const journal = require("../router/journal");
 const handoffStore = require("./handoff-store");
 const { SideChats } = require("./side");
@@ -70,7 +71,9 @@ const EFFORTS = [
   { id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" }, { id: "max", label: "Max" },
 ];
 const MODES = [
-  { id: "agent", label: "Agent", hint: "edits; asks before commands" },
+  // (The id stays "agent": saved chats, settings, the permission policy and Gemini's and Codex's modes use it. Its name
+  // is Multi-agent since Dec 2026: with Claude, a big task is split between agents that work at once, lib/split.)
+  { id: "agent", label: "Multi-agent", hint: "edits; splits big tasks (Claude); asks before commands" },
   { id: "auto", label: "Auto", hint: "edits and runs commands freely" },
   { id: "plan", label: "Plan", hint: "a plan first, no changes" },
   { id: "ask", label: "Ask", hint: "answers only" },
@@ -81,6 +84,8 @@ const localName = (model) => String(model).slice("ollama:".length);
 const validModel = (m) => valid(MODELS, m) || ((/^ollama:./.test(m || "") || !!cliOf(m)) && m.length < 200);
 // Which program has the conversation: "claude" (Claude Code), "ollama" (Kural's own engine), "codex", "agy" (Gemini).
 const { CLIS, IDS: CLI_IDS, cliOf, cliModel } = require("../ai/clis");
+const { findGit } = require("../git");
+const { run: gitRun } = require("../split/worktrees");
 const { splitLevel } = require("../ai/agy");
 const { isGateFile } = require("../ai/agy-gate-host");
 const engineOf = (m) => brain.engineOf(m);
@@ -89,7 +94,7 @@ const engineOf = (m) => brain.engineOf(m);
 const deviceOk = (m) => ["claude", "codex"].includes(engineOf(m));
 const isClaude = (m) => engineOf(m) === "claude";
 const whoOf = (m) => brain.providerOf(m).label;   // "Claude", "ChatGPT (Codex)", "Google Gemini", "Your own model"
-// Your default model for parallel agents, per AI: { claude: "haiku", codex: "codex:…" } (an entry that doesn't fit goes).
+// Your default model for Multi-agent mode's agents, per AI: { claude: "haiku", codex: "codex:…" } (an entry that doesn't fit goes).
 const cleanWorkers = (w) => Object.fromEntries(Object.entries(w && typeof w === "object" ? w : {})
   .filter(([e, m]) => typeof m === "string" && validModel(m) && !isLocal(m) && engineOf(m) === e));
 
@@ -100,6 +105,15 @@ const AGENT_TOOLS = ["Read", "Grep", "Glob", "Edit", "Write", "NotebookEdit", "B
 const AUTO_WARNED = "kural.auto.warned";   // the first switch to Auto explained what it means
 const SUBAGENT_TOOLS = new Set(["Task", "Agent"]);   // Claude Code's tool for starting a helper agent
 const BUILD_TEXT = "Go ahead and implement the plan above.";
+// Multi-agent mode's stats (lib/split, kural_split on its result) as one log line.
+const splitLine = (st) => {
+  const tok = (t) => t ? `${Math.round((t.input + t.output + t.cacheRead + t.cacheWrite) / 1000)}k tok` : "";
+  const ph = Object.entries(st.phases || {}).map(([k, p]) => `${k} ${(p.ms / 1000).toFixed(1)}s${p.tokens ? ` ${tok(p.tokens)}` : ""}`);
+  const ag = (st.agents || []).map((a) => `agent ${a.n} ${a.model} ${(a.ms / 1000).toFixed(1)}s${a.tokens ? ` ${tok(a.tokens)}` : ""}${a.failed ? " failed" : ""}${a.refused ? ` ${a.refused} refused` : ""}`);
+  return [`${(st.ms / 1000).toFixed(1)}s`, tok(st.tokens), st.unsplit ? `not split: ${st.unsplit}` : `${(st.agents || []).length} agents`,
+    ...ph, ...ag, st.conflicts ? `${st.conflicts} conflicts` : "", st.refused ? `${st.refused} edits refused` : "", st.shared ? `${st.shared} shared files` : ""]
+    .filter(Boolean).join(" · ");
+};
 // Memory: a chat's program (Claude Code ~120 MB, Ross measured) stops when that chat isn't on screen and has been idle
 // this long; at most this many such idle ones stay warm. It starts again with the same conversation when needed.
 const IDLE_STOP_MS = 10 * 60 * 1000;
@@ -322,7 +336,7 @@ class ChatView {
       autoRoute: !!last.autoRoute, routingProfile: profileOf(last.routingProfile || cfg().get("modelRouter.profile")),
       effort: valid(EFFORTS, last.effort) ? last.effort : (valid(EFFORTS, cfg().get("chat.intensity")) ? cfg().get("chat.intensity") : "medium"),
       mode: valid(MODES, last.mode) ? last.mode : settingMode(),
-      split: !!last.split, workers: cleanWorkers(last.workers),
+      workers: cleanWorkers(last.workers),
       mood: valid(allMoods(), last.mood) ? last.mood : firstMood(),
     };
   }
@@ -349,8 +363,8 @@ class ChatView {
   remember(tab) {
     if (this.onChoice) try { this.onChoice(tab); } catch { /* (the status bar's own problem) */ }
     const prev = this.context.globalState.get(LAST_KEY) || {};
-    const { team, roles, teamStyle, ...kept } = prev;   // (the old agent team's choices go)
-    this.context.globalState.update(LAST_KEY, { ...kept, model: tab.model, effort: tab.effort, mode: tab.mode, split: !!tab.split, workers: tab.workers,
+    const { team, roles, teamStyle, split, ...kept } = prev;   // (the old agent team's choices go, and the old Split switch)
+    this.context.globalState.update(LAST_KEY, { ...kept, model: tab.model, effort: tab.effort, mode: tab.mode, workers: tab.workers,
       autoRoute: !!tab.autoRoute, routingProfile: tab.routingProfile, mood: tab.mood });
   }
 
@@ -372,7 +386,8 @@ class ChatView {
     // default mode below: that may be Auto.)
     if (tab.mode === "debug") tab.mode = "agent";
     if (!valid(MODES, tab.mode)) tab.mode = d.mode;
-    tab.split = !!tab.split; tab.workers = cleanWorkers(tab.workers);
+    // (The model menu's "Split big tasks" switch is gone, Dec 2026: Multi-agent mode splits.)
+    delete tab.split; delete tab.splitTurn; tab.workers = cleanWorkers(tab.workers);
     delete tab.team; delete tab.roles; delete tab.teamStyle; delete tab.noTeamOffer;   // (the old agent team, switched off since 1.1)
     if (tab.mood === "teacher") tab.mood = "learn";   // (the Teacher mood is now Learn)
     // (A mood of yours that you deleted: the first mood in the menu.)
@@ -615,7 +630,7 @@ class ChatView {
   }
 
   summary(t) { return { id: t.id, title: t.title, status: t.status, unread: t.unread, model: t.model, effort: t.effort, mode: t.mode,
-    split: !!t.split, workers: this.workersFor(t), splitOn: this.splitOn(t),
+    workers: this.workersFor(t), splitOn: this.splitOn(t),
     autoRoute: !!t.autoRoute, routingProfile: t.routingProfile, routingState: t.routingState || null, modelName: t.modelName || null,
     tokens: t.tokens || null, context: t.context || null, queued: this.queuedOf(this.runtime.get(t.id)),
     mood: t.mood, ticket: t.ticket || null,
@@ -1009,10 +1024,42 @@ class ChatView {
     return this.open();
   }
 
-  // ---------- parallel agents (lib/split) ----------
-  // Does this chat's next answer split the work? Switched on in the model menu, in a mode that edits, with a cloud AI (a
-  // model on this computer would run every agent on the one GPU: slower, not faster).
-  splitOn(tab) { return !!tab.split && (tab.mode === "agent" || tab.mode === "auto") && !isLocal(tab.model); }
+  // ---------- Multi-agent mode (lib/split) ----------
+  // Can this chat split the work? In Multi-agent mode (id "agent") with a Claude model (Adithya, Dec 2026: Claude only for
+  // now; Codex, Gemini and a model on this computer answer as in plain Agent mode). Auto never splits.
+  // Per message (splitTurn): a small one, a skill, or a folder without Git is answered by the chat's own Claude, in its
+  // own session; only a message worth splitting goes to lib/split (the process switches to it for that answer: procKey).
+  splitOn(tab) { return tab.mode === "agent" && isClaude(tab.model); }
+  // Does this message go to the agents? → { split, why }.
+  async splitTurnFor(tab, text, attachments, contexts) {
+    if (!this.splitOn(tab)) return { split: false, why: "off" };
+    if (this.slashOf(tab, text)) return { split: false, why: "a skill" };   // (skills run in Claude Code's own session)
+    const hint = this.splitHint(text, attachments, contexts);
+    if (hint.small) return { split: false, why: `small (${hint.why})` };
+    if (!(await this.inGit())) return { split: false, why: "no Git repository" };
+    return { split: true, why: hint.why };
+  }
+  // Is the project a Git repository? (Asked once a minute at most.)
+  async inGit() {
+    const root = this.root(), c = this.gitCache;
+    if (!root) return false;
+    if (c && c.root === root && Date.now() - c.at < 60000) return c.ok;
+    let ok = false;
+    try {
+      const git = await findGit();
+      if (git) { const r = await gitRun(git, ["rev-parse", "--is-inside-work-tree"], { cwd: root, timeout: 10000 }); ok = r.ok && /true/.test(r.out); }
+    } catch { /* no git: no split */ }
+    this.gitCache = { root, at: Date.now(), ok };
+    return ok;
+  }
+  // Is this message worth a plan? Read from your own words and what you attached (never the built prompt, which carries
+  // rules, notes and context): a quick question or a small change → { small: true }, and the lead answers it alone.
+  // "Build it" and short go-aheads ("yes, do it") are always planned: the work is in the conversation, not the words.
+  // (lib/split/hint.js; "Build it" is the plan's go-ahead.)
+  splitHint(text, attachments = [], contexts = []) {
+    if (text === BUILD_TEXT) return { small: false, why: "build the plan" };
+    return splitHint(text, ChatView.routingContext(contexts, attachments));
+  }
   // The models the agents can use: the chat's AI's (the plan card and the model menu offer these).
   workerModels(tab) {
     const engine = engineOf(tab.model);
@@ -1041,7 +1088,7 @@ class ChatView {
     const claude = isClaude(tab.model);
     // (The mood's text too: editing one of your moods restarts its chats with the new instructions.)
     const mood = `${tab.mood}:${require("crypto").createHash("sha1").update(moodPrompt(tab.mood, customMoods(userMoods()))).digest("hex").slice(0, 8)}`;
-    return `${claude ? "claude" : tab.model}|${tab.mode}|${tab.effort}|${this.splitOn(tab) ? `split:${this.workersFor(tab)}` : ""}|${mood}|${ws.key()}|${tab.device || ""}` +
+    return `${claude ? "claude" : tab.model}|${tab.mode}|${tab.effort}|${tab.splitTurn ? `split:${this.workersFor(tab)}` : ""}|${mood}|${ws.key()}|${tab.device || ""}` +
       `|${this.browserOn(tab) ? "browser" : ""}` + (claude ? `|${fullSetup()}|${this.setupVersion}` : `|${(this.pluginVersion || {})[engineOf(tab.model)] || 0}`);
   }
 
@@ -1184,7 +1231,7 @@ class ChatView {
     return { prompt: text, recentContext: ChatView.transcript(tab, 10000), current: tab.model,
       historyChars: ChatView.conversationSize(tab), context: ChatView.routingContext(contexts, attachments),
       profile: tab.routingProfile, mode: tab.mode, editing: tab.mode === "agent" || tab.mode === "auto", wellDefined: text === BUILD_TEXT,
-      split: !!tab.split, device: !!tab.device, connectors: !!tab.ticket,
+      split: this.splitOn(tab), device: !!tab.device, connectors: !!tab.ticket,
       images: attachments.some((a) => a.kind === "image"), pdf: attachments.some((a) => a.kind === "pdf") };
   }
 
@@ -1407,7 +1454,7 @@ class ChatView {
       // (A model on this computer gets the short guide: each word of the instructions costs it time before it answers.)
       safeMode: !full, appendSystemPrompt: PROMPTS[tab.mode] + (isLocal(tab.model) ? GUIDE_LOCAL : GUIDE) + this.moodText(tab) + ws.promptNote() + instr.text + this.rulesText(tab),
       // Parallel agents (lib/split): the lead plans, the agents work at once in git worktrees, Kural merges.
-      split: this.splitOn(tab) ? { workers: this.workersFor(tab), models: this.workerModels(tab), history: () => this.splitHistory(tab),
+      split: tab.splitTurn ? { workers: this.workersFor(tab), models: this.workerModels(tab), history: () => this.splitHistory(tab),
         instructions: PROMPTS[tab.mode] + ws.promptNote() + instr.text + this.rulesText(tab), dir: privateTmp("split") } : null,
       addDirs: [...ws.extraDirs(), ...(fs.existsSync(this.handoffDir(tab)) ? [this.handoffDir(tab)] : []), ...(lessonDir ? [lessonDir] : [])],
       // (Read, Grep, Glob aren't pre-allowed: Claude Code reads inside the project by itself and asks Kural for anywhere
@@ -1799,11 +1846,20 @@ class ChatView {
     // The same after you switched that AI's account (Codex, Gemini: their conversations may not open for another
     // account; tab.freshSession, accountChanged).
     const engine = engineOf(tab.model);
-    // Parallel agents answered before: their lead starts afresh each answer (with splitHistory), so the program's own
-    // conversation never saw those answers. The next ordinary answer starts a new one that's handed the conversation.
-    const split = this.splitOn(tab);
+    // Multi-agent mode: does this message go to the agents (lib/split)? Their lead starts afresh each answer (with
+    // splitHistory), so the chat's own Claude session never sees those answers: splitMissed marks where they start, and
+    // the next ordinary answer is handed them (below). (splitTurns: chats from before Dec 2026, whose split answers
+    // were followed by a new session that's handed the whole conversation.)
+    let turnSplit = { split: false, why: "off" };
+    if (this.splitOn(tab)) {
+      turnSplit = await this.splitTurnFor(tab, text, attachIds.map((id) => this.attachments.items.get(id)).filter(Boolean), contexts);
+      if (!reply.running) return;   // (Stop meanwhile)
+    }
+    const split = turnSplit.split;
+    tab.splitTurn = split; tab.splitWhy = turnSplit.why;
     if (!split && tab.splitTurns && tab.started) tab.freshSession = tab.freshSession || "split";
-    if (split) tab.splitTurns = true; else delete tab.splitTurns;
+    delete tab.splitTurns;
+    if (split && tab.splitMissed == null) tab.splitMissed = tab.started ? tab.messages.length - 2 : 0;
     const changedProvider = (tab.engine && tab.engine !== engine) || (tab.freshSession && tab.started);
     if (changedProvider) {
       if (tab.messages.length > 2) tab.carryOver = tab.freshSession === "account" && tab.engine === engine ? { model: true, account: true } : { model: true };
@@ -1818,7 +1874,16 @@ class ChatView {
     // Prepare the complete record before starting the provider, so its read directory is available from launch.
     let carry = "";
     // (Parallel agents get the conversation through splitHistory: not twice.)
-    try { if (tab.carryOver && !tab.started && !split) carry = this.carryText(tab.carryOver, this.handoffRecord(tab, tab.messages.slice(0, -2))); }
+    try {
+      if (tab.carryOver && !tab.started && !split) carry = this.carryText(tab.carryOver, this.handoffRecord(tab, tab.messages.slice(0, -2)));
+      // Back in the chat's own session after answers by the agents: it's handed what it missed.
+      else if (!split && tab.splitMissed != null) {
+        const from = Math.min(tab.splitMissed, tab.messages.length - 2);
+        if (!tab.started) carry = this.carryText({ split: true }, this.handoffRecord(tab, tab.messages.slice(0, -2)));
+        else if (from < tab.messages.length - 2) carry = this.carryText({ split: true, partial: true }, this.conversationRecord(tab, tab.messages.slice(from, -2)));
+      }
+      if (!split) delete tab.splitMissed;
+    }
     catch (e) {
       reply.running = false; reply.error = `Kural couldn't preserve the complete conversation: ${e.message}`; tab.status = "idle";
       this.post({ type: "patch", tabId: tab.id, msg: this.patchOf(reply) }); this.postTabs(); this.save();
@@ -1878,9 +1943,10 @@ class ChatView {
     }
     r.pendingSend = prompt;
     r.turn.dispatched = true;
+    r.turn.split = split;   // (finishReply: the chat's own session didn't take part)
     this.sendTo(r, prompt, "turn");
     delete tab.carryOver;
-    log(`chat ${tab.id}: sent (${JSON.stringify(prompt).length} chars, ${contexts.length} context items, ${meta.length} attachments, ${tab.model}/${tab.effort}, ${tab.mode}${this.splitOn(tab) ? `, parallel agents on ${this.workersFor(tab)}` : ""})`);
+    log(`chat ${tab.id}: sent (${JSON.stringify(prompt).length} chars, ${contexts.length} context items, ${meta.length} attachments, ${tab.model}/${tab.effort}, ${tab.mode}${this.splitOn(tab) ? split ? `, multi-agent on ${this.workersFor(tab)} (${tab.splitWhy})` : `, not split: ${tab.splitWhy}` : ""})`);
     this.save();
   }
 
@@ -1926,10 +1992,10 @@ class ChatView {
       }
       if (!files.length) return "";
       const all = projectRules.loadRules(ws.folders().map((f) => f.path));
-      const sent = this.splitOn(tab) ? [] : tab.rulesSent || [];
+      const sent = tab.splitTurn ? [] : tab.rulesSent || [];
       const list = projectRules.unsent(all, files, sent);
       if (!list.length) return "";
-      if (!this.splitOn(tab)) tab.rulesSent = [...sent, ...list.map((x) => x.rel)];
+      if (!tab.splitTurn) tab.rulesSent = [...sent, ...list.map((x) => x.rel)];
       return projectRules.messageText(all, files, sent);
     } catch { return ""; }
   }
@@ -1979,6 +2045,8 @@ class ChatView {
     if (c.retry) return wrapped("", `That's our conversation so far. ${c.retry} stopped in the middle of my last request (above) because it reached its usage limit: carry that request on from where it got to. Steps marked complete happened already; check the files before you change them.`);
     if (c.account) return wrapped("", "That's our conversation so far (before I switched accounts). Carry on from it.");
     if (c.model) return wrapped("", "That's our conversation so far (with another model). Carry on from it.");
+    if (c.split && c.partial) return wrapped("", "Kural's agents (Multi-agent mode) answered those turns outside this session: their changes are in the files. Carry on from them.");
+    if (c.split) return wrapped("", "That's our conversation so far (some answers came from Kural's agents, in Multi-agent mode). Carry on from it.");
     return wrapped(` workspace="${String(c.from || "").replace(/"/g, "'").replace(/[<>\r\n]/g, " ")}"`, "That's our earlier conversation, from another workspace. Carry on from it here.");
   }
 
@@ -2179,6 +2247,8 @@ class ChatView {
       const u = m.message.usage, used = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"].reduce((a, k) => a + (Number(u[k]) || 0), 0);
       if (used) this.countTokens(tab, null, null, { used });
     }
+    // Multi-agent mode: one line per answer with where its time and tokens went (lib/split's stats).
+    if (m.type === "result" && m.kural_split) log(`chat ${tab.id}: multi-agent ${splitLine(m.kural_split)}`);
     if (m.type === "result" && isClaude(tab.model)) {
       const windows = Object.values(m.modelUsage || {}).map((x) => Number(x.contextWindow) || 0).filter(Boolean);
       this.countTokens(tab, reply, usageHub.fromResult(m), windows.length ? { window: Math.max(...windows) } : null);
@@ -2388,7 +2458,9 @@ class ChatView {
     r.lastUsed = Date.now();
     if (this.router && (reply.models || []).length === 1) this.router.taskDone(reply.model,reply.ms,!m.is_error);
     // Stop can happen while context is still being prepared, before the provider receives anything.
-    if (r.turn.dispatched !== false) tab.started = true;
+    // (A Multi-agent answer ran outside the chat's own session: that one hasn't started because of it.)
+    if (r.turn.dispatched !== false && !r.turn.split) tab.started = true;
+    if (r.turn.split) delete tab.splitTurn;   // (its own Claude can start again, warm, for the next message)
     tab.updatedAt = Date.now();
     r.pendingSend = null;
     if (m.subtype === "error_during_execution") reply.error = "stopped";
@@ -2584,7 +2656,7 @@ class ChatView {
     const plain = tab.mode === "plan" || tab.mode === "ask";
     const site = String(req.site || "this page");
     if (req.kind === "site") {
-      if (plain && !req.readOnly) return { allow: false, message: `${tab.mode === "plan" ? "Plan" : "Ask"} mode only reads pages: it doesn't click, type or go anywhere in the browser. Say what you'd do instead, or ask the user to switch to Agent mode.` };
+      if (plain && !req.readOnly) return { allow: false, message: `${tab.mode === "plan" ? "Plan" : "Ask"} mode only reads pages: it doesn't click, type or go anywhere in the browser. Say what you'd do instead, or ask the user to switch to Multi-agent mode.` };
       // Once per site in this chat (in this mode, with this model and conversation, like "Allow all").
       const said = tab.browserSites && tab.browserSites.key === grantKey(tab) ? tab.browserSites.sites : [];
       if (said.includes(site)) return { allow: true };
@@ -3000,8 +3072,7 @@ class ChatView {
         await cfg().update("chat.fullClaudeCodeSetup", !!m.on, vscode.ConfigurationTarget.Global);
         this.setupChanged(m.on ? "switched to your full setup" : "switched to the minimal setup");
         break;
-      // Parallel agents (model menu): on or off, and the agents' default model for this chat's AI.
-      case "setSplit": tab.split = !!m.on; this.afterChoice(tab); break;
+      // Multi-agent mode (the mode menu): the agents' default model for this chat's AI.
       case "setWorkers": if (typeof m.model === "string" && this.workerModels(tab).some((x) => x.id === m.model)) {
         tab.workers = { ...(tab.workers || {}), [engineOf(tab.model)]: m.model }; this.afterChoice(tab);
       } break;

@@ -52,7 +52,7 @@ window.KURAL_CHAT = function (app, port) {
   const gb = (bytes) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
   const moodLabel = (id) => (S.moods.find((m) => m.id === id) || { label: "" }).label;
   const effortLabel = (id) => (S.efforts.find((e) => e.id === id) || { label: "Medium" }).label;
-  const modeLabel = (id) => (S.modes.find((m) => m.id === id) || { label: "Agent" }).label;
+  const modeLabel = (id) => (S.modes.find((m) => m.id === id) || { label: "Multi-agent" }).label;
   const pillLabel = (c) => c.kind === "shortcut" ? `/${c.name}` : c.kind === "selection" ? `${base(c.path)} (L${c.startLine}-${c.endLine})` : c.kind === "element" || c.kind === "quote" ? c.label : base(c.path);
   // Show ⌘ instead of Ctrl on a Mac.
   const MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -147,7 +147,7 @@ window.KURAL_CHAT = function (app, port) {
   // Questions: pick, then Send; Ask about this question (media/choices.js).
   const choices = window.KURAL_CHOICES({ el, icon, post, tab: () => S.tab, markdown: (t, f) => md.markdown(t, f), onChange: () => renderPending(),
     sendText: (t, picks) => sendText(t, picks) });
-  // Parallel agents: the model menu's section and the plan card (media/split.js).
+  // Multi-agent mode: the mode menu's "Agents use" row and the plan card (media/split.js).
   const split = window.KURAL_SPLIT({ el, icon, post, tab: () => S.tab, markdown: (t, f) => md.markdown(t, f), claudeModels: () => S.models, clis: () => S.clis });
 
   // ---------- code colors ----------
@@ -311,7 +311,7 @@ window.KURAL_CHAT = function (app, port) {
   const popupEl = el("div", { class: "popup hidden" });
   const menuEl = el("div", { class: "menu hidden" });
   const modeBtn = el("button", { class: "pick mode-pick", title: "Mode", onclick: (e) => openMenu("mode", e.currentTarget) });
-  const modelBtn = el("button", { class: "pick", title: "Model, intensity and parallel agents", onclick: (e) => openMenu("model", e.currentTarget) });
+  const modelBtn = el("button", { class: "pick", title: "Model and intensity", onclick: (e) => openMenu("model", e.currentTarget) });
   const sendBtn = el("button", { class: "send", onclick: () => sendOrStop() });
   // While an answer runs and you've typed something: send it to the queue (the button beside it is Stop).
   const queueBtn = el("button", { class: "send queue-send hidden", title: "Send (Enter): Kural adds it to the answer at its next step, or answers it next",
@@ -358,7 +358,7 @@ window.KURAL_CHAT = function (app, port) {
         }
         return el("div", {
           class: `tab ${t.id === S.activeId ? "active" : ""} ${t.status} ${t.unread ? "unread" : ""}`,
-          title: `${t.title}\n${modelLabel(t.model)} · ${effortLabel(t.effort)} · ${modeLabel(t.mode)}${t.splitOn ? " · parallel agents" : ""}\nDouble-click to rename`,
+          title: `${t.title}\n${modelLabel(t.model)} · ${effortLabel(t.effort)} · ${modeLabel(t.mode)}\nDouble-click to rename`,
           // Two clicks on the same tab within 450 ms = rename. (Detected by hand: switching tabs
           // redraws the tab strip, so the browser's own double-click event never arrives.)
           onclick: () => {
@@ -999,7 +999,7 @@ window.KURAL_CHAT = function (app, port) {
   function renderChips() {
     chipsEl.replaceChildren();
     const dv = S.tab && S.tab.device;
-    if (dv) chipsEl.append(el("span", { class: "chip ticket", title: `${dv.user}@${dv.host}\nLinked to this chat: the model can run commands and change files on it (asking you first in Agent mode).\nClick to open a terminal on it.`,
+    if (dv) chipsEl.append(el("span", { class: "chip ticket", title: `${dv.user}@${dv.host}\nLinked to this chat: the model can run commands and change files on it (asking you first in Multi-agent mode).\nClick to open a terminal on it.`,
       onclick: () => post({ type: "deviceTerminal", id: dv.id }) },
       icon("remote"), " ", el("b", {}, dv.name), el("span", { class: "chip-dim ticket-chip-sum" }, ` · ${dv.user}@${dv.host}`),
       el("button", { class: "chip-x", title: "Unlink this device", onclick: (e) => { e.stopPropagation(); post({ type: "linkDevice", tabId: S.tab.id, id: null }); } }, icon("close"))));
@@ -1059,10 +1059,9 @@ window.KURAL_CHAT = function (app, port) {
         el("button", { class: "cb primary", title: "Start a new chat here that knows this conversation", onclick: () => { S.focusNext = true; post({ type: "continueHere", id: t.id }); } }, "Continue here")));
     const running = t.status !== "idle";
     modeBtn.replaceChildren(modeLabel(t.mode), icon("chevron-down", "chev"));
-    const split = t.splitOn ? " · Parallel" : "";
     const mood = t.mood && t.mood !== "default" ? ` · ${moodLabel(t.mood)}` : "";
     const routing = t.autoRoute ? `Auto · ${cap(profileName(t.routingProfile))} · ` : "";
-    modelBtn.replaceChildren(`${routing}${t.routingState || t.modelName || modelLabel(t.model)} · ${t.effort === "medium" ? "Med" : effortLabel(t.effort)}${mood}${split}`, icon("chevron-down", "chev"));
+    modelBtn.replaceChildren(`${routing}${t.routingState || t.modelName || modelLabel(t.model)} · ${t.effort === "medium" ? "Med" : effortLabel(t.effort)}${mood}`, icon("chevron-down", "chev"));
     renderContext(t);
     sendBtn.replaceChildren(icon(running ? "debug-stop" : "arrow-up"));
     sendBtn.title = running ? "Stop (Esc)" : "Send (Enter)";
@@ -1495,7 +1494,8 @@ window.KURAL_CHAT = function (app, port) {
       items = [el("div", { class: "mh" }, "Mode", el("span", { class: "mh-key" }, keys("Control+P plan"))), ...S.modes.map((md) =>
         el("div", { class: `mi mode-row ${t.mode === md.id ? "on" : ""}`, "aria-checked": String(t.mode === md.id), role: "menuitemradio",
           onclick: () => { post({ type: "setMode", tabId: t.id, mode: md.id }); closeMenu(); } },
-          el("span", { class: "mi-label" }, md.label), el("span", { class: "mi-hint" }, md.hint)))];
+          el("span", { class: "mi-label" }, md.label), el("span", { class: "mi-hint" }, md.hint))),
+        ...split.modeItems(t)];   // (Multi-agent with a Claude model: the agents' model)
     } else {
       const editing = t.mode === "agent" || t.mode === "auto";
       const local = /^ollama:/.test(t.model || "");
@@ -1537,7 +1537,6 @@ window.KURAL_CHAT = function (app, port) {
         el("div", { class: "seg" }, S.efforts.map((e) => el("button", { class: t.effort === e.id ? "on" : "", title: levelHint(t, e.id), onclick: () => post({ type: "setEffort", tabId: t.id, effort: e.id }) }, e.label))),
         levelNote(t)];
       items = [search, autoRow, ...profiles, ...models, ...intensity,
-        ...split.menuItems(t),
         // Preferences (moods in the code): the four built-in ones, then yours (Kural Settings → Preferences), then a way to add one.
         el("div", { class: "mh" }, "Preference"),
         el("div", { class: "moods" }, S.moods.map((md) => el("button", { class: `mood-chip${t.mood === md.id ? " on" : ""}`, title: md.hint || "",
@@ -1894,7 +1893,7 @@ ${d.system}` : ""}`,
         tabBar.classList.toggle("hidden", !!m.single);
         colHead.classList.toggle("hidden", !m.column);
         if (S.tab) { const s = m.tabs.find((x) => x.id === S.tab.id); if (s) Object.assign(S.tab, { status: s.status, model: s.model, effort: s.effort, mode: s.mode, title: s.title,
-          split: s.split, workers: s.workers, splitOn: s.splitOn, mood: s.mood, ticket: s.ticket, device: s.device, queued: s.queued,
+          workers: s.workers, splitOn: s.splitOn, mood: s.mood, ticket: s.ticket, device: s.device, queued: s.queued,
           autoRoute: s.autoRoute,routingProfile: s.routingProfile,routingState: s.routingState,modelName: s.modelName,tokens: s.tokens,context: s.context }); }
         renderTabs(); renderFoot(); renderChips(); if (S.menu) openMenu.refresh();
         if (S.tab) { const i = lastAssistant(); if (i >= 0 && (S.tab.messages[i].planReady || S.tab.status !== wasStatus)) rerender(i); }

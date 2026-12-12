@@ -98,7 +98,7 @@ function chat(opts = {}) {
     assert.strictEqual(c.tools().find((t) => t.name === "Edit").input.file_path, path.join(project, "notes.txt"));
     assert.match(r.result, /added a line/);
     const r2 = await c.ask("run tests");
-    assert.match(r2.result, /Not run in Agent mode: `npm test`/); assert.match(r2.result, /Switch to Auto/);
+    assert.match(r2.result, /Not run in Multi-agent mode: `npm test`/); assert.match(r2.result, /Switch to Auto/);
   });
 
   await check("Stop ends the answer at once; the next message continues the same conversation", async () => {

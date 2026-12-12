@@ -1,7 +1,7 @@
 // Parallel agents (lib/split): the plan, the git work on a real repository, and the whole run with stand-in agents.
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
 const { spawnSync } = require("child_process");
-const { parsePlan, shownFiles, MAX_AGENTS } = require("../extension/lib/split/plan");
+const { parsePlan, shownFiles, ownership, WORKER, VERIFY, MAX_AGENTS } = require("../extension/lib/split/plan");
 const { Worktrees } = require("../extension/lib/split/worktrees");
 const { SplitAgent } = require("../extension/lib/split/agent");
 
@@ -98,7 +98,7 @@ function repo() {
   // ---------- the whole run, with stand-in agents ----------
   // Each stand-in answers by what it was asked: the plan, an agent's task, resolving a conflict, the final check, or
   // the request itself. plan: the lead's plan; work(n, cwd, h): what agent n does in its copy.
-  function setup({ plan, work = async () => {}, mode = "agent", onPlan, permit = () => ({ allow: true }), dir = repo() } = {}) {
+  function setup({ plan, work = async () => {}, mode = "agent", onPlan, permit = () => ({ allow: true }), dir = repo(), hint = null, usage = null } = {}) {
     const events = [], perms = [], runs = [], kills = [];
     const make = (model, opts, h) => {
       const run = { model, opts, h }; runs.push(run);
@@ -106,7 +106,8 @@ function repo() {
         const text = typeof content === "string" ? content : content[0].text;
         run.prompt = text;
         await new Promise((r) => setTimeout(r, 5));
-        const say = (t) => { h.onMessage({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } }); h.onMessage({ type: "result", result: t }); };
+        // (usage: Claude's way of reporting tokens, only in the result)
+        const say = (t) => { h.onMessage({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } }); h.onMessage({ type: "result", result: t, ...(usage ? { modelUsage: { [model]: usage } } : {}) }); };
         if (/Kural can split this request/.test(text)) {
           run.kind = "plan";
           run.planPerm = await h.onPermission({ tool_name: "Bash", input: { command: "ls" } });
@@ -126,7 +127,7 @@ function repo() {
       onPlan: onPlan || (async (p) => ({ go: true, models: p.tasks.map(() => "haiku") })) };
     const agent = new SplitAgent({ name: "chat t", model: "opus", mode, cwd: dir, appendSystemPrompt: "CHAT RULES", split: { workers: "haiku", instructions: "BUILD RULES", dir: path.join(tmp, `split-${n}`),
       models: [{ id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }, { id: "haiku", label: "Haiku" }], history: () => "<earlier_conversation>hi</earlier_conversation>" } }, h, make);
-    agent.start(); agent.send("Build both parts");
+    agent.start(); agent.send("Build both parts", hint);
     return { dir, events, perms, runs, kills, result, agent };
   }
   const twoTasks = { summary: "Two parts", tasks: [{ title: "Part one", task: "Change a.txt's first line", files: ["a.txt"] }, { title: "Part two", task: "Add c.txt", files: ["c.txt"] }] };
@@ -208,14 +209,72 @@ function repo() {
     assert.ok(s.events.some((m) => m.subtype === "task_notification" && m.status === "failed"));
   });
 
-  await check("one task, or not a Git repository: the lead does it itself, in your project", async () => {
+  await check("one task, a small request or not a Git repository: the lead does it itself, in your project (the last two without a plan)", async () => {
     const one = setup({ plan: { summary: "small", tasks: [{ title: "Fix", task: "fix it" }] } });
-    assert.strictEqual((await one.result).result, "Did it myself.");
+    const oneEnd = await one.result;
+    assert.strictEqual(oneEnd.result, "Did it myself.");
     assert.strictEqual(one.runs.find((r) => r.kind === "alone").opts.cwd, one.dir);
+    assert.strictEqual(oneEnd.kural_split.unsplit, "one task");
     const plain = path.join(tmp, "plain-run"); fs.mkdirSync(plain);
     const s = setup({ plan: twoTasks, dir: plain });
-    assert.strictEqual((await s.result).result, "Did it myself.");
+    const end = await s.result;
+    assert.strictEqual(end.result, "Did it myself.");
+    assert.ok(!s.runs.some((r) => r.kind === "plan"));   // (no Git: no plan run at all)
+    assert.strictEqual(end.kural_split.unsplit, "no git");
     assert.ok(s.events.some((m) => m.type === "assistant" && m.message.content.some((b) => b.name === "Kural" && /Git repository/.test(b.input.detail))));
+    const small = setup({ plan: twoTasks, hint: { small: true } });
+    assert.strictEqual((await small.result).result, "Did it myself.");
+    assert.deepStrictEqual(small.runs.map((r) => r.kind), ["alone"]);
+  });
+
+  await check("files: each agent is told its files and the others'; an edit to a file only another task lists is refused and counted", async () => {
+    const plan = { summary: "Two parts", tasks: [{ title: "Part one", task: "a", files: ["a.txt", "shared.txt"] }, { title: "Part two", task: "c", files: ["c.txt", "shared.txt"] }] };
+    const owners = ownership(plan.tasks, "/p");
+    assert.deepStrictEqual([...owners].map(([f, w]) => [f, [...w]]), [["a.txt", [0]], ["shared.txt", [0, 1]], ["c.txt", [1]]]);
+    const told = WORKER({ n: 1, count: 2, title: "Part one", task: "a", summary: "s", files: ["a.txt", "shared.txt"], others: [{ title: "Part two", files: ["c.txt", "shared.txt"] }], cwd: "/w" });
+    assert.match(told, /Your files: a\.txt, shared\.txt/); assert.match(told, /Files other agents own[^\n]*c\.txt/);
+    assert.doesNotMatch(told.split("Files other agents own")[1], /shared\.txt/);
+    const answers = {}; let message;
+    const s = setup({ plan, work: async (k, cwd, h) => {
+      const edit = async (f) => (await h.onPermission({ tool_name: "Edit", input: { file_path: path.join(cwd, f) } })).allow;
+      answers[k] = { own: await edit(k === 1 ? "a.txt" : "c.txt"), other: await edit(k === 1 ? "c.txt" : "a.txt"), shared: await edit("shared.txt"), fresh: await edit(`new-${k}.txt`) };
+      if (k === 1) message = (await h.onPermission({ tool_name: "Write", input: { file_path: path.join(cwd, "c.txt") } })).message;
+    } });
+    const end = await s.result;
+    assert.deepStrictEqual(answers[1], { own: true, other: false, shared: true, fresh: true });
+    assert.deepStrictEqual(answers[2], { own: true, other: false, shared: true, fresh: true });
+    assert.strictEqual(end.kural_split.refused, 3); assert.strictEqual(end.kural_split.shared, 1);
+    assert.match(message, /c\.txt belongs to another agent's task/);
+  });
+
+  await check("the final check gets the merged diff (packed; the files left out named)", async () => {
+    const s = setup({ plan: twoTasks, work: async (k, cwd) => writeIn(cwd, k === 1 ? "a.txt" : "c.txt", k === 1 ? "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n" : "new\n") });
+    await s.result;
+    const prompt = s.runs.find((r) => r.kind === "verify").prompt;
+    assert.match(prompt, /<diff>[\s\S]*-one\n\+ONE[\s\S]*\+\+\+ b\/c\.txt[\s\S]*<\/diff>/);
+    const big = VERIFY({ summary: "s", reports: [], applied: [], conflicts: [], kept: [], skipped: [], declined: [], failed: [],
+      diff: [{ file: "small.js", text: "diff small\n" }, { file: "huge.js", text: "x".repeat(70000) }] });
+    assert.match(big, /diff small/); assert.match(big, /read them yourself: huge\.js/); assert.doesNotMatch(big, /xxxxxxxxxx/);
+  });
+
+  await check("stats and tokens: time and tokens per phase on the result; each step's tokens reach the chat as kural_usage", async () => {
+    const usage = { inputTokens: 100, outputTokens: 10, cacheReadInputTokens: 1000, cacheCreationInputTokens: 0, contextWindow: 200000 };
+    const s = setup({ plan: twoTasks, usage, work: async (k, cwd) => writeIn(cwd, `${k}.txt`, "x") });
+    const end = await s.result;
+    const st = end.kural_split;
+    assert.strictEqual(st.unsplit, null);
+    assert.deepStrictEqual(Object.keys(st.phases).sort(), ["agents", "apply", "check", "merge", "plan", "worktrees"]);
+    assert.ok(Object.values(st.phases).every((p) => p.ms >= 0));
+    assert.deepStrictEqual(st.agents.map((a) => [a.n, a.model, a.tokens.input]), [[1, "haiku", 100], [2, "haiku", 100]]);
+    assert.strictEqual(st.phases.plan.tokens.input, 100); assert.strictEqual(st.phases.check.tokens.output, 10);
+    assert.strictEqual(st.tokens.input, 400);   // plan + 2 agents + check
+    const events = s.events.filter((m) => m.type === "kural_usage");
+    assert.strictEqual(events.length, 4);
+    assert.ok(events.every((m) => m.tokens.cacheRead === 1000));
+    // (Only the lead's answer, the check, says how full the chat's context is: the plan is quiet, agents aren't the chat.)
+    assert.deepStrictEqual(events.filter((m) => m.context).map((m) => m.context), [{ window: 200000 }]);
+    // The answer's own result carries no tokens: they came already (no double count in the chat).
+    assert.ok(!end.modelUsage && !end.usage);
   });
 
   await check("the plan card: Stop changes nothing; a change request plans again with it; Auto doesn't ask", async () => {

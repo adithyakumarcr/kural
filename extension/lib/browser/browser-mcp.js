@@ -20,7 +20,7 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { find: { type: "string" }, ...tab } } },
   { name: "click", description: "Click an element (by ref, or at x, y in a picture from the screenshot tool). Real mouse events. " +
       "Kural never clicks anything that publishes, posts, shares or sends (Share, Post, Send, Publish…): stop before that and tell the user it's ready for them. Drafts are fine. " +
-      "In Agent mode Kural asks the user before Submit, Pay, Delete and the like. Returns the page's outline after the click.",
+      "In Multi-agent mode Kural asks the user before Submit, Pay, Delete and the like. Returns the page's outline after the click.",
     inputSchema: { type: "object", properties: { ...ref("what to click"), x: { type: "number" }, y: { type: "number" },
       element: { type: "string", description: "a few words saying what it is (for the user)" }, double: { type: "boolean" },
       button: { type: "string", enum: ["left", "right", "middle"] }, ...tab } } },

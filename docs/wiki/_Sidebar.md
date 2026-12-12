@@ -2,7 +2,7 @@
 
 - [[Getting Started]]
 - [[Chat]]
-- [[Parallel Agents]]
+- [[Multi-agent Mode]]
 - [[Fix with Kural]]
 - [[Rules]]
 - [[Agent Review]]

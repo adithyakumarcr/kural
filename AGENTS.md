@@ -41,7 +41,7 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
     (modes, `MOODS`, mood prompts); `guide.js`
     (what Kural can do, appended to every chat's prompt); `archive.js` (History), `attachments.js`, `tickets.js`
     (Jira), `changes.js`. UI: `media/chat.js` + `media/chat.css` (a webview).
-  - `lib/split/` — parallel agents: `agent.js` (SplitAgent: plan, agents in git worktrees, merge, apply, check),
+  - `lib/split/` — Multi-agent mode: `agent.js` (SplitAgent: plan, agents in git worktrees, merge, apply, check), `hint.js` (which messages split),
     `worktrees.js` (the git work), `plan.js` (prompts); the plan card and menu section in `media/split.js`. `lib/git.js` finds git.
   - `lib/fix/` — Fix with Kural: `core.js` (no vscode: `problemText`, `terminalText`, ANSI, the 8,000-character tail), `index.js` (`registerFix`: light bulb, terminal status bar button).
   - `lib/rules/` — Rules: `.kural/rules/*.md` (and `.cursor/rules`), what each message gets (`registerRules`).
@@ -248,40 +248,62 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
   (stops one background agent; it ends with status "killed"/"stopped").
   Permission requests (`can_use_tool`) are answered by `onPermission`; `AskUserQuestion` is answered by
   returning `updatedInput: { questions, answers }`.
-- **Parallel agents** (`lib/split/`: `agent.js` SplitAgent, `worktrees.js` the git work, `plan.js` prompts and plan
-  parsing, all no vscode; `media/split.js` the plan card and the model menu's section; Adithya, 24 Oct 2026: like
-  Cursor's, split the work, not best-of-N; faster results and delegation to a cheaper model he picks). It replaced the
-  old agent team (roles, the board `team-mcp.js`, the "Use 3 agents?" offer, nudges and the stuck-agent watchdog,
-  switched off since 1.1). `brain.makeAgent` wraps ANY provider when `opts.split` is set, so the chat needs nothing
-  special: SplitAgent has ClaudeProcess's methods and events (each agent is a `Task` tool_use with `kural_agent`
-  {n, label} → an agent card; `task_started`/`task_progress`/`task_notification`; one `result` with
-  `kural_split_complete` at the very end). Per answer: the lead (the chat's model) plans read only (`PLAN`; every
+- **Multi-agent mode** (`lib/split/`: `agent.js` SplitAgent, `worktrees.js` the git work, `plan.js` prompts and plan
+  parsing, `hint.js` which messages split, all no vscode; `media/split.js` the plan card and the mode menu's "Agents use"
+  row; Adithya, 24 Oct 2026: like Cursor's, split the work, not best-of-N; faster results and delegation to a cheaper
+  model he picks. Dec 2026: it is a MODE, not a model-menu switch: the old Agent mode is called **Multi-agent**; its id
+  stays `agent` (saved chats, settings, `decide()`, agy's gate and Codex's modes use it); Claude only for now; Auto never
+  splits). It replaced the old agent team (roles, the board `team-mcp.js`, the "Use 3 agents?" offer, nudges and the
+  stuck-agent watchdog, switched off since 1.1). **Per message** (`splitTurnFor` in the chat): `splitOn(tab)` = mode
+  `agent` + a Claude model; then a skill (`slashOf`), a small message (`hint.js` `splitHint` on your own words and
+  attachments, never the built prompt: two or more file names → plan; one file name and not complex → small; else the
+  router's `classify`, small = simple, or standard search/explain; "Build it" and short go-aheads are never small) or a
+  folder that isn't a Git repository (`inGit`, cached a minute) → the chat's OWN Claude answers, in its own session (warm
+  process, skills, steering). Only a message worth splitting sets `tab.splitTurn`, which is in `procKey`, so the process
+  switches to a SplitAgent for that answer (`brain.makeAgent` wraps the provider when `opts.split` is set) and back after.
+  The SplitAgent runs outside the chat's session: `r.turn.split` keeps `tab.started` as it was (a session that never
+  started mustn't be resumed); `tab.splitMissed` = where the split answers began, and the next ordinary answer resumes the
+  SAME session, handed `conversationRecord` of the messages it missed (`carryText({split, partial})`; not started yet:
+  the whole record). (`tab.splitTurns` from older chats → `freshSession = "split"` once, as before.) SplitAgent has
+  ClaudeProcess's methods and events (each agent is a `Task` tool_use with `kural_agent` {n, label} → an agent card;
+  `task_started`/`task_progress`/`task_notification`; one `result` with `kural_split_complete` and `kural_split` (stats)
+  at the very end). Per answer: `send(content, {small})` (small → the lead alone, no plan) → `Worktrees.open` BEFORE
+  planning (no repository → the lead alone, with a note) → the lead (the chat's model) plans read only (`PLAN`; every
   forwarded request carries `mode`, and the chat's `onPermission` decides in the stricter of the two, `gatedMode`, like
-  agy's gate) → `parsePlan` (≤ `MAX_AGENTS` 4; not JSON or one task → the lead answers in place) → `Worktrees.open`
-  (no repository or no git → the lead answers in place, with a note) → the plan card (`onPlan` → chat `askPlan`,
-  block `k: "split"`, answered by `splitAnswer` {go, models} | {change} | false; Auto doesn't ask) → `snapshot()` (the
-  working tree INCLUDING uncommitted and untracked files, through a temporary `GIT_INDEX_FILE`: the user's index and
-  branch are never touched) → one detached worktree per agent, made one after another (git locks its worktree list),
-  then all agents at once in their worktree's project folder; an edit inside its worktree is allowed without a card,
-  one in the user's project refused, everything else goes to the chat's `onPermission` → each worktree committed →
-  merged one after another in a merge worktree (conflicts → the lead resolves them there, `RESOLVE`; markers left →
-  `merge --abort`, reported) → `apply`: every changed file through the chat's `onPermission` as a `Write` (policy +
-  checkpoint, so Files changed / Undo / Restore code work), read only AFTER it (it saves an unsaved editor first); a
-  file the user changed meanwhile → `git merge-file` (a clash keeps git's markers and the lead is told); created or
-  deleted meanwhile → theirs kept → the lead checks in the user's project (`VERIFY`) and its text is the answer.
-  Every git command runs with an empty `core.hooksPath` and `commit.gpgsign=false`; commits are Kural's (identity
-  env) and only dangling objects afterwards; `close()` removes the worktrees, `open()` prunes leftovers. git comes
-  from `lib/git.js` `findGit` (shared with the Plugins tab: on a Mac never /usr/bin/git without Apple's tools). Mac
-  paths: git gives `/private/var/…` for `/var/…`, so the project folder is mapped with real paths. Tab fields: `split`,
-  `workers` {engine: model} (`cleanWorkers`; `workersFor` = yours for the chat's AI, else `brain.fastestModel` of that
-  AI); `splitOn` = split + Agent/Auto + not local. The lead starts afresh each answer: the chat gives it
-  `splitHistory` (`conversationRecord` of the messages before the newest; no `carryOver` then, or it came twice); the
-  next ordinary answer after parallel ones gets `freshSession = "split"` (tab.splitTurns), so its program's own session
-  is handed the conversation. "Finish now" = `finishAgents` (stops the agents still working, the finished ones go on).
-  Tests: `test/split.test.js` (real git; stand-in agents; the real Codex adapter with `test/fake-codex.js`),
-  `test/split-chat.test.js` (the chat's half and the page on a tiny DOM), `test/audit-f1.test.js` (a step's mode);
-  live: `node test/split.live.js` (real Claude, Haiku leads and builds: 2 agents, ~17 s, checked 24 Oct 2026).
-  NOT checked live: Codex and Gemini with real accounts, the plan card clicked in Kural itself, Windows.
+  agy's gate) → `parsePlan` (≤ `MAX_AGENTS` 4; not JSON or one task → the lead answers in place) → the plan card
+  (`onPlan` → chat `askPlan`, block `k: "split"`, answered by `splitAnswer` {go, models} | {change} | false; Auto doesn't
+  ask) → `snapshot()` (the working tree INCLUDING uncommitted and untracked files, through a temporary `GIT_INDEX_FILE`:
+  the user's index and branch are never touched) → one detached worktree per agent, made one after another (git locks
+  its worktree list), then all agents at once in their worktree's project folder, with your pictures; `WORKER` names
+  the agent's own files and the files other tasks own (`ownership`: rel path → task indexes); an edit inside its
+  worktree is allowed without a card unless only another task lists that file (refused with a message to report it;
+  `stats.refused`; a file two tasks list is open to both, `stats.shared`), one in the user's project refused,
+  everything else goes to the chat's `onPermission` → each worktree committed → merged one after another in a merge
+  worktree (conflicts → the lead resolves them there, `RESOLVE`; markers left → `merge --abort`, reported) → `apply`:
+  every changed file through the chat's `onPermission` as a `Write` (policy + checkpoint, so Files changed / Undo /
+  Restore code work), read only AFTER it (it saves an unsaved editor first); a file the user changed meanwhile → `git
+  merge-file` (a clash keeps git's markers and the lead is told); created or deleted meanwhile → theirs kept → the lead
+  checks in the user's project (`VERIFY`, with `worktrees.diff(base, final)` packed by agent-review's `packDiff` under
+  `MAX_VERIFY_DIFF`, the rest named) and its text is the answer. **Stats and tokens**: `phase()` times plan, worktrees,
+  agents, merge, apply, check (and "alone"); each step counts its tokens (Claude's `result.modelUsage` via `fromResult`,
+  others' `kural_usage`) and Claude steps' tokens are re-sent as `kural_usage` (before, a split answer's Claude tokens
+  never reached the chat's counter); the final result has no usage of its own (no double count); the chat logs one line
+  per split answer (`splitLine`). Every git command runs with an empty `core.hooksPath` and `commit.gpgsign=false`;
+  commits are Kural's (identity env) and only dangling objects afterwards; `close()` removes the worktrees, `open()`
+  prunes leftovers. git comes from `lib/git.js` `findGit` (shared with the Plugins tab: on a Mac never /usr/bin/git
+  without Apple's tools). Mac paths: git gives `/private/var/…` for `/var/…`, so the project folder is mapped with real
+  paths (ownership compares real paths too). Tab fields: `workers` {engine: model} (`cleanWorkers`; `workersFor` = yours
+  for the chat's AI, else `brain.fastestModel`), `splitTurn`, `splitWhy`, `splitMissed`; the old `split` switch is
+  deleted in `fix()`. The lead starts afresh each answer: the chat gives it `splitHistory` (`conversationRecord` of the
+  messages before the newest; no `carryOver` then, or it came twice). "Finish now" = `finishAgents` (stops the agents
+  still working, the finished ones go on).
+  Tests: `test/split.test.js` (real git; stand-in agents; the gate, ownership, the diff, stats and tokens; the real Codex
+  adapter with `test/fake-codex.js`), `test/split-chat.test.js` (which chats and messages split, the session hand-back,
+  the page on a tiny DOM), `test/audit-f1.test.js` (a step's mode); live: `node test/split.live.js` (real Claude, Haiku
+  leads and builds: 2 agents, ~17 s, checked 24 Oct 2026); benchmark: `node test/split-bench.live.js [--runs N] [--out]`
+  (five tasks, single vs multi, on throwaway repositories; spends real usage; NOT run yet).
+  NOT checked live: the Dec 2026 changes (the mode, the gate, ownership, the diff, the hand-back), Codex and Gemini with
+  real accounts, the plan card clicked in Kural itself, Windows.
 - **Fix with Kural** (`lib/fix/`: `core.js` no vscode, `index.js` `registerFix(context, {chat, log})`; like
   Cursor's "Fix in Chat"). A CodeActionProvider (`{scheme:"file"}` + untitled, QuickFix) offers "Fix with Kural" per Error/Warning
   in range and "Fix all problems in this file with Kural" when the file has 2+ (`kural.fix.problem` {uri, diagnostics}; up to 25
@@ -493,7 +515,7 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
   Edit, Glob, Grep, Bash, AskUserQuestion: Codex's names and inputs, so the chat shows them and Undo works;
   file paths made absolute before the permission check) and emits Codex's stream-json events. Conversations are
   saved in globalStorage `local-chats/<session>.json` (resume). `jsonSchema` (Ask) = one more request with `format`.
-  Parallel agents need a cloud AI (`splitOn` is false for local); Codex connectors/skills: Codex only. Switching a
+  Multi-agent mode splits only with Claude (`splitOn` is false for others); Codex connectors/skills: Codex only. Switching a
   chat between Codex and local starts a new session with `carryOver` (the transcript). `prepareLocal`: Ollama running,
   ≥ `MIN_VERSION` (0.8: streamed tool calls), model downloaded, has "tools". Ctrl+K/Apply/commits with a local model:
   one non-streamed `/api/chat` (`askLocal` in `lib/ai/index.js`). Pictures an Ollama model returns become

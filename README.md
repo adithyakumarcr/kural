@@ -30,8 +30,8 @@ On top of that, Kural adds:
 - **Tab Completion.** Grey suggestions as you type; **Tab** accepts. Change a name, and Kural offers to change it in
   the other files that use it.
 - **Inline edit (Ctrl+K).** Select code, say what to change, review it red/green.
-- **Parallel agents.** A big request split between agents that work at the same time, each in its own copy of the
-  project, on a cheaper model you pick; Kural merges their work.
+- **Multi-agent mode.** A big request split between agents that work at the same time, each in its own copy of the
+  project, on a cheaper model you pick; Kural merges their work. Small requests are answered as usual.
 - **Fix with Kural, Rules, Agent Review.** One click from an error or a failed command to the chat; project rules in
   `.kural/rules`; a review of your uncommitted changes.
 
@@ -162,7 +162,7 @@ The chat sits on the right and has tabs. Pick how much freedom Kural gets:
 
 | Mode | What Kural may do |
 |---|---|
-| **Agent** | edits files (you keep or undo each one) and asks before running commands |
+| **Multi-agent** | edits files (you keep or undo each one) and asks before running commands; with Claude, splits a big task between agents |
 | **Auto** | unrestricted: edits and runs commands without asking, also dangerous ones (on a Mac, a look into your Desktop, Downloads, Music, Pictures… still asks); the AI ends each answer with a **What I did** list |
 | **Plan** | writes a plan without changing anything; **Build it** carries it out |
 | **Ask** | only answers |
@@ -174,7 +174,7 @@ Also in the chat:
 - **@ mentions.** Type `@` to mention a file in your sentence.
 - **Devices (SSH).** **+ → Link device** saves a Raspberry Pi or board computer (name, address, username, password;
   the password is used once to set up Kural's own SSH key on the device, and isn't saved) and links it to the chat: the AI runs commands and
-  changes files on it, asking first in Agent mode. Click its chip for a terminal on it.
+  changes files on it, asking first in Multi-agent mode. Click its chip for a terminal on it.
 - **Attachments.** **+ → Add files** adds files, images and PDFs. You can also paste a screenshot, or hold **Shift** and drag
   files from Kural's file explorer into the chat.
 - **Enhance prompt.** The wand beside Send: a quicker model (Claude Sonnet, or ChatGPT's or Gemini's equivalent) looks
@@ -227,7 +227,7 @@ Besides Claude's models, Kural can use a model that runs on your own computer th
 private, free, and it works without internet or any account. Kural runs it with its own engine (no Claude Code): it
 reads and edits files, searches your project, and asks before running commands, like with Claude. **Ctrl+K**,
 **Apply** and commit messages use the chat's model too (**Ask** uses the fastest model you have: your own only when
-there's no cloud AI). (Parallel agents need a cloud AI; Claude Code connectors need a Claude model.)
+there's no cloud AI). (Multi-agent mode splits work only with Claude; Claude Code connectors need a Claude model.)
 
 In the model menu, **On this computer** lists your models; **Find & download models…** searches Ollama's library
 (models that can use tools, which the chat needs), shows how much memory each size needs compared to your computer,
@@ -236,24 +236,25 @@ and downloads with one click.
 Local models are slower and less capable than Claude, and bigger ones need a lot of memory: on a laptop, start with
 something like `qwen3:8b`; `qwen3-coder:30b` or `gpt-oss:20b` need about 20 GB. You need Ollama 0.8 or newer.
 
-### Parallel agents
+### Multi-agent mode
 
-Tick **Split big tasks** in the model menu (Agent or Auto mode, in a Git repository, with **Claude, ChatGPT (Codex) or
-Google Gemini**) and big requests get done by several agents at once, like Cursor's parallel agents:
+Pick **Multi-agent** in the chat's mode menu (it used to be called Agent: it edits files and asks before commands). With
+a **Claude** model, in a Git repository, big requests get done by several agents at once, like Cursor's parallel agents.
+A question, a small change or a change to one file is answered as usual, by the chat's own Claude.
 
-1. The model you picked (the lead) reads the code and splits the request into up to four independent tasks. A small
-   request isn't split.
-2. A plan card shows each agent's task, its files and its model: your default from **Agents use** in the menu (say,
-   Haiku), changeable per agent. **Go ahead**, **Stop**, or write what to change. Auto mode doesn't ask.
+1. For a big request (it names two or more files, or reads as complex work, or **Build it**), the model you picked (the
+   lead) reads the code and splits it into up to four independent tasks, each with its files.
+2. A plan card shows each agent's task, its files and its model: your default from **Agents use** under Multi-agent in
+   the mode menu (say, Haiku), changeable per agent. **Go ahead**, **Stop**, or write what to change.
 3. The agents work at the same time, each in its own git worktree of your files as they are (uncommitted ones too),
-   so they never touch your files while they work.
+   so they never touch your files while they work. An agent can't change a file only another agent's task lists.
 4. Kural merges their work (a conflict goes to the lead) and brings it into your project through the usual
    checkpoint: Files changed, Undo and Restore code work as always.
-5. The lead runs your checks, fixes what doesn't fit together, and gives one answer.
+5. The lead, with the merged diff, runs your checks, fixes what doesn't fit together, and gives one answer.
 
 Faster for work that splits into parts; cheaper when the lead plans with Opus and the agents build with Haiku or
 Sonnet. **Stop** leaves your files as they were; **Finish now** stops the slow agents and keeps the finished work.
-More: [docs/wiki/Parallel-Agents.md](docs/wiki/Parallel-Agents.md).
+More: [docs/wiki/Multi-agent-Mode.md](docs/wiki/Multi-agent-Mode.md).
 
 ### Fix with Kural
 
@@ -376,7 +377,7 @@ code selected, **Add to Chat** and **Quick Edit** buttons show at the cursor.
   to the caption", "fill in this form", "answer the quiz") and it opens the page beside the code and clicks, types,
   uploads and drags there while you watch (Claude and ChatGPT models). Kural's rule: **it never publishes, posts,
   shares or sends anything**, in any mode, not even when asked; it stops at a draft and you press Share yourself.
-  Agent mode asks once per site and before Submit, Pay or Delete.
+  Multi-agent mode asks once per site and before Submit, Pay or Delete.
 - **Claude Code (Ctrl+Esc).** The full Claude Code terminal beside your file.
 - **AI Usage** (bottom panel, next to Terminal). One compact summary per AI, showing its most used limit and reset
   time. **Details** expands other limits and token history. Click the chat's context ring to open it; hover the ring
@@ -392,7 +393,7 @@ code selected, **Add to Chat** and **Quick Edit** buttons show at the cursor.
   chat you haven't looked at for a while stops its Claude Code process until you come back to it
   ([measurements](docs/benchmarks/memory-2026-10-08.md)).
 - **Workspace trust and permissions.** Trust the workspace before using Kural AI. In Ask and Plan, Kural rejects
-  mutating tool requests handled by its permission policy, connector tools that change things included. In Agent,
+  mutating tool requests handled by its permission policy, connector tools that change things included. In Multi-agent,
   executable configuration changes and outside files require approval; Claude web searches and fetches also require
   approval. "Allow all" covers one kind of card (commands, web, one connector), never outside files. Auto
   intentionally grants broader access. Provider-native reads are not a filesystem sandbox. Gemini asks Kural through an approval gate
@@ -549,7 +550,8 @@ extension/            the Kural extension (plain JavaScript, no build step)
   lib/chat/           the chat: index.js (tabs, modes, models, questions, panes), prompts.js (modes, moods),
                       guide.js (what Kural can do),
                       archive.js (History), attachments, tickets, changes
-  lib/split/          parallel agents: agent.js (the lead, the agents, the merge), worktrees.js (git), plan.js (prompts)
+  lib/split/          Multi-agent mode: agent.js (the lead, the agents, the merge), worktrees.js (git), plan.js (prompts),
+                      hint.js (which messages are split)
   lib/fix/            Fix with Kural: core.js (the text, no vscode), index.js (light bulb, terminal button)
   lib/rules/          Rules (.kural/rules): the rule files and what each message gets
   lib/agent-review/   Agent Review: a read-only agent reviews your uncommitted changes, findings as comments

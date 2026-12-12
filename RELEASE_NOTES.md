@@ -1,3 +1,22 @@
+## Not released yet
+
+- **Multi-agent mode.** Agent mode is now called **Multi-agent**: it still edits files and asks before commands, and with
+  a Claude model a big task is split between agents that work at the same time, each in its own copy of the project
+  (parallel agents, which you used to switch on in the model menu: that switch is gone). Pick the agents' model under
+  Multi-agent in the mode menu (**Agents use**). With ChatGPT, Gemini or your own model it works like Agent did.
+- **Only big tasks are split.** A question, a small change or a change to one file is answered by the chat's own
+  Claude, as usual: no plan run first. A message that names two or more files, reads as complex work, or is **Build it**
+  is planned. A folder that isn't a Git repository is never planned.
+- **Agents keep to their files.** Each agent is told its files and the other agents' files; an edit to a file only
+  another agent's task lists is refused, and the agent says what it needs for the lead to do after the merge. Your
+  pictures go to the agents too.
+- **The lead checks with the merged diff** in front of it, instead of reading every file again.
+- **Tokens and time.** A split answer's tokens now count in the chat's token ring (with Claude they didn't). Kural's log
+  has one line per split answer with its time and tokens per phase, and `node test/split-bench.live.js` compares split
+  and ordinary answers on five fixed tasks.
+- After a split answer, the chat's own Claude carries on in the same session, handed what the agents did (before, it
+  started a new session).
+
 ## What's new in 1.3.0-beta.1
 
 - **Fable in the model menu.** Claude's most capable model is first in Claude's list, and you can pick it as a chat's

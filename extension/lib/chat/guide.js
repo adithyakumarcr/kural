@@ -31,14 +31,15 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   when you're logged in.
 - Gemini (Antigravity): Kural adds an approval gate to Antigravity's own hooks (an entry "kural-gate" in
   ~/.gemini/config/hooks.json; your own entries stay), so Gemini asks Kural before each tool call and waits:
-  the same cards and rules as Claude (in Agent: files outside the project, files that run code later and commands; in
-  Auto nothing, except a change to the gate's own files; Plan and Ask change nothing). Antigravity's own modes still apply too: in Agent mode it runs no commands (the
+  the same cards and rules as Claude (in Multi-agent: files outside the project, files that run code later and commands; in
+  Auto nothing, except a change to the gate's own files; Plan and Ask change nothing). Antigravity's own modes still apply too: in Multi-agent mode it runs no commands (the
   answer says which it didn't run); in Auto it runs them. A mode change stops approvals for the running answer and
   applies from the next message. If a change runs without the gate being asked (an Antigravity version without hooks),
   Kural stops Gemini and says so; if the hooks file can't be read, Kural doesn't start Gemini. Needs agy 1.3.4 or
   newer (checked with that one): an older one isn't started, and Kural says to run "agy update". Devices do not work with Gemini.
 - Chat (panel on the right; Ctrl+L shows or hides it; with code selected in the editor, Ctrl+L adds that code to your
-  message instead, also while the chat is open): tabs; modes Agent (edits files, asks before commands), Auto (unrestricted: no asking,
+  message instead, also while the chat is open): tabs; modes Multi-agent (edits files, asks before commands; with a Claude model it splits a big task between
+  agents that work at once: below; it used to be called Agent), Auto (unrestricted: no asking,
   also for dangerous commands and files outside the project; the AI ends each answer with a "What I did" list; the
   first switch to Auto explains this once; Gemini too, through Kural's gate; but the AI still never publishes in the
   browser, Gemini's own browser still asks, and so does a look into your Desktop, Documents, Downloads, Music, Pictures
@@ -96,7 +97,7 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   The gear beside each name opens its settings: Auto's opens the Model Router; Claude's, Gemini's, ChatGPT's and your
   own model's open Kural Settings at that AI's page (where its connectors are, when to switch away near a limit); intensity Low to Max (hidden while Auto is on: the router picks it with the model; for Gemini it picks the model's thinking
   level); preferences (the menu's "Preference" row, called moods before: Explorer, Critic, Learn: teaches you
-  step by step and checks what you know first; in Learn, ask "explain it on a webpage" (Agent or Auto mode) and the AI
+  step by step and checks what you know first; in Learn, ask "explain it on a webpage" (Multi-agent or Auto mode) and the AI
   builds a lesson page, a short slide deck with diagrams and few words, shown in Kural's browser beside the chat (the
   Explorer and the terminal close for a big screen; arrows or the dots move; the AI teaches it slide by slide in the
   chat; select text or click a visual on the page, then "Add to chat"; the page reloads when the AI changes it; kept
@@ -104,21 +105,25 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   Settings → Preferences: a name, a one-line hint and instructions for the AI, with tips and examples; edit or delete
   them there; built-in ones you don't use (Default too) can be removed there with their ×, and Restore brings one back;
   the menu keeps at least one, and a new chat starts with the first one left; a changed preference or mode applies from
-  the next message). Parallel agents (like Cursor's): the model menu's "Split big tasks" (Agent and Auto, in a Git
-  repository, not with a model on this computer): the chat's model plans the request read only and splits it into up to
-  four independent tasks; a small request isn't split (it answers by itself). A plan card shows each agent's task, the
-  files it plans to change and its model: your default from the menu's "Agents use" row (the chat's AI's models: Fable,
-  Opus, Sonnet, Haiku for Claude; ChatGPT's or Gemini's for those), changeable per agent; Go ahead, Stop, or write what to
-  change (it plans again). Auto doesn't ask. The agents work at the same time, each in its own git worktree of your files
-  as they are (uncommitted ones too), shown as cards; they never touch your files. Kural merges their work (a conflict
-  goes to the lead) and brings the result into the project through the usual checkpoint (Files changed, Undo, Restore
-  code; a file you changed meanwhile is merged with yours); then the lead runs the project's checks and gives one
-  answer. Stop leaves your files as they were; Finish now stops the agents still working and goes on with the finished
-  ones. Faster for work that splits; cheaper when the agents use a lighter model. Your branch, index and history aren't
-  touched (no branch is made). The mode can be changed while an answer runs (Agent to Auto: waiting commands run at once). Sending while
+  the next message). Multi-agent mode (like Cursor's parallel agents; the mode menu, Claude models only, in a Git
+  repository; there is no switch in the model menu any more): a small message (a question, a change to one named file)
+  is answered by the chat's own Claude as usual; a bigger one (it names two or more files, or reads as complex, or "Build
+  it") is planned first: the chat's model reads the code read only and splits it into up to four independent tasks, each
+  with its own files (an agent can't change a file only another task lists: it says so, and the lead does it after the
+  merge); a request that doesn't split is answered by the lead alone. A plan card shows each agent's task, the files it
+  plans to change and its model: your default from "Agents use" under Multi-agent in the mode menu (Fable, Opus, Sonnet,
+  Haiku), changeable per agent; Go ahead, Stop, or write what to change (it plans again). The agents work at the same
+  time, each in its own git worktree of your files as they are (uncommitted ones too), shown as cards; they never touch
+  your files. Kural merges their work (a conflict goes to the lead) and brings the result into the project through the
+  usual checkpoint (Files changed, Undo, Restore code; a file you changed meanwhile is merged with yours); then the lead,
+  with the merged diff in front of it, runs the project's checks and gives one answer. The chat's own session is handed
+  what the agents did at the next ordinary message. Stop leaves your files as they were; Finish now stops the agents
+  still working and goes on with the finished ones. Faster for work that splits; cheaper when the agents use a lighter
+  model. Your branch, index and history aren't touched (no branch is made). With ChatGPT, Gemini or a model on this
+  computer, Multi-agent mode works like the old Agent mode (no split). Auto never splits. The mode can be changed while an answer runs (Multi-agent to Auto: waiting commands run at once). Sending while
   an answer runs (Enter, or the arrow beside Stop) doesn't stop it: the message is queued (shown above the box) and the
   AI takes it in at its next step (after the command or edit it's doing) into the same answer, shown there as "You added
-  this while it worked"; if the answer ends first, it's answered right after as your next message (Gemini and parallel agents always do
+  this while it worked"; if the answer ends first, it's answered right after as your next message (Gemini and Multi-agent's split answers always do
   that). Stop (the square button, or Esc) stops the answer and puts queued messages back into the box. Each change
   can be reviewed, kept or undone ("Files changed" lists only the project's files: not notes in the temp folder or
   Claude Code's own plans and memory). How the AI worked is ONE timeline per answer: its thoughts in readable text between
@@ -145,7 +150,7 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   Notifications: when an answer is done or needs you (a command or file to allow, a question, a plan to build, an
   error, a login), a system notification names the chat ("Fix the login is done"); click it to go there. By default only
   while you're not looking (Kural's window not in front, or that chat not on screen); setting kural.notifications:
-  whenAway, always, off. Parallel agents' answer notifies once, at the end (and for the plan card); Stop doesn't. On a Mac the notification comes from
+  whenAway, always, off. A split answer (Multi-agent) notifies once, at the end (and for the plan card); Stop doesn't. On a Mac the notification comes from
   the system's own notification command and shows as Script Editor; if none shows: System Settings > Notifications,
   allow Script Editor and Kural, and turn Focus / Do Not Disturb off. "Kural: Test Notification" sends one now and says
   how it was sent; Kural's log says why each notification was or wasn't sent. On Ubuntu: notify-send (libnotify-bin). While any chat works, the Mac
@@ -196,7 +201,7 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   uncommitted changes. Quick uses the fastest model; "Review Changes (Deep)" (the "..." menu of Source Control) uses the chat's
   model and looks harder. It only reads: nothing is changed. Each finding shows as a comment on its line with "Fix in
   Chat" (adds the finding to your message, then you press Send) and "Dismiss"; "Clear Review Comments" removes them.
-- Debug mode was removed (27 Oct 2026): ask for a bug fix in Agent mode. A chat that was in Debug goes on in Agent.
+- Debug mode was removed (27 Oct 2026): ask for a bug fix in Multi-agent mode. A chat that was in Debug goes on in Multi-agent.
 - The Projects bar was removed (Dec 2026), with one window frame for several projects: Kural is one project per window,
   like VS Code (File > Open Folder, File > Open Recent, File > New Window). The Explorer has its own icon again. Every chat
   from every workspace is still in History (the clock on the chat's tab line).
@@ -239,7 +244,7 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   message, an email), in any mode, not even when you ask: it goes as far as a draft ("Save draft" is fine), stops and
   says what's ready, and you press Share yourself. Kural checks every click, Enter key and page question first (in many
   languages); on Instagram the publish request itself is also stopped while the AI works in that tab (your own Share
-  too, until its answer ends). Agent mode asks once per site in a chat ("Let the AI use instagram.com in Kural's
+  too, until its answer ends). Multi-agent mode asks once per site in a chat ("Let the AI use instagram.com in Kural's
   browser?") and before Submit, Pay, Delete or Discard; Auto doesn't ask; Plan and Ask only read pages. A file from
   outside the project asks before it's uploaded (Auto doesn't). Instagram's website doesn't save drafts (Instagram keeps
   them in its phone app), so there the AI stops before Share and the reel waits in that tab for you; Meta Business
@@ -248,7 +253,7 @@ model on their computer (Ollama, offline, no account). Features and how to use t
 - Devices over SSH (a Raspberry Pi, a board computer…): + → Link device → add one (name, address, username, password).
   Kural uses the password once to put its own SSH key on the device and doesn't save it anywhere (no keychain); after
   that it logs in with the key. A chat linked to a device can run commands and read/write files on it (asking first in
-  Agent mode; Claude and Codex models, not Gemini or a model on this computer). Click the device's chip
+  Multi-agent mode; Claude and Codex models, not Gemini or a model on this computer). Click the device's chip
   for a terminal on it. Command Palette "Kural: Devices": terminal, link to the chat, set up again (after reinstalling
   the device: asks the password once more), forget its host key, remove (also takes Kural's key off the device).
 - Your own models: Kural Settings → Add agent → Your own model (Get started), then its card's Settings → "Find &
@@ -380,8 +385,8 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   usage reports can arrive after an answer, so the percentage is a switching trigger, not a hard quota cap.
 - Files outside the project: the AI asks first ("Read this file?", "Change this file?"), except files you attached.
   Inside the project it doesn't ask, except for files that run code later (git hooks, .vscode/tasks.json, package.json,
-  .env, Makefile, Dockerfile, workflows, shell profiles) and the temp folder (Agent mode still asks before commands).
-  That's Agent mode: Auto asks about none of these. Kural never looks through Desktop,
+  .env, Makefile, Dockerfile, workflows, shell profiles) and the temp folder (Multi-agent mode still asks before commands).
+  That's Multi-agent mode: Auto asks about none of these. Kural never looks through Desktop,
   Documents, Downloads, Music or Photos by itself (on a Mac that would make macOS ask about Kural). On a Mac the AI's
   own look there (a command, a read, a search over your whole home folder) asks first, in every mode, Auto too, with
   no "Allow all": "It looks in your Downloads folder…"; not for a file you attached, nor a project you opened inside
@@ -417,7 +422,7 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   issue) are refused, also after "Allow all"; its lookups ask first. ChatGPT (Codex) runs Ask and Plan without your
   connectors, outside Auto without its apps, and never with its own browser and computer use, in Auto too (Kural can't
   see what those click, so it couldn't keep the AI from publishing; it uses Kural's browser instead).
-  "Build it" switches to Agent (Auto only if the chat is already in Auto). Kural's browser opens only http/https
+  "Build it" switches to Multi-agent (Auto only if the chat is already in Auto). Kural's browser opens only http/https
   addresses; without the editor's Integrated Browser a page opens in your web browser.
   Kural's log: "Kural: Show Log" (Command Palette) or Kural Settings → Advanced → Kural's log (an editor tab; Kural hides VS Code's
   Output tab; the Kural panel's title bar has no log button).
@@ -471,7 +476,7 @@ const GUIDE_LOCAL = `
 
 About Kural (when the user asks about Kural itself): a code editor (VSCodium, so VS Code's features and extensions
 work) with an AI assistant: Claude, Google Gemini, ChatGPT (Codex) or a model on the user's computer (Ollama, offline:
-that's you). Main features: Get started (set up an AI); the chat (Ctrl+L shows or hides it: modes Agent, Auto, Plan,
+that's you). Main features: Get started (set up an AI); the chat (Ctrl+L shows or hides it: modes Multi-agent (was Agent), Auto, Plan,
 Ask; @ mentions a file; / lists your skills (Claude); the wand beside Send enhances your prompt; the mic beside it (Ctrl+Alt+V) turns what you say into text; + attaches files; select text in the chat, then "Add to chat" quotes it; the model menu has models, intensity and preferences; hover a message to Edit it, Restore code, or
 Fork from here; the tab line has +, the clock (every chat), the gear (Kural Settings)); Ctrl+K asks in a box under the selected code and proposes changes in a read-only diff; the Explorer shows the files the AI reads (blue) and changes (yellow); the light bulb on an error ("Fix with Kural" adds it to your message); Rules (.kural/rules/*.md); Review in Source Control (checklist button); Tab Completion; plain words in
 the terminal ("push this to main", then Tab); Search & Ask; Extensions & Plugins (the chat's AI's plugins and connectors beside VS

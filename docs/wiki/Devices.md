@@ -43,7 +43,7 @@ Pick the device in **+ → Link device**; its chip shows above the input (click 
 unlink). Then ask in plain words: "what's using the CPU on the Pi?", "copy this script to the board and run it",
 "read the log in /var/log/robot.log and tell me why it crashed".
 
-- **Agent mode:** Kural asks before each command and each file write on the device ("Run this on rpi-lab?"). Reading
+- **Multi-agent mode:** Kural asks before each command and each file write on the device ("Run this on rpi-lab?"). Reading
   files and listing folders just happen. **Allow everything on rpi-lab in this chat** on that card stops the asking for
   this device until you unlink it. (Allowing all commands on your own computer doesn't cover the device.)
 - **Auto mode:** commands and writes run without asking.

@@ -124,7 +124,7 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   // Ask and Plan change nothing, also through a connector (creating a pull request, a Notion page, a Jira issue): only a
   // connector tool whose name says it looks something up may run there, and it asks first (or "Allow all" for that one).
   if ((mode === "ask" || mode === "plan") && connectorTool(tool) && !isLookup(tool))
-    return { deny: true, message: `${mode === "ask" ? "Ask" : "Plan"} mode doesn't use connector tools that may change things (${tool}). Switch to Agent mode to use it.` };
+    return { deny: true, message: `${mode === "ask" ? "Ask" : "Plan"} mode doesn't use connector tools that may change things (${tool}). Switch to Multi-agent mode to use it.` };
   const kinds = allowedKinds(allowAll);
   // "Allow all" is kept apart for a device: allowing every `npm test` here must not allow everything on the robot.
   const onDevice = tool === "DeviceCommand" || tool === "DeviceWrite";

@@ -43,13 +43,13 @@ Antigravity program, which runs the same Gemini models. Kural uses Antigravity a
 ## What works
 
 - The chat in every mode: it reads and edits files, runs commands, and each change can be kept or undone.
-  - Codex asks Kural before each command in Agent mode, like Claude.
+  - Codex asks Kural before each command in Multi-agent mode, like Claude.
   - **Gemini asks through Kural's approval gate.** Google's program has no editor protocol, but it runs *hooks*:
     Kural adds one entry, `kural-gate`, to `~/.gemini/config/hooks.json`, where Antigravity reads its hooks (your own entries stay; the file before
     is kept as `hooks.json.kural-backup`). Before each tool call Antigravity runs it and waits for Kural: the same cards
-    and rules as Claude (files outside the project or that run code later, dangerous commands in **Agent**, nothing in **Auto** except a change to the gate's own files; **Plan**
+    and rules as Claude (files outside the project or that run code later, dangerous commands in **Multi-agent**, nothing in **Auto** except a change to the gate's own files; **Plan**
     and **Ask** change nothing). Undo's copy of a file is taken before the change is allowed. Antigravity's own modes
-    still apply as well: in **Agent** mode it runs no commands (the answer says which it didn't run); in **Auto** it
+    still apply as well: in **Multi-agent** mode it runs no commands (the answer says which it didn't run); in **Auto** it
     runs them. A mode change stops approvals for the running answer and applies from your next message.
     - Your own `agy` in a terminal isn't affected: the gate says nothing when Kural didn't start it.
     - If `hooks.json` can't be read, Kural leaves it alone and doesn't start Gemini (it says why). If a change runs
@@ -66,7 +66,7 @@ Antigravity program, which runs the same Gemini models. Kural uses Antigravity a
 - The usage meter: Codex has a Session (5-hour) and a Weekly limit, like Claude: the status bar shows its Session.
   Gemini has only weekly limits: the status bar shows its name. Hover for every limit; the AI Usage panel has them all.
 - Kural Settings (person icon in the status bar): who's logged in, the usage page, switch account, log out.
-- [[Parallel Agents]]: split a big request between agents of the same AI that work at once, on a model you pick.
+- [[Multi-agent Mode]]: with ChatGPT and Gemini it works like the old Agent mode (one answer); only Claude splits a big request between agents for now.
 
 ## Connectors
 

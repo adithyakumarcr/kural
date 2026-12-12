@@ -1143,7 +1143,7 @@
         "kural.browser.aiControl": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Let the chat's AI use Kural's browser: open pages, read them, click, type, choose files to upload (Claude and ChatGPT models). Agent mode asks before a new site and before Submit, Pay or Delete. It never publishes, posts, shares or sends anything (it stops at a draft), in any mode."
+          "markdownDescription": "Let the chat's AI use Kural's browser: open pages, read them, click, type, choose files to upload (Claude and ChatGPT models). Multi-agent mode asks before a new site and before Submit, Pay or Delete. It never publishes, posts, shares or sends anything (it stops at a draft), in any mode."
         },
         "kural.welcomeWhenEmpty": {
           "type": "boolean",

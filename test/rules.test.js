@@ -265,9 +265,9 @@ const byRel = (rules) => Object.fromEntries(rules.map((r) => [r.rel, r]));
     assert.match(chat.rulesMessage(tab, ctx), /### \.kural\/rules\/ts\.mdc/);
     assert.deepStrictEqual(tab.rulesSent.sort(), [".kural/rules/nested/deep/js.md", ".kural/rules/ts.mdc"]);
   });
-  await check("parallel agents' lead starts afresh each answer: it gets the rules every time", () => {
-    const split = Object.assign(Object.create(chat), { splitOn: () => true });
-    const tab = { id: "r7", sessionId: "s1", model: "sonnet", mode: "agent", messages: [] };
+  await check("a Multi-agent answer's lead starts afresh: it gets the rules every time", () => {
+    const split = Object.create(chat);
+    const tab = { id: "r7", sessionId: "s1", model: "sonnet", mode: "agent", messages: [], splitTurn: true };
     const ctx = [{ kind: "file", path: "src/app.ts" }];
     assert.match(split.rulesMessage(tab, ctx), /ts\.mdc/);
     assert.match(split.rulesMessage(tab, ctx), /ts\.mdc/);

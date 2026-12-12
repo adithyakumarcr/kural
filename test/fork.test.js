@@ -20,7 +20,7 @@ let failed = 0;
 const check = async (name, fn) => { try { await fn(); console.log("ok  ", name); } catch (e) { failed++; console.error("FAIL", name, e.stack); } };
 const source = (model = "sonnet") => ({
   id: "original", sessionId: "original-session", title: "Work on the login", model, engine: brain.engineOf(model),
-  effort: "high", effortPinned: true, mode: "ask", mood: "critic", split: true, workers: { claude: "haiku" },
+  effort: "high", effortPinned: true, mode: "ask", mood: "critic", workers: { claude: "haiku" },
   autoRoute: false, routingProfile: "cost", workspace: { key: tmp, name: "example", open: tmp },
   ticket: { key: "APP-1", summary: "Login" }, device: "test-device", status: "idle", started: true,
   allowAll: true, allowAllDevice: true, granted: ["/later/private"], tokens: { input: 900 }, context: { used: 1000 },
@@ -59,7 +59,7 @@ function fixture(tab) {
   await check("fork through an answer preserves context and choices, and leaves the original untouched", () => {
     const s = source(), before = JSON.stringify(s), f = copy(s);
     assert.strictEqual(f.messages.length, 2);
-    for (const key of ["model", "effort", "mode", "mood", "split", "workers", "routingProfile", "ticket", "device", "workspace"]) assert.deepStrictEqual(f[key], s[key]);
+    for (const key of ["model", "effort", "mode", "mood", "workers", "routingProfile", "ticket", "device", "workspace"]) assert.deepStrictEqual(f[key], s[key]);
     assert.strictEqual(f.started, false); assert.strictEqual(f.allowAll, false); assert.strictEqual(f.status, "idle");
     for (const key of ["engine", "context", "tokens", "allowAllDevice", "setup", "worktree"]) assert.strictEqual(f[key], undefined);
     assert.deepStrictEqual(f.granted, [image, pdf]); assert.strictEqual(f.messages[1].inherited, true);

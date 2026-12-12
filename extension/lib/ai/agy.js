@@ -653,7 +653,7 @@ class AgyAgent {
     const denied = this.turn.denied.filter((t) => t.name === "Bash" || /^mcp__/.test(t.name));
     if (denied.length && this.mode !== "auto") {
       const what = denied.map((t) => (t.input && t.input.command) || t.name).slice(0, 3).map((c) => `\`${String(c).slice(0, 80)}\``).join(", ");
-      const note = `\n\n(Not run in ${this.mode === "agent" ? "Agent" : this.mode === "plan" ? "Plan" : "Ask"} mode: ${what}. Gemini's own Agent mode doesn't run commands, and Kural's approval gate refuses what this mode or you didn't allow. Switch to Auto to let it run commands (Kural still asks about risky ones), or run them yourself.)`;
+      const note = `\n\n(Not run in ${this.mode === "agent" ? "Multi-agent" : this.mode === "plan" ? "Plan" : "Ask"} mode: ${what}. Gemini's own Agent mode doesn't run commands, and Kural's approval gate refuses what this mode or you didn't allow. Switch to Auto to let it run commands (Kural still asks about risky ones), or run them yourself.)`;
       said += note;
       // (The chat shows the streamed text: the note goes there too.)
       this.open("text");

@@ -1,5 +1,5 @@
-// Parallel agents in the chat (lib/chat/index.js's half, and the page's media/split.js on a tiny DOM): the model menu's
-// choices, which answers split, the plan card and its answers, and the hand-over between parallel and ordinary answers.
+// Multi-agent mode in the chat (lib/chat/index.js's half, and the page's media/split.js on a tiny DOM): the mode menu's
+// agents' model, which messages split, the plan card and its answers, and the hand-over between split and ordinary answers.
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path"), Module = require("module");
 const config = { get: (k, d) => d, inspect: () => ({}), update: async () => {} };
 const load = Module._load;
@@ -20,12 +20,12 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kural-split-chat-"));
 
 function fixture(extra = {}) {
   const tab = { id: "chat", title: "Example", status: "idle", model: "opus", mode: "agent", effort: "medium", autoRoute: false, routingProfile: "balance",
-    messages: [], engine: "claude", started: true, sessionId: "s1", mood: "default", split: true, workers: {}, ...extra };
+    messages: [], engine: "claude", started: true, sessionId: "s1", mood: "default", workers: {}, ...extra };
   const chat = Object.create(ChatView.prototype), sent = [], posted = [];
   Object.assign(chat, { tabs: [tab], panes: [], routingJobs: new Map(), runtime: new Map(), localReady: new Map(), attachments: new Attachments(),
     post: (m) => posted.push(m), postTabs: () => {}, save: () => {}, remember: () => {}, isReady: () => true, warm: () => {}, notify: () => {},
     clearNotice: () => {}, endDevice: () => {}, finishTurn: () => {}, buildPrompt: async (text) => text, prepareLocal: async () => ({ ok: true }),
-    procKey: (t) => `${t.model}|${t.mode}|${chat.splitOn(t)}`, handoffDir: () => path.join(tmp, "handoff"), handoffBudget: () => 120000, context: { globalState: { get: () => ({}), update: async () => {} } },
+    procKey: (t) => `${t.model}|${t.mode}|${!!t.splitTurn}`, inGit: async () => true, handoffDir: () => path.join(tmp, "handoff"), handoffBudget: () => 120000, context: { globalState: { get: () => ({}), update: async () => {} } },
     router: { options: () => ({ context: false, checkpoints: true, handoffChars: 120000 }), taskDone: () => {} },
     usageOptions: () => ({ enabled: false }), pane: null,
     startProc: (t) => {
@@ -36,14 +36,33 @@ function fixture(extra = {}) {
 }
 
 (async () => {
-  await check("which answers split: on, in Agent or Auto, with a cloud AI", () => {
+  await check("which chats split: Multi-agent mode (id agent) with a Claude model; never Auto, Plan, Ask or another AI", () => {
     const { chat, tab } = fixture();
     assert.strictEqual(chat.splitOn(tab), true);
-    assert.strictEqual(chat.splitOn({ ...tab, mode: "auto" }), true);
+    assert.strictEqual(chat.splitOn({ ...tab, mode: "auto" }), false);
     assert.strictEqual(chat.splitOn({ ...tab, mode: "plan" }), false);
     assert.strictEqual(chat.splitOn({ ...tab, mode: "ask" }), false);
-    assert.strictEqual(chat.splitOn({ ...tab, split: false }), false);
+    assert.strictEqual(chat.splitOn({ ...tab, model: "codex:big" }), false);
     assert.strictEqual(chat.splitOn({ ...tab, model: "ollama:qwen3" }), false);
+  });
+
+  await check("which messages split: from your own words; small ones, skills and no Git stay with the chat's own Claude", async () => {
+    const { chat, tab } = fixture();
+    assert.strictEqual(chat.splitHint("what does this function do?").small, true);
+    assert.strictEqual(chat.splitHint("fix the typo in README").small, true);
+    assert.strictEqual(chat.splitHint("Implement user profiles: an API endpoint, a database migration, the React page and tests").small, false);
+    // "Build it" and short go-aheads are always planned: the work is in the conversation.
+    assert.strictEqual(chat.splitHint("Go ahead and implement the plan above.").small, false);
+    assert.strictEqual(chat.splitHint("yes, do it").small, false);
+    // The files a message names: two or more → a plan (the classifier called this four-part request "simple"); one → not.
+    assert.deepStrictEqual(chat.splitHint("Four changes, one per file: src/math.js: add clamp; src/text.js: add shout; src/dates.js: add addDays; src/list.js: add chunk."), { small: false, why: "names 4 files" });
+    assert.strictEqual(chat.splitHint("In src/math.js add and export double(n) that returns n * 2.").small, true);
+    assert.strictEqual(chat.splitHint("Why does this fail, e.g. with node.js 22?").why.startsWith("names"), false);
+    const big = "Implement user profiles: an API endpoint, a database migration, the React page and tests";
+    assert.strictEqual((await chat.splitTurnFor(tab, big, [], [])).split, true);
+    assert.strictEqual((await chat.splitTurnFor({ ...tab, mode: "auto" }, big, [], [])).split, false);
+    chat.inGit = async () => false;
+    assert.deepStrictEqual(await chat.splitTurnFor(tab, big, [], []), { split: false, why: "no Git repository" });
   });
 
   await check("the agents' model: yours for the chat's AI (kept per AI), else that AI's lightest", async () => {
@@ -59,11 +78,9 @@ function fixture(extra = {}) {
     assert.strictEqual(chat.workersFor(tab), "codex:mini");
     await chat.handle({ type: "setWorkers", tabId: tab.id, model: "codex:big" });
     assert.deepStrictEqual(tab.workers, { claude: "sonnet", codex: "codex:big" });
-    await chat.handle({ type: "setSplit", tabId: tab.id, on: false });
-    assert.strictEqual(tab.split, false);
-    // (Old chats: the agent team's fields go; a worker entry of another AI goes.)
-    const old = chat.fix({ ...tab, team: 3, roles: ["tester"], teamStyle: "split", workers: { claude: "codex:big", codex: "codex:mini" } });
-    assert.ok(!("team" in old) && !("roles" in old) && !("teamStyle" in old));
+    // (Old chats: the agent team's fields and the old Split switch go; a worker entry of another AI goes.)
+    const old = chat.fix({ ...tab, split: true, team: 3, roles: ["tester"], teamStyle: "split", workers: { claude: "codex:big", codex: "codex:mini" } });
+    assert.ok(!("team" in old) && !("roles" in old) && !("teamStyle" in old) && !("split" in old));
     assert.deepStrictEqual(old.workers, { codex: "codex:mini" });
   });
 
@@ -91,20 +108,49 @@ function fixture(extra = {}) {
     assert.deepStrictEqual(await p, { stop: true });
   });
 
-  await check("parallel answers get the conversation from the chat; the next ordinary answer starts a session that's handed it", async () => {
+  await check("a split answer runs outside the chat's session; the next ordinary answer resumes it and is handed what it missed", async () => {
     const { chat, tab, sent } = fixture({ messages: [{ role: "user", segments: [{ t: "text", v: "Earlier request" }] }, { role: "assistant", blocks: [{ k: "text", text: "Earlier answer" }] }] });
-    await chat.send(tab, [{ t: "text", v: "Build both parts" }], []);
-    assert.strictEqual(tab.splitTurns, true);
+    const big = "Implement user profiles: an API endpoint, a database migration, the React page and tests";
+    await chat.send(tab, [{ t: "text", v: big }], []);
+    const r = chat.runtime.get(tab.id);
+    assert.strictEqual(tab.splitTurn, true); assert.strictEqual(r.procKey, "opus|agent|true"); assert.strictEqual(r.turn.split, true);
+    assert.strictEqual(tab.splitMissed, 2);
     assert.doesNotMatch(String(sent[0]), /earlier_conversation/);   // (splitHistory gives it: not twice)
-    // The history a parallel answer's lead gets: everything before the newest message.
-    assert.match(chat.splitHistory(tab), /Earlier request/); assert.doesNotMatch(chat.splitHistory(tab), /Build both parts/);
-    const r = chat.runtime.get(tab.id); chat.finishReply(tab, r, { type: "result", result: "done" });
-    tab.status = "idle"; tab.split = false;
+    // The history a split answer's lead gets: everything before the newest message.
+    assert.match(chat.splitHistory(tab), /Earlier request/); assert.doesNotMatch(chat.splitHistory(tab), /user profiles/);
+    chat.finishReply(tab, r, { type: "result", result: "done" });
+    assert.ok(!tab.splitTurn);
+    tab.status = "idle";
     const before = tab.sessionId;
-    await chat.send(tab, [{ t: "text", v: "Now a small fix" }], []);
-    assert.notStrictEqual(tab.sessionId, before);
-    assert.ok(!tab.splitTurns);
-    assert.match(String(sent[1]), /earlier_conversation[\s\S]*Build both parts/);
+    await chat.send(tab, [{ t: "text", v: "fix the typo in README" }], []);
+    // The same session (resumed with the chat's own Claude), handed only the turns it missed.
+    assert.strictEqual(tab.sessionId, before);
+    assert.strictEqual(chat.runtime.get(tab.id).procKey, "opus|agent|false");
+    assert.match(String(sent[1]), /earlier_conversation[\s\S]*user profiles[\s\S]*Multi-agent/);
+    assert.doesNotMatch(String(sent[1]), /Earlier request/);
+    assert.strictEqual(tab.splitMissed, undefined);
+    chat.finishReply(tab, chat.runtime.get(tab.id), { type: "result", result: "fixed" });
+    tab.status = "idle";
+    await chat.send(tab, [{ t: "text", v: "fix another typo" }], []);
+    assert.doesNotMatch(String(sent[2]), /earlier_conversation/);
+  });
+
+  await check("a first message that splits: the chat's own session starts later, handed the whole conversation", async () => {
+    const { chat, tab, sent } = fixture({ started: false, messages: [] });
+    await chat.send(tab, [{ t: "text", v: "Implement user profiles: an API endpoint, a database migration, the React page and tests" }], []);
+    chat.finishReply(tab, chat.runtime.get(tab.id), { type: "result", result: "done" });
+    assert.strictEqual(tab.started, false);   // (no Claude session of the chat's own yet: it mustn't be resumed)
+    tab.status = "idle";
+    await chat.send(tab, [{ t: "text", v: "fix the typo in README" }], []);
+    assert.match(String(sent[1]), /earlier_conversation[\s\S]*user profiles/);
+  });
+
+  await check("chats from before Dec 2026 (splitTurns): the next ordinary answer starts a session that's handed it all", async () => {
+    const { chat, tab, sent } = fixture({ splitTurns: true, messages: [{ role: "user", segments: [{ t: "text", v: "Earlier request" }] }, { role: "assistant", blocks: [{ k: "text", text: "Earlier answer" }] }] });
+    const before = tab.sessionId;
+    await chat.send(tab, [{ t: "text", v: "fix the typo in README" }], []);
+    assert.notStrictEqual(tab.sessionId, before); assert.ok(!tab.splitTurns);
+    assert.match(String(sent[0]), /earlier_conversation[\s\S]*Earlier request/);
   });
 
   // ---------- the page: media/split.js on a tiny DOM ----------
@@ -135,21 +181,18 @@ function fixture(extra = {}) {
   };
   const button = (node, label) => node.find((k) => k.tag === "button" && k.text === label);
 
-  await check("the model menu: Split big tasks on and off; the agents' model, from the chat's AI; none for a model on this computer", () => {
-    const tab = { id: "t", model: "opus", mode: "agent", split: true, workers: "haiku" };
+  await check("the mode menu: under Multi-agent with Claude, the agents' model; nothing in other modes or with another AI", () => {
+    const tab = { id: "t", model: "opus", mode: "agent", splitOn: true, workers: "haiku" };
     const { ui, posted } = page(tab);
-    const items = ui.menuItems(tab).filter(Boolean);
-    assert.match(items[1].text, /Split big tasks/);
-    items[1].on.click(); assert.deepStrictEqual(posted.pop(), { type: "setSplit", tabId: "t", on: false });
-    const seg = items[2].find((k) => k.cls.has("split-seg"));
+    const items = ui.modeItems(tab);
+    assert.strictEqual(items.length, 1); assert.match(items[0].text, /Agents use/);
+    const seg = items[0].find((k) => k.cls.has("split-seg"));
     assert.deepStrictEqual(seg.children.map((b) => [b.text, b.cls.has("on")]), [["Opus", false], ["Sonnet", false], ["Haiku", true]]);
     seg.children[1].on.click(); assert.deepStrictEqual(posted.pop(), { type: "setWorkers", tabId: "t", model: "sonnet" });
     assert.ok(seg.children[1].cls.has("on") && !seg.children[2].cls.has("on"));
-    // (More than four models: a list.)
-    const codex = { ...tab, model: "codex:m1", workers: "codex:m3" };
-    assert.strictEqual(page(codex).ui.menuItems(codex).filter(Boolean)[2].find((k) => k.tag === "select").value, "codex:m3");
-    assert.deepStrictEqual(page(tab).ui.menuItems({ ...tab, model: "ollama:qwen3" }), []);
-    assert.strictEqual(ui.menuItems({ ...tab, split: false }).filter(Boolean).length, 2);   // (off: no model row)
+    assert.deepStrictEqual(ui.modeItems({ ...tab, mode: "auto" }), []);
+    assert.deepStrictEqual(ui.modeItems({ ...tab, model: "codex:m1", splitOn: false }), []);
+    assert.deepStrictEqual(ui.modeItems({ ...tab, model: "ollama:qwen3", splitOn: false }), []);
   });
 
   await check("the plan card: a row per agent with its files and model; Go ahead sends the models picked; Stop; a change", () => {

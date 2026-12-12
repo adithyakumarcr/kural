@@ -1,10 +1,11 @@
-// Parallel agents' git work (no vscode): each agent works in its own git worktree, and Kural merges their work and
+// Multi-agent mode's git work (no vscode): each agent works in its own git worktree, and Kural merges their work and
 // brings the result into your project. Nothing here touches your branch, your index or your files:
 //   snapshot()   your working tree as it is now (tracked + untracked, not ignored) as a commit, through a temporary index
 //   add(name)    a worktree of that snapshot for one agent (detached: no branch is made)
 //   commit(dir)  what the agent changed there, as a commit (null: it changed nothing)
 //   merge(dir, sha)  one agent's commit into the merge worktree: { conflicts: [files] }
 //   changes(base, final)  the files that differ, with their content as checkout would write it (eol and filters applied)
+//   diff(base, final)  the same as a text diff, per file (for the lead's final check)
 //   mergeFile(current, base, final)  a 3-way merge of one file's content (for a file you changed while the agents worked)
 // The commits only live in the repository's object store until git's own gc drops them; the worktrees are removed by
 // close(). Hooks never run (an empty hooks folder) and commits are never signed: they are Kural's scratch work.
@@ -110,6 +111,14 @@ class Worktrees {
     }
     return out;
   }
+  // The text diff between two commits, file by file ([{ file, status, text, … }], agent-review's parseSections); binary
+  // files left out. External diff and textconv programs never run (a repository's config can't start one).
+  async diff(base, final) {
+    const r = await this.run(["-c", "core.fsmonitor=false", "diff", "--no-color", "-M", "--no-ext-diff", "--no-textconv", base, final]);
+    if (!r.ok) throw new Error(`git diff: ${(r.err || "").trim().split("\n").pop()}`);
+    return require("../agent-review/core").parseSections(r.out).filter((s) => !s.binary);
+  }
+
   // A file's content at a commit as checkout writes it (line endings, filters); null when it isn't there.
   async content(rev, rel) {
     const r = await this.run(["cat-file", "--filters", `${rev}:${rel}`], { buffer: true });

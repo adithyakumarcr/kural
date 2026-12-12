@@ -18,7 +18,7 @@ Kural's AI comes from any of these (set up one or all; switch in the chat's mode
 |---|---|
 | [[Getting Started]] | Install Kural, then pick Claude, Google Gemini, ChatGPT (Codex) or your own model |
 | [[Chat]] | The chat: modes, models, preferences, files and pictures, history, two chats at once |
-| [[Parallel Agents]] | Split a big request between agents that work at once, each in its own copy; Kural merges |
+| [[Multi-agent Mode]] | Split a big request between agents that work at once, each in its own copy; Kural merges |
 | [[Fix with Kural]] | Add an error or a failed terminal command to the chat with one click |
 | [[Rules]] | Instructions for the AI kept in your project (.kural/rules) |
 | [[Agent Review]] | An AI reads your uncommitted changes and comments on the lines |

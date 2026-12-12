@@ -704,7 +704,7 @@ body.vscode-light .menu { box-shadow: 0 8px 28px rgba(36,35,43,.16); }
 .ctx-meter.high .ctx-ring { background: conic-gradient(var(--yellow) var(--p, 0deg), color-mix(in srgb, var(--vscode-foreground) 18%, transparent) 0); }
 .side .code-head .cb ~ .cb { display: none; }   /* (a side answer only answers: Copy stays, Insert and Apply do not) */
 
-/* Parallel agents (media/split.js): the plan card (it borrows the question card's frame and footer) and the model menu's
+/* Multi-agent mode (media/split.js): the plan card (it borrows the question card's frame and footer) and the mode menu's
    "Agents use" row. */
 .split-sum { font-size: calc(12.5px * var(--fs, 1)); margin-bottom: 6px; }
 .split-sum p { margin: 0 0 4px; }

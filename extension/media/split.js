@@ -1,5 +1,5 @@
-// Parallel agents in the chat page (the host half: lib/split and the chat's askPlan). Two parts:
-//   menuItems(tab)  the model menu's section: "Split big tasks" on or off, and which model the agents use by default
+// Multi-agent mode in the chat page (the host half: lib/split and the chat's askPlan). Two parts:
+//   modeItems(tab)  the mode menu's row under Multi-agent: which model the agents use by default (Claude chats)
 //   card(block)     the plan card: the lead's approach, one row per agent (its task, the files it plans to change, a
 //                   model for it, your default picked), Go ahead / Stop, and a box for what to change in the plan
 // The agents always use the chat's AI (Claude's models for a Claude chat, ChatGPT's for a Codex one…).
@@ -35,20 +35,13 @@
       return seg;
     }
 
-    function menuItems(t) {
-      if (/^ollama:/.test(t.model || "")) return [];   // (one GPU for every agent: slower, not faster)
-      const editing = t.mode === "agent" || t.mode === "auto", models = modelsOf(t.model);
-      return [
-        d.el("div", { class: "mh" }, "Parallel agents"),
-        d.el("div", { class: `mi${t.split ? " on" : ""}`, role: "menuitemcheckbox", "aria-checked": String(!!t.split),
-          title: "The model you picked plans and splits the request; agents build the parts at the same time, each in its own copy of the project (needs Git); Kural merges their work and the lead checks it.",
-          onclick: () => d.post({ type: "setSplit", tabId: t.id, on: !t.split }) },
-          d.el("span", { class: `check box${t.split ? " on" : ""}` }, t.split ? d.icon("check") : null),
-          d.el("span", { class: "mi-label" }, "Split big tasks"),
-          d.el("span", { class: "mi-hint" }, editing ? "agents work at once" : "Agent and Auto modes")),
-        t.split && models.length ? d.el("div", { class: "split-workers" }, d.el("span", { class: "mi-hint" }, "Agents use"),
-          choose(models, t.workers, (id) => d.post({ type: "setWorkers", tabId: t.id, model: id }), "The agents' model; you can change it per agent on the plan")) : null,
-      ];
+    // The mode menu's row under Multi-agent (only there, with a Claude model): which model the agents use by default.
+    function modeItems(t) {
+      if (t.mode !== "agent" || !t.splitOn) return [];
+      const models = modelsOf(t.model);
+      return models.length ? [d.el("div", { class: "split-workers", title: "Big tasks are split between agents that work at the same time, each in its own copy of the project (needs Git); the model you picked leads and checks their work." },
+        d.el("span", { class: "mi-hint" }, "Agents use"),
+        choose(models, t.workers, (id) => d.post({ type: "setWorkers", tabId: t.id, model: id }), "The agents' model; you can change it per agent on the plan"))] : [];
     }
 
     const TITLES = { pending: (n) => `Split the work between ${n} agents?`, approved: (n) => `${n} agents at work`,
@@ -84,7 +77,7 @@
       return node;
     }
 
-    return { menuItems, card, modelsOf };
+    return { modeItems, card, modelsOf };
   }
 
   if (typeof window !== "undefined") window.KURAL_SPLIT = make;

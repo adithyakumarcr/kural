@@ -8,7 +8,7 @@ it to your message instead (also while the chat is open).
 
 | Mode | What Kural may do |
 |---|---|
-| **Agent** | edits files and asks before running commands |
+| **Multi-agent** (was Agent) | edits files and asks before running commands; with Claude, splits a big task between agents ([[Multi-agent Mode]]) |
 | **Auto** | edits files and runs commands without asking |
 | **Plan** | writes a plan and changes nothing; **Build it** carries the plan out (**Ctrl+P** switches Plan on/off) |
 | **Ask** | only answers |
@@ -23,7 +23,7 @@ carry your project's data away (for example after it read a page with hidden ins
 its cached copy of the web) without asking; the commands it runs still have no internet. A model on this computer has no
 web tools.
 
-**Outside your project, Kural asks first.** In every mode the AI reads (and in Agent mode changes) files in your
+**Outside your project, Kural asks first.** In every mode the AI reads (and in Multi-agent mode changes) files in your
 project without asking. A file anywhere else gets a card first: **Read this file?** or **Change this file?** (Allow /
 Skip). Files you attached are fine. That keeps the AI out of your other folders, and on a Mac it means macOS never asks
 "Kural would like to access your Documents folder" (or Music, Photos…) unless you said yes to such a file. In Auto mode
@@ -36,13 +36,13 @@ about Kural. A file you attached, and a project you opened inside one of them, d
 you where your project is instead of looking around. ChatGPT (Codex) runs simple read-only commands like `ls` without
 asking Kural, so for it only those instructions apply.
 
-**Files that run code later ask too, even in your project** (Agent mode): git hooks, `.vscode/tasks.json`, `package.json`,
+**Files that run code later ask too, even in your project** (Multi-agent mode): git hooks, `.vscode/tasks.json`, `package.json`,
 `.env`, a Makefile, a Dockerfile, GitHub workflows, shell profiles, `CLAUDE.md`, `.mcp.json`, `.npmrc`, Python/Gradle/
 Maven/Cargo build files and editor settings (in any upper/lower case). A page or README the AI reads could try to trick it
 into planting one, so writing one gets a card ("This file can make your computer run something later."). The temp folder
 isn't writable without asking either.
 
-You can change the mode while an answer is running. Agent → Auto: the commands waiting for your OK run at once (not a
+You can change the mode while an answer is running. Multi-agent → Auto: the commands waiting for your OK run at once (not a
 look into your private folders), and later ones don't ask. Auto is unrestricted: nothing asks, also not the dangerous commands below, and the AI ends each
 answer with a **What I did** list of the commands it ran and the files it changed, so you can see what happened. In Agent
 mode (and after "Allow all") dangerous commands still ask: `sudo`, deleting outside the project
@@ -87,7 +87,7 @@ your next message, because which tools the model has is fixed when it starts.
     arrow keys, Space, the dots or the buttons; some slides build up step by step. The AI teaches it in the chat, slide
     by slide. Select text on the page, or click a highlighted visual, and press **Add to chat**: it goes into your
     message (nothing is sent until you send), so you can ask about exactly that part. When the AI changes a slide the
-    page reloads by itself. Lesson pages need Agent or Auto mode (the AI writes the page; in Plan and Ask it explains in
+    page reloads by itself. Lesson pages need Multi-agent or Auto mode (the AI writes the page; in Plan and Ask it explains in
     the chat). They're kept privately in Kural's storage (not in your project), served only to this computer, can't load
     anything from the internet, and are deleted with the chat.
   - **Your own**: **Add your own…** (at the end of the row) opens **Kural Settings → Preferences**. One has a
@@ -102,8 +102,9 @@ your next message, because which tools the model has is fixed when it starts.
     `kural.chat.hiddenMoods`).
   - Changing the preference (or the mode) in the middle of a chat applies from your next message: Kural tells the AI what
     changed along with it.
-- **Parallel agents** (Claude, ChatGPT and Gemini models): **Split big tasks** splits a request between agents that work
-  at the same time on a model you pick, each in its own copy of the project; Kural merges their work. See [[Parallel Agents]].
+- **Multi-agent mode** (Claude models): a big request is split between agents that work at the same time on a model you
+  pick (**Agents use**, under Multi-agent in the mode menu), each in its own copy of the project; Kural merges their work.
+  Small requests are answered as usual. See [[Multi-agent Mode]].
 
 ## Adding things to your message
 
