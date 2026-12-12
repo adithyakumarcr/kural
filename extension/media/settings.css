@@ -147,3 +147,24 @@ header .title { flex: 1 1 260px; }
 .advanced > summary::-webkit-details-marker { display: none; }
 .advanced > summary::before { content: ""; width: 0; height: 0; border-left: 5px solid var(--muted); border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s; }
 .advanced[open] > summary::before { transform: rotate(90deg); }
+
+/* Kural Remote (the overview's card and its own view) */
+.remote-card .head .codicon { font-size: 1.25em; color: var(--accent-hi); }
+.warn-note { color: var(--warn); }
+.steps { display: flex; flex-direction: column; gap: 12px; }
+.step { border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; background: var(--card); }
+.step.shut { opacity: .55; }
+.step-head { display: flex; align-items: center; gap: 10px; }
+.step-head h3 { margin: 0; }
+.step .num { width: 22px; height: 22px; border-radius: 11px; border: 1px solid var(--accent); color: var(--accent-hi); display: inline-flex; align-items: center; justify-content: center; font-size: .85em; flex: none; }
+.step.done .num { background: var(--accent); color: #fff; }
+.step-body { margin: 10px 0 0 32px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.step-body .field { align-self: stretch; max-width: 420px; }
+.how { margin: 0; padding-left: 18px; line-height: 1.6; }
+.qr-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.qr { width: 180px; height: 180px; image-rendering: pixelated; border-radius: 6px; flex: none; }
+.big-code { font-family: var(--vscode-editor-font-family, monospace); font-size: 1.5em; letter-spacing: .04em; margin: 4px 0; }
+.key { font-family: var(--vscode-editor-font-family, monospace); font-size: 1.1em; letter-spacing: .06em; overflow-wrap: anywhere; user-select: all; }
+.in.code { max-width: 120px; letter-spacing: .2em; }
+.kv { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 4px 0; }
+.remote .acts { margin-top: 10px; flex-wrap: wrap; }

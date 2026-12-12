@@ -48,7 +48,7 @@ class RemoveData {
     if (core.gateInstalled()) items.push({ id: "gate", label: "Take Kural's approval gate out of Google Gemini (Antigravity)", detail: "The entry \"kural-gate\" in ~/.gemini/config/hooks.json; your own entries stay", picked: true });
     if (keyed.length) items.push({ id: "connectors", label: `Remove the connectors whose key Kural keeps (${keyed.length})`, detail: `${keyed.map((c) => `${c.name} (${c.ai === "claude" ? "Claude" : "ChatGPT"})`).join(", ")}: they stop working without Kural's folder`, picked: true });
     if (others.length) items.push({ id: "profiles", label: `Log out your other profiles (${others.length})`, detail: others.map((p) => p.name).join(", "), picked: true });
-    items.push({ id: "all", label: "Then close Kural and delete everything it keeps on this computer", detail: "Chats, History, checkpoints, settings, extensions, caches, its SSH key and connector keys", picked: true });
+    items.push({ id: "all", label: "Then close Kural and delete everything it keeps on this computer", detail: "Chats, History, checkpoints, settings, extensions, caches, its SSH key, connector keys and Kural Remote's bot token (delete the bot in BotFather too)", picked: true });
     const pick = await vscode.window.showQuickPick(items, { canPickMany: true, ignoreFocusOut: true, title: "Remove Kural's data from this computer",
       placeHolder: "For uninstalling: all of it. Claude Code, Codex, Antigravity and Ollama (and their logins) stay." });
     if (!pick || !pick.length) return;

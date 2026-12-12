@@ -154,8 +154,8 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   the system's own notification command and shows as Script Editor; if none shows: System Settings > Notifications,
   allow Script Editor and Kural, and turn Focus / Do Not Disturb off. "Kural: Test Notification" sends one now and says
   how it was sent; Kural's log says why each notification was or wasn't sent. On Ubuntu: notify-send (libnotify-bin). While any chat works, the Mac
-  doesn't go to sleep by itself (the screen may turn off; closing the lid still sleeps it; macOS only; setting
-  kural.chat.keepAwake). Hover a message you sent: Edit (change it and send again: it replaces that message and everything after it; asks
+  doesn't go to sleep by itself (the screen may turn off; closing the lid still sleeps it; macOS, and Ubuntu through
+  systemd-inhibit; setting kural.chat.keepAwake). Hover a message you sent: Edit (change it and send again: it replaces that message and everything after it; asks
   whether the code goes back too) and Restore code (the files the AI changed after that message go back as they were;
   the conversation stays; checkpoints are kept 30 days, also after a restart). Hover any message in an idle chat:
   "Fork from here" opens a new chat with the recorded conversation through that message, including attached context
@@ -465,6 +465,25 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   takes off only Kural's colors. Needs a folder open.
 - VS Code's Run and Debug side bar, Debug Console and Ports panels are hidden to keep Kural simple; the setting
   kural.showDebugViews brings them back at once. While you debug (F5), Run and Debug and the Debug Console show anyway.
+- Kural Remote (Kural Settings → Remote, or "Kural: Set Up Remote"): use Kural from your phone through a Telegram bot
+  of your own, one bot per computer. Setup, four steps at the computer: make the bot in Telegram's BotFather (/newbot)
+  and paste its token (Kural names the bot, sets its commands, turns groups and everything else it doesn't need off);
+  pair your phone (send /pair and the code Kural shows, or scan its QR picture; Kural asks at the computer who sent it);
+  an unlock code from an authenticator app (Microsoft Authenticator: Add account, Other account; or any other; a QR
+  picture or a key to type); then agree to what it may do. On the phone: hi or /status (the project, its branch, what
+  the chat does, locked or not), /unlock and the 6-digit code (requests work for 48 hours; five wrong codes turn
+  Remote off), a request in plain words (Start or Cancel first; while it works, Add), /new (a new chat), /stop, /lock
+  (stops and turns Remote off until you're at the computer). The bot says when it's done (time, files changed,
+  commands run, one sentence), asks the AI's questions with buttons (one question, up to six options; else "a question
+  is waiting in Kural"), and says when something waits at the computer. Requests run in Auto in one chat tab of their
+  own (a phone icon; "From your phone" on its messages): commands without asking, connectors, browser and devices,
+  in the project of the window it was turned on in; changes have Files changed and Undo as usual. The bot never sends
+  code, paths, links, error text or anything that looks like a key (a fixed sentence instead); Telegram can read bot
+  chats (not end-to-end encrypted). Only the paired account counts; anyone else gets no answer. Status bar: a phone
+  icon "Remote" (Pause, Lock now, Show what was sent). Its token, pairing and unlock secret are in ~/.kural/remote,
+  which the AI can't read or change without asking, in Auto too; not in VS Code settings. Kural must be running and
+  the computer awake ("Keep this computer awake while Remote is on"). Remove: Kural Settings → Remote → Remove, then
+  delete the bot in BotFather (/deletebot).
 - Full guide: ${WIKI}
 If they ask for something Kural doesn't have, say so plainly (don't pretend), suggest the closest thing it has, and
 invite them to ask for it as a feature, with this link: [Ask for this feature](${ISSUES}).`;

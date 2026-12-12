@@ -326,11 +326,12 @@ macOS silently dropped the app's own notifications. If none shows, go to System 
 sends one now and says how it was sent. Kural's log (**Kural: Show Log**) says why each notification was or wasn't
 sent. On Ubuntu, Kural uses `notify-send` (package `libnotify-bin`).
 
-## Your Mac stays awake while a chat works
+## Your computer stays awake while a chat works
 
 While any chat is working (an answer, parallel agents), the Mac doesn't go to sleep by itself, so a long job isn't
 paused halfway. The screen can still turn off, and closing the lid still sleeps it. When every chat is done, the Mac
-sleeps as usual again. Setting `kural.chat.keepAwake` (on by default) turns this off. macOS only for now.
+sleeps as usual again. Setting `kural.chat.keepAwake` (on by default) turns this off. On a Mac through `caffeinate`, on
+Ubuntu through `systemd-inhibit`; not on Windows yet.
 
 ## Sending while it works (a queue)
 

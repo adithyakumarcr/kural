@@ -28,6 +28,7 @@ Kural's AI comes from any of these (set up one or all; switch in the chat's mode
 | [[Tab Completion]] | Grey suggestions as you type; the Tab Completion panel; changing a name in other files too; what it learns |
 | [[Terminal]] | Whole command lines in the terminal, commit messages, plain words → commands |
 | [[Devices]] | A Raspberry Pi or board computer over SSH: link it to a chat, a terminal on it |
+| [[Kural Remote]] | Your phone, through a Telegram bot: start a request, answer its questions, get a message when it's done |
 | [[Inline Edit]] | Ctrl+K, and Apply from the chat |
 | [[Search and Ask]] | Find and replace text; find code by describing it |
 | [[Plugins]] | Extensions, Plugins and Connectors: your chat's AI plugins (skills, agents, hooks) and connectors (MCP servers) beside VS Code's extensions |

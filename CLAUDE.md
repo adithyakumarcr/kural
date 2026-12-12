@@ -47,6 +47,8 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
     `media/timeline.js`, questions (pick, then Send) `media/choices.js`.
   - `lib/split/` — Multi-agent mode: `agent.js` (SplitAgent: plan, agents in git worktrees, merge, apply, check), `hint.js` (which messages split),
     `worktrees.js` (the git work), `plan.js` (prompts); the plan card and menu section in `media/split.js`. `lib/git.js` finds git.
+  - `lib/remote/` — Kural Remote (a Telegram bot): `filter.js`, `messages.js`, `totp.js`, `store.js`, `protect.js`,
+    `gate.js`, `telegram.js`, `service.js` (no vscode), `index.js` (Settings section, status bar, commands).
   - `lib/fix/` — Fix with Kural: `core.js` (no vscode: `problemText`, `terminalText`, ANSI, the 8,000-character tail), `index.js` (`registerFix`: light bulb, terminal status bar button).
   - `lib/rules/` — Rules: `.kural/rules/*.md` (and `.cursor/rules`), what each message gets (`registerRules`).
   - `lib/agent-review/` — Agent Review: a read-only agent reviews the uncommitted changes, findings as comments (`registerAgentReview`).
@@ -155,6 +157,39 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
   `FAKE_AGY_STATE` or their files in tmp). In the editor: settings `kural.codexPath` / `kural.agyPath` pointing at
   the fakes. Both were used with real logged-in accounts on macOS (13 Oct 2026: a chat with an edit, an approval, Undo;
   agy 1.3.4's login screen is recorded in test/fixtures); not yet on Ubuntu or Windows with a real account.
+- **Kural Remote** (`lib/remote/`; Adithya, 12 Dec 2026; spec `docs/superpowers/specs/2026-12-12-kural-remote-design.md`,
+  plan `docs/superpowers/plans/2026-12-12-kural-remote.md`): your phone through a Telegram bot, one bot per computer.
+  **Inside the extension, outbound only**: `telegram.js` long-polls `getUpdates` (no webhook, no port, no daemon; the
+  spec's WebSocket server was dropped on purpose). The token is a private class field, never in a log, an error (errors
+  name the method and code only) or the page's state (`view()`); `KURAL_TELEGRAM_API` may point only at 127.0.0.1 or
+  localhost (`test/fake-telegram.js`). **State only in `~/.kural/remote`** (`store.js`: 0700/0600, temp + rename; a
+  file that isn't JSON is never overwritten: `Corrupt`); no `kural.remote.*` settings and no `context.secrets`, so a
+  project or an import can't switch it on; shared by every profile. **The gate** (`gate.js`, pure; `test/remote-gate.test.js`
+  IS the specification): "you" = the paired numeric ID as sender and chat, private, not a bot, not edited/forwarded/via
+  a bot, text only; pairing = an 8-digit code, 10 minutes, 5 tries, then the COMPUTER confirms (modal); locked: hi,
+  /status, /stop, /lock, /unlock only; messages older than 10 min by Telegram's clock (the Date header) are stale,
+  except /lock. Unlock = RFC 6238 TOTP (`totp.js`: SHA-1, 6 digits, 30 s: what Microsoft Authenticator handles; don't
+  change), 48 h, each step once (`lastStep`), 5 wrong → `pause("codes")`. **The service** (`service.js`): an update's
+  offset is saved BEFORE acting (a crash can't run it twice); the fingerprint of bot/paired/secret on disk is compared at
+  every update (`tampered` → off, silent); a webhook at start or a 409 lasting 60 s → `conflict`, 401 → `token`;
+  resume skips everything pending (`getUpdates offset -1`); one window serves (`serving.json` claim + 10 s heartbeat;
+  taken over only when stale AND its pid is gone); never stop the loop from inside it (`stopLoop(false)`, `later`).
+  Requests: Start/Cancel one-time buttons (16 random bytes, 10 min), `host.send` → `chat.remoteSend`; questions: one
+  single-choice question, ≤6 options, else "waiting in Kural"; at most 20 messages per 10 minutes. **Everything sent
+  goes through `messages.say()`**: fixed sentences, fields through `filter.name`/`filter.check` (code, diff, trace,
+  path, link, secret, control; then the whole message again, else rebuilt without fields); `sendMessage` always plain
+  text, `link_preview_options.is_disabled`, `protect_content`, `disable_notification` unless the kind is LOUD.
+  **The chat** (`lib/chat/index.js`): the phone's tab = `tab.remote`, mode Auto (Adithya chose Auto and full reach),
+  `remoteSend` (`send(..., origin "phone")`, queued while it works), `remoteStatus`, `remoteAnswer`, `stopTab` (the
+  old `case "stop"`), `remoteEvent`; `notify()` calls `remoteEvent` FIRST (its own rule returns while you look);
+  `finishTurn` runs before the notification so `done` has `changes`; `REMOTE_NOTE` (prompts.js) only for that tab.
+  **Keys**: `permission-policy.js` `secret` (`protect.js`: touches, walksInto, named) asks before the Auto shortcut, no
+  Allow all, not resolved by a switch to Auto (`b.secret`). Setup page: `media/settings.js` `remoteView` (4 steps;
+  the unlock key only in a `remoteReply`), QR by `media/qr/qrcode.js` (qrcode-generator 2.0.4, MIT, unchanged, sha256
+  pinned in `test/remote-qr.test.js`) on a canvas. Keep-awake: `lib/chat/awake.js` uses `systemd-inhibit` on Linux.
+  Tests: `test/remote-*.test.js`, `test/permissions.test.js`. NOT checked live (12 Dec 2026): a real bot and phone,
+  `setMySettings` on the real API, GNOME honouring the inhibit lock at its idle time, a restart mid-request in the app,
+  the page drawn in Kural itself.
 - **Devices over SSH** (`lib/devices/`): `ssh.js` (no vscode) runs the computer's own `ssh` with **Kural's own key**
   (`<globalStorage>/ssh/id_ed25519`, made by `ssh-keygen`; `-i`, IdentitiesOnly, BatchMode, no password auth). The
   password is used once by `installKey` (adding a device, "Set up again") to append the public key to the device's

@@ -723,3 +723,7 @@ body.vscode-light .menu { box-shadow: 0 8px 28px rgba(36,35,43,.16); }
 .split-workers .mi-hint { margin-left: 0; padding-left: 22px; }
 .split-workers .seg { flex: 1; margin: 2px 8px 2px 0; }
 .split-workers .split-pick { flex: 1; max-width: none; margin-right: 8px; }
+/* Kural Remote: the phone's chat and its messages */
+.tab-phone { display: inline-flex; align-items: center; color: var(--muted); margin-right: 3px; flex: none; }
+.tab-phone .codicon { font-size: calc(12px * var(--fs, 1)); }
+.mode-tag.phone { background: color-mix(in srgb, var(--accent, #8b6cf0) 18%, transparent); color: var(--muted); display: inline-flex; align-items: center; gap: 3px; }

@@ -144,4 +144,14 @@ const MOOD_EXAMPLES = [
       "detail. When you change code, add a short comment on each part you changed." },
 ];
 
-module.exports = { FORMAT, PROMPTS, MOODS, MOOD_PROMPTS, MOOD_LIMITS, MOOD_EXAMPLES, customMoods, shownMoods, moodPrompt, moodId, lessonPrompt };
+// Kural Remote (lib/remote): the phone's chat. Its answer's first sentence goes to the user's phone through Telegram
+// (filtered there too: lib/remote/filter.js); a question goes there with its options as buttons.
+const REMOTE_NOTE = `
+
+This chat's requests come from the user's phone through Kural Remote, and nobody is watching the computer. Start each
+answer with one plain sentence that says what you did or found: it is sent to the phone. Keep that sentence free of
+code, file paths, web addresses, commands, error text and anything secret (it would be replaced by "Details are in
+Kural."). When you need the user to decide, ask one question with up to six short options (AskUserQuestion): it reaches
+the phone with a button for each option.`;
+
+module.exports = { FORMAT, REMOTE_NOTE, PROMPTS, MOODS, MOOD_PROMPTS, MOOD_LIMITS, MOOD_EXAMPLES, customMoods, shownMoods, moodPrompt, moodId, lessonPrompt };

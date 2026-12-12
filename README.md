@@ -352,6 +352,10 @@ code selected, **Add to Chat** and **Quick Edit** buttons show at the cursor.
 
 ### More
 
+- **Kural Remote**: Kural from your phone through a Telegram bot of your own. Say hi to see the project and what the
+  chat is doing, send a request, answer its questions with buttons, and get a message when it's done. Paired with one
+  Telegram account, unlocked with your authenticator app's code; the bot never sends code, paths or errors. Kural
+  Settings → Remote.
 - **Search & Ask** (magnifier icon). **Search** (Ctrl+Shift+F): find and replace in your files, with everything VS
   Code's own Search had (Kural hides that one). **Ask** (Ctrl+Alt+A): ask "where is the retry limit set?" and get the
   exact `file:line` places, from the fastest model you have (Claude's Haiku, or Gemini's or Codex's lightest).

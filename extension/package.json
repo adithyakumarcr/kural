@@ -131,6 +131,36 @@
         "category": "Kural"
       },
       {
+        "command": "kural.remote.setup",
+        "title": "Set Up Remote (Telegram)",
+        "category": "Kural"
+      },
+      {
+        "command": "kural.remote.pause",
+        "title": "Pause Remote",
+        "category": "Kural"
+      },
+      {
+        "command": "kural.remote.resume",
+        "title": "Turn Remote On",
+        "category": "Kural"
+      },
+      {
+        "command": "kural.remote.lock",
+        "title": "Lock Remote Now",
+        "category": "Kural"
+      },
+      {
+        "command": "kural.remote.showLog",
+        "title": "Show What Remote Sent",
+        "category": "Kural"
+      },
+      {
+        "command": "kural.remote.menu",
+        "title": "Remote Menu",
+        "category": "Kural"
+      },
+      {
         "command": "kural.testNotification",
         "title": "Test Notification",
         "category": "Kural"
@@ -642,6 +672,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "kural.remote.menu",
+          "when": "false"
+        },
         {
           "command": "kural.review.accept",
           "when": "kural.reviewPending"

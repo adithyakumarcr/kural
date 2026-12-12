@@ -38,11 +38,24 @@ check("stay awake: caffeinate that ended by itself is started again", () => {
   assert.strictEqual(f.calls.length, 2);
 });
 
-check("stay awake: nothing on other systems", () => {
+check("stay awake on Linux: systemd-inhibit holding idle and sleep, tied to Kural's pid; stopped when idle", () => {
   const f = fakeRun();
-  new StayAwake({ platform: "linux", run: f.run }).set(true);
+  const a = new StayAwake({ platform: "linux", run: f.run, pid: 4242, exists: () => true });
+  a.set(true); a.set(true);
+  assert.strictEqual(f.calls.length, 1);
+  assert.strictEqual(f.calls[0].bin, "/usr/bin/systemd-inhibit");
+  assert.deepStrictEqual(f.calls[0].args, ["--what=idle:sleep", "--who=Kural", "--why=Kural is working", "--mode=block", "/usr/bin/tail", "--pid=4242", "-f", "/dev/null"]);
+  a.set(false);
+  assert.ok(f.calls[0].p.killed);
+});
+
+check("stay awake: nothing without systemd-inhibit (said once), nothing on Windows", () => {
+  const f = fakeRun(), said = [];
+  const a = new StayAwake({ platform: "linux", run: f.run, exists: () => false, log: (l) => said.push(l) });
+  a.set(true); a.set(false); a.set(true);
   new StayAwake({ platform: "win32", run: f.run }).set(true);
   assert.strictEqual(f.calls.length, 0);
+  assert.strictEqual(said.length, 1);
 });
 
 check("welcome: only when the last tab closed, and it wasn't Welcome", () => {

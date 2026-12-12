@@ -249,7 +249,9 @@ function activate(context) {
   // While any chat works, the Mac doesn't idle-sleep (lib/chat/awake.js; setting kural.chat.keepAwake). The chat calls
   // onTabs whenever its tabs change; the timer catches a change that didn't redraw them.
   const awake = new StayAwake({ log });
-  const keepAwake = () => awake.set(cfg().get("chat.keepAwake", true) && chat.tabs.some((t) => t.status === "running"));
+  // (Kural Remote: also while it's on, if you ticked "Keep this computer awake while Remote is on".)
+  let remote = null;
+  const keepAwake = () => awake.set((cfg().get("chat.keepAwake", true) && chat.tabs.some((t) => t.status === "running")) || !!(remote && remote.awake()));
   chat.onTabs = keepAwake;
   const awakeTimer = setInterval(keepAwake, 30000);
   context.subscriptions.push(awake, { dispose: () => clearInterval(awakeTimer) });
@@ -281,6 +283,12 @@ function activate(context) {
   account.page.learning = () => ({ tab: { on: !!cfg().get("tabCompletion.learnFromActivity"), has: activity.hasData() },
     router: { on: cfg().get("modelRouter.learn") !== false, has: router.memory.items.length > 0 } });
   account.page.register();
+  // Kural Remote (lib/remote): your phone, through a Telegram bot. Off until you set it up in Kural Settings. A failure
+  // here must not stop the rest of Kural.
+  try {
+    remote = require("./lib/remote").registerRemote(context, { chat, page: account.page, log });
+    remote.service.onChange(keepAwake);
+  } catch (e) { log(`Kural Remote didn't start: ${e && e.message}`); }
   // Profiles (status bar, left of the usage meters): a personal and a work Kural with their own Claude / ChatGPT accounts.
   // A switch reloads the window (lib/profiles/index.js).
   const profiles = new Profiles(context, profileStore, {

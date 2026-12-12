@@ -12,6 +12,7 @@
 - [[Tab Completion]]
 - [[Terminal]]
 - [[Devices]]
+- [[Kural Remote]]
 - [[Inline Edit]]
 - [[Search and Ask]]
 - [[Plugins]]

@@ -23,7 +23,7 @@ const brain = require("../ai");
 const { installOllama } = require("../tab/local");
 const { watchSetup } = require("../ai/claude-setup");
 const { Tickets, atlassianState, ticketNote } = require("./tickets");
-const { PROMPTS, MOOD_PROMPTS, customMoods, shownMoods, moodPrompt, lessonPrompt } = require("./prompts");
+const { PROMPTS, REMOTE_NOTE, MOOD_PROMPTS, customMoods, shownMoods, moodPrompt, lessonPrompt } = require("./prompts");
 const { GUIDE, GUIDE_LOCAL } = require("./guide");
 const { registerTabEditor, openBeside, tabOf, SCHEME } = require("./tab-editor");
 const { profileOf, limitUsed, limitParts } = require("../router/policy");
@@ -88,6 +88,8 @@ const { findGit } = require("../git");
 const { run: gitRun } = require("../split/worktrees");
 const { splitLevel } = require("../ai/agy");
 const { isGateFile } = require("../ai/agy-gate-host");
+// Kural Remote's keys (~/.kural/remote): any AI use of them asks, in every mode (permission-policy.js secret).
+const remoteKeys = require("../remote/protect").make();
 const engineOf = (m) => brain.engineOf(m);
 // A linked device's tools need the model's program to take Kural's MCP server and ask Kural before each command:
 // Claude Code and Codex do; Kural's own engine (Ollama) has no MCP, and Gemini (Antigravity) can't ask.
@@ -633,7 +635,7 @@ class ChatView {
     workers: this.workersFor(t), splitOn: this.splitOn(t),
     autoRoute: !!t.autoRoute, routingProfile: t.routingProfile, routingState: t.routingState || null, modelName: t.modelName || null,
     tokens: t.tokens || null, context: t.context || null, queued: this.queuedOf(this.runtime.get(t.id)),
-    mood: t.mood, ticket: t.ticket || null,
+    mood: t.mood, ticket: t.ticket || null, remote: !!t.remote,
     device: t.device && this.devices && this.devices.get(t.device) ? (({ id, name, host, user }) => ({ id, name, host, user }))(this.devices.get(t.device)) : null,
     visiting: t.visiting ? { name: t.workspace.name, canOpen: !!t.workspace.open } : null }; }
   viewTab(t) { return { ...this.summary(t), messages: t.messages, modelName: t.modelName, allowAll: t.allowAll, listenWhy: this.listen.why(t) }; }
@@ -1452,7 +1454,7 @@ class ChatView {
     const proc = brain.makeAgent(tab.model, {
       name: `chat ${tab.id}`, effort: tab.effort, partial: true, showThinking: true, replay: true, mode: tab.mode, commands: full,
       // (A model on this computer gets the short guide: each word of the instructions costs it time before it answers.)
-      safeMode: !full, appendSystemPrompt: PROMPTS[tab.mode] + (isLocal(tab.model) ? GUIDE_LOCAL : GUIDE) + this.moodText(tab) + ws.promptNote() + instr.text + this.rulesText(tab),
+      safeMode: !full, appendSystemPrompt: PROMPTS[tab.mode] + (isLocal(tab.model) ? GUIDE_LOCAL : GUIDE) + this.moodText(tab) + ws.promptNote() + instr.text + this.rulesText(tab) + (tab.remote ? REMOTE_NOTE : ""),
       // Parallel agents (lib/split): the lead plans, the agents work at once in git worktrees, Kural merges.
       split: tab.splitTurn ? { workers: this.workersFor(tab), models: this.workerModels(tab), history: () => this.splitHistory(tab),
         instructions: PROMPTS[tab.mode] + ws.promptNote() + instr.text + this.rulesText(tab), dir: privateTmp("split") } : null,
@@ -1539,7 +1541,7 @@ class ChatView {
 
   queuedOf(r) { return ((r && r.steers) || []).map((s) => ({ id: s.id, text: ChatView.textOf(s.segments).trim().slice(0, 300) })); }
 
-  async queueSend(tab, segments, contexts, attachIds, requestId) {
+  async queueSend(tab, segments, contexts, attachIds, requestId, origin = null) {
     const r = this.runtime.get(tab.id);
     const live = (x) => x && !x.stale && x.proc && !x.proc.exited && x.turn && x.turn.dispatched && (x.turn.reply.running || (x.steers || []).length);
     if (!live(r)) { this.post({ type: "flash", text: "Kural is still starting the answer: send it in a moment" }); return; }
@@ -1555,7 +1557,7 @@ class ChatView {
     if (!live(r) || this.runtime.get(tab.id) !== r) { this.post({ type: "flash", text: "The answer ended: send it again" }); return; }
     const { content, meta } = this.attachments.content((slash ? slash.lead : "") + built, attachIds, []);
     if (meta.length) tab.granted = [...new Set([...(tab.granted || []), ...meta.flatMap((a) => [a.path, a.original]).filter(Boolean)])].slice(-50);
-    const s = { id: shortId(), segments, attachments: meta, at: Date.now(),
+    const s = { id: shortId(), segments, attachments: meta, at: Date.now(), ...(origin === "phone" ? { origin } : {}),
       contexts: contexts.filter((c) => c.kind === "current").map((c) => ({ kind: c.kind, path: c.path, name: c.name })) };
     (r.steers = r.steers || []).push(s);
     this.sendTo(r, content, "steer", s);
@@ -1581,14 +1583,14 @@ class ChatView {
     clearTimeout(r.queueTimer);
     const reply = r.turn && r.turn.reply;
     if (reply && reply.running) {
-      const block = { k: "steer", segments: s.segments, attachments: s.attachments.length ? s.attachments : undefined, at: Date.now() };
+      const block = { k: "steer", segments: s.segments, attachments: s.attachments.length ? s.attachments : undefined, at: Date.now(), origin: s.origin };
       reply.blocks.push(block);
       this.post({ type: "block", tabId: tab.id, block });
       if (r.turn.ask) r.turn.ask += `\n${ChatView.textOf(s.segments).trim()}`;
       log(`chat ${tab.id}: the queued message went into the running answer`);
     } else {
       const user = { role: "user", segments: s.segments, mode: tab.mode, contexts: s.contexts, sentText: s.sentText,
-        ...(s.attachments.length ? { attachments: s.attachments } : {}) };
+        ...(s.attachments.length ? { attachments: s.attachments } : {}), ...(s.origin ? { origin: s.origin } : {}) };
       const next = this.newReply(tab, null);
       tab.messages.push(user, next);
       tab.status = "running";
@@ -1752,7 +1754,8 @@ class ChatView {
     r.tasks = new Map();    // task id -> Task call id (an agent's permission requests carry its task id)
   }
 
-  async send(tab, segments, contexts, attachIds = [], requestId = null, editIndex = null, picks = []) {
+  // origin: "phone" for a request from Kural Remote (its message shows "From your phone").
+  async send(tab, segments, contexts, attachIds = [], requestId = null, editIndex = null, picks = [], origin = null) {
     if (vscode.workspace.isTrusted === false) {
       vscode.window.showWarningMessage("Trust this workspace before using Kural AI. Repository files and provider setup may execute code.");
       return;
@@ -1761,7 +1764,7 @@ class ChatView {
     if (!text && !attachIds.length) return;
     if (tab.visiting) return;   // (a chat from another workspace: read only)
     // While it answers: into the queue (not an edit of an earlier message: that waits for the answer to end).
-    if (tab.status !== "idle") { if (editIndex === null) await this.queueSend(tab, segments, contexts, attachIds, requestId); return; }
+    if (tab.status !== "idle") { if (editIndex === null) await this.queueSend(tab, segments, contexts, attachIds, requestId, origin); return; }
     if (!this.isReady()) { vscode.commands.executeCommand("kural.getStarted"); return; }   // nothing set up yet
     // An earlier message edited: the chat goes back to just before it (and the code too, if you say so), then this one is
     // sent in its place.
@@ -1832,6 +1835,7 @@ class ChatView {
     if (!text) { text = "Have a look at what I attached."; segments = [{ t: "text", v: text }]; }
     if (tab.title === "New chat" && !tab.renamed) { tab.title = ChatView.titleOf(segments); this.summarizeTitle(tab, text); }
     const user = { role: "user", segments, mode: tab.mode, contexts: contexts.filter((c) => c.kind === "current").map((c) => ({ kind: c.kind, path: c.path, name: c.name })) };
+    if (origin === "phone") user.origin = "phone";
     const picked = ChatView.cleanPicks(picks);
     if (picked.length) user.picks = picked;   // (options you picked in the answer: shown as chips on your message)
     const reply = this.newReply(tab, routed);
@@ -2499,17 +2503,20 @@ class ChatView {
         if (!moved && !reply.notified) { reply.notified = true; this.notify(tab, "error", { error: reply.error }); }
       }, (e) => log(`chat ${tab.id}: couldn't carry the request on elsewhere: ${e.message}`)), 0);
     }
+    // (Files changed first: the "done" notification, and the phone's message, count them.)
+    this.finishTurn(tab, r);
     // Done (or it needs you: an error, a login, a plan to build): one notification per answer, while you're not looking.
     // Not after Stop (that was you), not while a message you queued is answered next (or Auto carries it on elsewhere).
     if (!reply.notified && reply.error !== "stopped" && !queued && !retry) {
       reply.notified = true;
       if (reply.error === "login") this.notify(tab, "login", { who: reply.errorWho });
       else if (reply.error) this.notify(tab, "error", { error: reply.error });
-      else this.notify(tab, reply.planReady ? "plan" : "done", { text: answerText(reply) });
+      else this.notify(tab, reply.planReady ? "plan" : "done", { text: answerText(reply), ms: reply.ms, changes: (reply.changes || []).length,
+        commands: (reply.blocks || []).filter((b) => b.k === "tool" && b.name === "Bash").length });
     } else if (reply.error !== "stopped") {
       log(`chat ${tab.id}: no notification: ${reply.notified ? "already notified for this answer" : queued ? "a queued message is answered next" : "carried on by another AI"}`);
     }
-    this.finishTurn(tab, r);
+    if (reply.error === "stopped" && !queued && !retry) this.remoteEvent(tab, "stopped");
     // The answer is done: Kural lets go of the browser tabs it used (its network stop is lifted; the tab is yours again).
     if (this.browserAi) this.browserAi.release(tab.id);
     // Tab learns what you're working on, and which files the chat changed for it.
@@ -2551,6 +2558,81 @@ class ChatView {
     this.postTabs(); this.save();
   }
 
+  // Stop (the square button, Esc, or /stop from the phone).
+  stopTab(tab) {
+    const stopping = this.runtime.get(tab.id); if (stopping) { stopping.userStopped = true; delete stopping.usageHandoff; }
+    const routing = this.routingJobs.get(tab.id);
+    if (routing) { this.forceStop(tab, this.runtime.get(tab.id)); return; }
+    const r = this.runtime.get(tab.id);
+    // Agents working in the background don't stop on an interrupt, and a paused lead has
+    // nothing to interrupt: end the whole process. The conversation is saved, so the next
+    // message picks it up again. The same with a queued message it hasn't taken in: after an interrupt it would
+    // answer that one; stopped, the message goes back into the box (giveBack).
+    if (!r || !r.proc || r.proc.exited || [...r.agents.values()].some((a) => a.state === "running") || (r.steers || []).length) { this.forceStop(tab, r); return; }
+    for (const res of r.perms.values()) res(false);
+    r.perms.clear();
+    r.proc.interrupt();
+    const turn = r.turn;   // if Claude doesn't confirm within 5 s, stop it the hard way
+    setTimeout(() => { if (r.turn === turn && turn && turn.reply.running) this.forceStop(tab, r); }, 5000);
+  }
+
+  // ---------- Kural Remote (lib/remote): the phone's chat ----------
+  // The phone's requests go into one chat tab of their own (tab.remote), in Auto: Adithya chose that phone requests may
+  // do what an Auto chat does (docs/superpowers/specs/2026-12-12-kural-remote-design.md). The newest such tab is the one;
+  // fresh (/new on the phone) or none open: a new one.
+  remoteTab({ create = false, fresh = false } = {}) {
+    const mine = this.tabs.filter((t) => t.remote && !t.visiting).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (mine.length && !fresh) return mine[0];
+    if (!create) return fresh ? null : mine[0] || null;
+    const tab = this.newTab(false);
+    Object.assign(tab, { remote: true, mode: "auto", title: "From your phone", renamed: false });
+    this.postTabs(); this.save();
+    return tab;
+  }
+  // A request from the phone. → { ok } | { error: "untrusted" | "setup" | "other" }. While the chat answers it queues,
+  // like Enter at the computer.
+  async remoteSend(text, { fresh = false } = {}) {
+    if (vscode.workspace.isTrusted === false) return { error: "untrusted" };
+    if (!this.isReady()) return { error: "setup" };
+    const tab = this.remoteTab({ create: true, fresh });
+    if (!tab) return { error: "other" };
+    try {
+      await this.send(tab, [{ t: "text", v: String(text) }], [], [], null, null, [], "phone");
+      return { ok: true };
+    } catch (e) { log(`chat ${tab.id}: a request from the phone failed: ${e.message}`); return { error: "other" }; }
+  }
+  // What the phone's chat is doing: { state: idle | running | waiting, since, tool }.
+  remoteStatus() {
+    const tab = this.remoteTab();
+    if (!tab) return { state: "idle" };
+    const last = tab.messages[tab.messages.length - 1];
+    const reply = last && last.role === "assistant" && last.running ? last : null;
+    const tool = reply ? [...(reply.blocks || [])].reverse().find((b) => b.k === "tool") : null;
+    return { state: tab.status || "idle", since: reply ? reply.t0 : 0, tool: tool ? tool.name : "" };
+  }
+  // The phone answers the waiting question card: an option's number, or its own words. false: that card is gone.
+  remoteAnswer(pid, value) {
+    const tab = this.remoteTab();
+    const r = tab && this.runtime.get(tab.id);
+    const res = r && r.perms.get(pid);
+    const block = r && r.turn && r.turn.reply.blocks.find((b) => b.k === "question" && b.pid === pid && b.state === "pending");
+    if (!res || !block) return false;
+    const q = block.questions[0] || {};
+    const options = (q.options || []).map((o) => typeof o === "string" ? o : o && o.label);
+    const answer = typeof value === "number" ? options[value] : String(value || "").slice(0, 2000);
+    if (answer == null || answer === "") return false;
+    r.perms.delete(pid);
+    res({ answers: { [q.question]: answer }, note: "" });
+    return true;
+  }
+  remoteStop() { const tab = this.remoteTab(); if (tab && tab.status !== "idle") this.stopTab(tab); }
+  // Only the phone's chat, only when Remote listens. Never throws into the chat.
+  remoteEvent(tab, kind, info = {}) {
+    if (!tab || !tab.remote || !this.remote) return;
+    try { Promise.resolve(this.remote.event(kind, info)).catch((e) => log(`remote: ${e && e.message}`)); }
+    catch (e) { log(`remote: ${e && e.message}`); }
+  }
+
   finishTurn(tab, r) {
     const reply = r.turn.reply;
     if (reply.mode !== "agent" && reply.mode !== "auto") return;
@@ -2580,7 +2662,7 @@ class ChatView {
     }
     const verdict = decide({ tool: req.tool_name, input, mode, allowAll: allowAllNow(tab), allowAllDevice: tab.allowAllDevice, device: tab.device,
       writeRoots: [...ws.aiRoots(true), ...(this.lessonDir(tab) ? [this.lessonDir(tab)] : [])], readRoots: ws.aiRoots(), granted: [...(tab.granted || []), tab.handoffFile], cwd: this.root() || ws.workDir(), notice: req.notice,
-      unclassified: !!req.unclassified, guard: isGateFile });
+      unclassified: !!req.unclassified, guard: isGateFile, secret: remoteKeys });
     if (verdict.deny) return { allow: false, message: verdict.message };
     const prepareEdit = async () => {
     if (EDIT_TOOLS.has(req.tool_name)) {
@@ -2609,10 +2691,11 @@ class ChatView {
     // ("Allow all" on this card covers only its kind of call: allowKind. None for a file or a tool Kural can't classify.)
     const block = { k: "perm", pid, tool: req.tool_name, detail, risky: !!risky || undefined, state: "pending", agent: owner ? owner.name || `Agent ${owner.n}` : undefined,
       private: verdict.private || undefined,   // (your Desktop, Downloads, Music…: asks in Auto too, no "Allow all")
+      secret: verdict.secret || undefined,     // (Kural Remote's keys: asks in Auto too, no "Allow all")
       where: input.device || undefined,   // (a linked device's name, for its commands and writes)
       site: /^Browser(Site|Action|Upload)$/.test(req.tool_name) ? input.site : undefined, label: req.tool_name === "BrowserAction" ? input.label : undefined,
       reads: req.tool_name === "BrowserSite" && input.reads ? true : undefined,   // (Kural's browser: the site, the button, reading only)
-      allowLabel: input.device || req.unclassified || verdict.private ? undefined : allowLabel(req.tool_name) || undefined };
+      allowLabel: input.device || req.unclassified || verdict.private || verdict.secret ? undefined : allowLabel(req.tool_name) || undefined };
     if (turn) turn.reply.blocks.push(block);
     tab.status = "waiting";
     this.post({ type: "block", tabId: tab.id, block });
@@ -2693,7 +2776,7 @@ class ChatView {
       const turn = r.turn;
       for (const b of (turn && turn.reply.blocks) || []) {
         // (Auto is unrestricted: a risky one runs too. Not a look into your private folders: that asks in Auto as well.)
-        if (b.k !== "perm" || b.state !== "pending" || b.private) continue;
+        if (b.k !== "perm" || b.state !== "pending" || b.private || b.secret) continue;
         const resolve = r.perms.get(b.pid);
         if (resolve) { r.perms.delete(b.pid); resolve(true); }
       }
@@ -2722,11 +2805,12 @@ class ChatView {
     tab.status = "waiting";
     this.post({ type: "block", tabId: tab.id, block });
     this.postTabs();
-    this.notify(tab, "question", { question: (questions[0] || {}).question });
+    this.notify(tab, "question", { question: (questions[0] || {}).question, pid, questions });
     // The page answers { answers, note } (your picks, and a note from the chat box), { ask } (a question about the
     // question: the AI answers it, then asks again, changed if needed), or false (Skip).
     const got = await new Promise((resolve) => r.perms.set(pid, resolve));
     this.clearNotice(tab.id);
+    this.remoteEvent(tab, "answered", { pid });
     const ask = got && typeof got === "object" && typeof got.ask === "string" && got.ask.trim() ? got.ask.trim().slice(0, 1000) : "";
     const picked = got && typeof got === "object" && !ask ? (got.answers && typeof got.answers === "object" ? got.answers : got) : null;
     const answers = ask ? { [(questions[0] || {}).question]: ASK_ANSWER(ask) } : picked ? withNote(picked, questions, got.note) : null;
@@ -2808,6 +2892,9 @@ class ChatView {
   // A system notification about this chat (lib/chat/notify.js): when it's done or needs you, while you're not looking at
   // it (setting kural.notifications: whenAway, always, off). One per chat at a time; clicking it shows the chat.
   notify(tab, kind, info = {}) {
+    // The phone hears about its own chat whether or not you're looking at it (before the desktop's own rule below).
+    // (A plan card asks with kind "question" but no questions: for the phone that's a plan to look at.)
+    if (!info.force) this.remoteEvent(tab, kind === "question" && !Array.isArray(info.questions) ? "plan" : kind, info);
     try {
       const setting = cfg().get("notifications", "whenAway");
       // (Checked now, when the answer is done: not when it started.)
@@ -2980,23 +3067,7 @@ class ChatView {
       } break;
       case "savePlan": if (tab) await this.savePlan(tab, m.msgIndex); break;
       case "finishAgents": if (tab) this.finishAgents(tab); break;
-      case "stop": {
-        const stopping = this.runtime.get(tab.id); if (stopping) { stopping.userStopped = true; delete stopping.usageHandoff; }
-        const routing = this.routingJobs.get(tab.id);
-        if (routing) { this.forceStop(tab,this.runtime.get(tab.id)); break; }
-        const r = this.runtime.get(tab.id);
-        // Agents working in the background don't stop on an interrupt, and a paused lead has
-        // nothing to interrupt: end the whole process. The conversation is saved, so the next
-        // message picks it up again. The same with a queued message it hasn't taken in: after an interrupt it would
-        // answer that one; stopped, the message goes back into the box (giveBack).
-        if (!r || !r.proc || r.proc.exited || [...r.agents.values()].some((a) => a.state === "running") || (r.steers || []).length) { this.forceStop(tab, r); break; }
-        for (const res of r.perms.values()) res(false);
-        r.perms.clear();
-        r.proc.interrupt();
-        const turn = r.turn;   // if Claude doesn't confirm within 5 s, stop it the hard way
-        setTimeout(() => { if (r.turn === turn && turn && turn.reply.running) this.forceStop(tab, r); }, 5000);
-        break;
-      }
+      case "stop": this.stopTab(tab); break;
       case "setModel": {
         if (!validModel(m.model)) return;
         const choosing = this.routingJobs.get(tab.id); if (choosing) choosing.abort();

@@ -375,13 +375,15 @@ window.KURAL_CHAT = function (app, port) {
           ondragend: (e) => port.dragEnd(e),
         },
         el("span", { class: "dot" }),
+        // (Kural Remote: the chat your phone's requests go to.)
+        t.remote ? el("span", { class: "tab-phone", title: "Requests from your phone (Kural Remote) go to this chat" }, icon("device-mobile")) : null,
         el("span", { class: "tab-title" }, t.title),
         el("button", { class: "tab-x", title: "Close (stays in history)", onclick: (e) => { e.stopPropagation(); post({ type: "closeTab", id: t.id }); } }, icon("close")));
       }));
     const a = tabsEl.querySelector(".tab.active");
     if (a) a.scrollIntoView({ block: "nearest", inline: "nearest" });
     const t = S.tabs.find((x) => x.id === S.activeId);
-    if (t) colHead.replaceChildren(el("span", { class: `col-dot ${t.status} ${t.unread ? "unread" : ""}` }), el("span", { class: "col-title", title: `${t.title}\nDrag to move it: to a side, onto another chat, or out of this panel` }, t.title),
+    if (t) colHead.replaceChildren(el("span", { class: `col-dot ${t.status} ${t.unread ? "unread" : ""}` }), t.remote ? el("span", { class: "tab-phone" }, icon("device-mobile")) : null, el("span", { class: "col-title", title: `${t.title}\nDrag to move it: to a side, onto another chat, or out of this panel` }, t.title),
       el("button", { class: "icon-btn col-x", title: "Close this split (the chat goes back to the tabs)", onclick: () => post({ type: "closeColumn" }) }, icon("close")));
   }
   function finishRename(id, value) {
@@ -539,7 +541,7 @@ window.KURAL_CHAT = function (app, port) {
   // A message you sent while it was answering, which it took into this answer (Enter doesn't stop an answer: it queues).
   function steerNode(b) {
     return el("div", { class: "steer" },
-      el("div", { class: "steer-label" }, icon("comment-discussion"), " You added this while it worked"),
+      el("div", { class: "steer-label" }, icon(b.origin === "phone" ? "device-mobile" : "comment-discussion"), b.origin === "phone" ? " You added this from your phone" : " You added this while it worked"),
       el("div", { class: "bubble" }, (b.segments || []).map((s) => s.t === "text" ? s.v : pillNode(s.ctx)), attachmentsRow(b.attachments)));
   }
   // Attached files under a message: pictures shown (click: full size), the rest as chips (click: open).
@@ -740,7 +742,8 @@ window.KURAL_CHAT = function (app, port) {
           onclick: () => S.tab.status !== "idle" ? busyNote() : post({ type: "restore", tabId: S.tab.id, index: i }) }, icon("discard")) : null,
         forkButton(i)) : null;
       return el("div", { class: `msg user${S.editing && S.editing.tabId === S.tab.id && S.editing.index === i ? " editing" : ""}`, "data-i": i }, actions,
-        (m.contexts || []).length || (m.mode && m.mode !== "agent") ? el("div", { class: "ctx-line" },
+        (m.contexts || []).length || (m.mode && m.mode !== "agent") || m.origin === "phone" ? el("div", { class: "ctx-line" },
+          m.origin === "phone" ? el("span", { class: "mode-tag phone" }, icon("device-mobile"), " From your phone") : null,
           m.mode && m.mode !== "agent" ? el("span", { class: `mode-tag ${m.mode}` }, modeLabel(m.mode)) : null,
           (m.contexts || []).map((c) => el("span", { class: "ctx" }, icon("file"), " ", c.name || base(c.path)))) : null,
         el("div", { class: "bubble" }, m.picks && m.picks.length ? picksBubble(m) : (m.segments || []).map((s) => s.t === "text" ? s.v : pillNode(s.ctx)),

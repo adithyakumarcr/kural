@@ -32,7 +32,7 @@ Open them with **File → Preferences → Settings** and search for "Kural".
 | `kural.chat.mode` | agent | mode for your very first chat |
 | `kural.chat.fullClaudeCodeSetup` | on | the chat uses your whole Claude Code setup (connectors, MCP servers, plugins, skills, hooks); the checkbox is under Claude's connectors (Extensions → Connectors) and on Claude's page in Kural Settings |
 | `kural.notifications` | whenAway | a system notification when a chat's answer is done or needs you: `whenAway` (Kural's window isn't in front, or that chat isn't on screen), `always`, `off`. On a Mac it shows as Script Editor: allow Script Editor and Kural in System Settings → Notifications. **Kural: Test Notification** sends one now |
-| `kural.chat.keepAwake` | on | while a chat is working, the Mac doesn't go to sleep by itself (the screen may still turn off; the lid still sleeps it). macOS only |
+| `kural.chat.keepAwake` | on | while a chat is working, the computer doesn't go to sleep by itself (the screen may still turn off; the lid still sleeps it). Mac and Ubuntu |
 | `kural.welcomeWhenEmpty` | on | closing the last editor tab opens the Welcome page (not when that tab was Welcome itself) |
 | `kural.chat.moods` | (none) | your own chat preferences (called moods before: name, hint, instructions); edit them in Kural Settings → Preferences |
 | `kural.chat.shortcuts` | (none) | your "/" shortcuts in the chat (name, text); edit them in Kural Settings → Shortcuts |

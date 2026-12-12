@@ -75,8 +75,8 @@ check("every mode's instructions tell the AI not to look there", () => {
 const chatSrc = fs.readFileSync(path.join(__dirname, "..", "extension", "lib", "chat", "index.js"), "utf8");
 check("the chat keeps these cards asking (no Allow all, not resolved by a switch to Auto)", () => {
   assert.ok(/private: verdict\.private \|\| undefined/.test(chatSrc));
-  assert.ok(/input\.device \|\| req\.unclassified \|\| verdict\.private \? undefined/.test(chatSrc));
-  assert.ok(/b\.state !== "pending" \|\| b\.private\) continue;/.test(chatSrc));
+  assert.ok(/input\.device \|\| req\.unclassified \|\| verdict\.private( \|\| verdict\.secret)? \? undefined/.test(chatSrc));
+  assert.ok(/b\.state !== "pending" \|\| b\.private( \|\| b\.secret)?\) continue;/.test(chatSrc));
 });
 
 fs.rmSync(home, { recursive: true, force: true });

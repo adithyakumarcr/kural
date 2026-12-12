@@ -21,6 +21,9 @@ Command Palette → **Kural: Remove Kural's Data...**. Pick what goes (for unins
 
 Claude Code, Codex, Antigravity and Ollama are programs of their own: they and their logins stay (step 3).
 
+**Kural Remote**: its bot token, pairing and unlock secret (`~/.kural/remote`) go with Kural's data. The bot itself
+lives on at Telegram: in BotFather send `/deletebot` and pick it. Remove its entry from your authenticator app too.
+
 ## 2. Remove the program
 
 - **Mac**: drag **Kural** from Applications to the Trash.

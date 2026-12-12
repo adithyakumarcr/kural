@@ -69,10 +69,13 @@ const allowedKinds = (allowAll) => Array.isArray(allowAll) ? allowAll : allowAll
 //   unknown tool, or one whose file couldn't be found): refused in Ask/Plan, asks in Agent, runs in Auto. guard(file): files
 //   that keep an approval gate working (agy's hooks, Kural's launcher): writing one asks, even in Auto. Auto runs everything else.
 //   privateFolders: check the AI's looks into Desktop, Documents, Downloads, Music, Pictures… (on a Mac, where macOS asks).
-function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders = process.platform === "darwin" }) {
+//   secret: Kural Remote's keys (lib/remote/protect.js make(): touches, walksInto, named): reading, searching through or
+//   changing them, or a command that names them, asks in every mode, Auto too, never with "Allow all".
+function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders = process.platform === "darwin", secret = null }) {
   // Enforce read-only modes here, even after a live transition or a provider sends an unexpected call.
   if ((mode === "ask" || mode === "plan") && (EDIT_TOOLS.has(tool) || ["Bash", "DeviceCommand", "DeviceWrite", "Browser", "BrowserAction", "BrowserUpload"].includes(tool)))
     return { deny: true, message: `${mode} mode cannot run commands or change files.` };
+  if (secret && secretUse(secret, tool, input, cwd)) return { ask: true, secret: true, risky: { why: "It touches Kural Remote's keys (the bot's token and your unlock secret)." } };
   if (tool === "Browser") return { ask: true, risky: { why: "This is Gemini's own browser, not Kural's: Kural can't see what it clicks, so it can't keep it from publishing, posting or sending something." } };
   // Your private folders: on a Mac the AI looking there makes macOS ask about Kural ("…would like to access files in your
   // Downloads folder", Apple Music, Photos), so Kural asks first, in every mode (Auto too: Adithya, 18 Oct 2026), and
@@ -141,6 +144,26 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   const kind = allowKind(tool);
   if (mode === "auto" || (onDevice ? !!device && allowAllDevice === device : !!kind && kinds.includes(kind))) return { allow: true };
   return { ask: true };   // Agent mode: running commands asks you first.
+}
+
+// Does this call touch Kural Remote's keys? A file in its folder, a search over a folder that holds it, a command that
+// names it. (Best effort for commands: one can always reach a file it doesn't name. ChatGPT (Codex) runs its simple
+// read-only commands without asking Kural at all.)
+function secretUse(secret, tool, input, cwd) {
+  const P = require("path");
+  const at = (p) => /^(~|\$\{?HOME\}?)(?=$|[\\/])/.test(String(p)) ? String(p) : P.resolve(cwd, String(p));
+  if (tool === "Bash" || tool === "DeviceCommand") {
+    if (tool === "Bash" && secret.named(input.command)) return true;
+    return tool === "Bash" && !!input.cwd && secret.touches(at(input.cwd));
+  }
+  const where = input.file_path || input.notebook_path || input.path;
+  if (where && secret.touches(at(where))) return true;
+  if (tool === "Grep" || tool === "Glob") {
+    const pat = tool === "Glob" && /^[~/$]/.test(String(input.pattern || "")) ? String(input.pattern).split(/[*?[{]/)[0] : null;
+    if (pat && (secret.touches(at(pat)) || secret.walksInto(at(pat)))) return true;
+    if (secret.walksInto(at(where || cwd))) return true;
+  }
+  return false;
 }
 
 // Why this call would look in your private folders (a card's "Asks first: …"), or null. ok: what you attached and the

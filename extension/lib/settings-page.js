@@ -40,6 +40,7 @@ class SettingsPage {
     this.refreshing = false;
     this.chat = null;     // (set by extension.js: Claude's setup is reloaded through the chat)
     this.learning = null; // (set by extension.js: what Tab and Auto learned here, for "What Kural learns")
+    this.remote = null;   // (set by lib/remote: Kural Remote's section and its setup)
   }
 
   register() {
@@ -65,7 +66,7 @@ class SettingsPage {
       p.webview.html = `<!doctype html><html data-fs="${fontScale()}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${p.webview.cspSource}; font-src ${p.webview.cspSource}; img-src ${p.webview.cspSource}; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${uri("codicons/codicon.css")}"><link rel="stylesheet" href="${uri("settings.css")}"></head>
-<body><div id="app"></div><script nonce="${nonce}" src="${uri("settings.js")}"></script></body></html>`;
+<body><div id="app"></div><script nonce="${nonce}" src="${uri("qr/qrcode.js")}"></script><script nonce="${nonce}" src="${uri("settings.js")}"></script></body></html>`;
       p.webview.onDidReceiveMessage((m) => this.onMessage(m).catch((e) => vscode.window.showErrorMessage(`Kural: ${e.message}`)));
       p.onDidChangeViewState(() => { if (p.visible) this.push(); });
       p.onDidDispose(() => { this.panel = null; });
@@ -124,6 +125,7 @@ class SettingsPage {
       localContext: vscode.workspace.getConfiguration("kural").get("localModels.contextLength") || 32768,
       moods: { builtIn: MOODS.map(({ id, label, hint }) => ({ id, label, hint })), hidden: hiddenMoods(), mine: userMoods(), examples: MOOD_EXAMPLES, limits: MOOD_LIMITS },
       shortcuts: { mine: userShortcuts(), limits: shortcuts.LIMITS },
+      remote: this.remote ? this.remote.state() : null,
       section: this.section || null };
   }
 
@@ -171,6 +173,12 @@ class SettingsPage {
 
   async onMessage(m) {
     const a = this.account, open = (url) => /^https:\/\//.test(url || "") && vscode.env.openExternal(vscode.Uri.parse(url));
+    // Kural Remote's section (lib/remote/index.js answers; a reply goes to this page only).
+    if (typeof m.type === "string" && m.type.startsWith("remote") && this.remote) {
+      await this.remote.onPage(m, (x) => this.panel && this.panel.webview.postMessage(x));
+      this.push();
+      return;
+    }
     switch (m.type) {
       case "ready": this.push(); break;
       case "setUp": this.gs.open(m.id === "claude" ? "claude" : m.id); break;

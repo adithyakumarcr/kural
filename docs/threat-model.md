@@ -22,6 +22,7 @@ One page: what Kural protects, from whom, how, and what it doesn't protect again
 | Another user on the same computer | Plants files in the shared temp folder | Kural's short-lived files are in a folder only you can open (`paths.privateTmp`); the AI can't write to the temp folder without asking (T3). |
 | A compromised dependency | Code that runs inside Kural | Kural's extension has no npm dependencies at all. Releases include an SBOM (T8); Dependabot and CodeQL watch the repository (T6). |
 | Mistakes in what Kural remembers | Passwords typed in the terminal kept for Tab | Learning is off by default and filters lines that look like secrets (T10). |
+| Someone on Telegram (Kural Remote) | Messages the bot, presses its buttons, steals your Telegram account or the bot's token | Nothing listens on this computer: Kural reads the bot over outbound HTTPS. Only the account paired at the computer counts (its numeric ID, a private chat, not forwarded, not edited, text only); anyone else gets no answer. Requests also need a code from your authenticator app, valid 48 hours, each code once; five wrong ones turn Remote off. Messages older than 10 minutes, and anything sent while Remote was off, are never run. A webhook or a second reader of the bot (a leaked token) turns it off. The pairing and unlock secret are checked against the file at every message; a change outside Kural turns it off. Its keys (`~/.kural/remote`, 0600) ask before any AI read or write, in Auto too. The bot sends only fixed sentences and filtered text: no code, paths, links, traces or key-like text, no link previews. Rules: `extension/lib/remote/gate.js` (`test/remote-gate.test.js`), `filter.js`. |
 
 Report a vulnerability privately: [SECURITY.md](../SECURITY.md).
 
@@ -37,6 +38,11 @@ Report a vulnerability privately: [SECURITY.md](../SECURITY.md).
   Instagram is the publish request also stopped in the network (from the community's notes on its API, not watched
   live). And on a site you let the AI use (or in Auto), it reads the pages with your login.
 - **A compromised operating system or account.** Anything that already runs as you can read what Kural reads.
+- **Kural Remote's requests.** They run in Auto (Adithya's choice): whoever has your Telegram account AND your unlock
+  code, or a page or file that tricks the AI while nobody watches, can do what an Auto chat can. The filter on the
+  bot's messages guards against accidents, not against a request that asks the AI to spell a secret out in words.
+  Telegram can read bot chats (they aren't end-to-end encrypted). ChatGPT (Codex) runs its simple read-only commands
+  without asking Kural, so for it Remote's keys are protected only by its instructions.
 - **The AI companies.** What you send to Claude, Gemini or ChatGPT goes to that company under your account. A model on
   your computer (Ollama) sends nothing.
 - **Unsigned apps on macOS and Windows.** Kural isn't code-signed by Apple or Microsoft yet. Verify a download by hand

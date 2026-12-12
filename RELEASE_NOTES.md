@@ -16,6 +16,16 @@
   and ordinary answers on five fixed tasks.
 - After a split answer, the chat's own Claude carries on in the same session, handed what the agents did (before, it
   started a new session).
+- **Kural Remote: Kural from your phone, through a Telegram bot.** Kural Settings → Remote → Set up: make a bot in
+  BotFather and paste its token, pair your phone (a code or a QR picture, confirmed at the computer), add an unlock
+  code to your authenticator app (Microsoft Authenticator works), and agree to what it may do. Then say hi to the bot to
+  see the project and what the chat is doing, send a request (Start or Cancel first), answer the AI's questions with
+  buttons, and get a message when it's done or needs you. Requests run in Auto, in a chat tab of their own with a phone
+  icon. The bot never sends code, paths, links or error text, only the paired account is answered, `/unlock` with your
+  6-digit code opens requests for 48 hours, and `/lock` turns Remote off until you're at the computer. The status bar
+  shows it (Pause, Lock now, Show what was sent). Its keys are in `~/.kural/remote`, and the AI asks before touching
+  them, in Auto too. Guide: the wiki's Kural Remote page.
+- **Ubuntu stays awake while a chat works**, like the Mac (through `systemd-inhibit`; setting `kural.chat.keepAwake`).
 
 ## What's new in 1.3.0-beta.1
 

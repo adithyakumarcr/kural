@@ -165,5 +165,43 @@ for (const f of [".git/config", ".gitattributes", ".gitmodules", ".git/info/attr
   assert.strictEqual(run("Write", { file_path: path.join(proj, f) }, "auto"), "run", `${f}: Auto doesn't ask`);
 }
 
+// Kural Remote's keys (~/.kural/remote, lib/remote/protect.js): reading, searching through, changing or naming them asks
+// in EVERY mode, Auto too, never with "Allow all" (a card, or a refusal where the mode refuses anyway).
+{
+  const fakeHome = path.join(base, "home"), keys = path.join(fakeHome, ".kural", "remote");
+  fs.mkdirSync(keys, { recursive: true });
+  const secret = require("../extension/lib/remote/protect").make({ home: fakeHome });
+  const sec = (tool, input, mode, extra = {}) => {
+    const v = decide({ tool, input, mode, writeRoots, readRoots: [...readRoots, fakeHome], granted: [attached], cwd: proj, privateFolders: false, secret, allowAll: ["command", "web"], ...extra });
+    return v.deny ? "deny" : v.allow ? "run" : v.question ? "Q" : v.secret && !v.allowLabel ? "ask!" : "ask";
+  };
+  const cfg = path.join(keys, "config.json");
+  for (const [tool, input, expected] of [
+    ["Read", { file_path: cfg }, "ask! ask! ask! ask!"],
+    ["Read", { file_path: "~/.kural/remote/config.json" }, "ask! ask! ask! ask!"],
+    ["Grep", { path: path.join(fakeHome, ".kural") }, "ask! ask! ask! ask!"],
+    ["Grep", { path: fakeHome, pattern: "token" }, "ask! ask! ask! ask!"],
+    ["Glob", { pattern: `${fakeHome}/**/*.json` }, "ask! ask! ask! ask!"],
+    ["Write", { file_path: cfg }, "ask! ask! deny deny"],
+    ["Edit", { file_path: path.join(keys, "state.json") }, "ask! ask! deny deny"],
+    ["Bash", { command: "cat ~/.kural/remote/config.json" }, "ask! ask! deny deny"],
+    ["Bash", { command: "cat $HOME/.kural/remote/config.json" }, "ask! ask! deny deny"],
+    ["Bash", { command: `tar czf /tmp/x.tgz ${fakeHome}/.kural` }, "ask! ask! deny deny"],
+    ["Bash", { command: "ls", cwd: keys }, "ask! ask! deny deny"],
+    // (Next to it, and ordinary work: as before.)
+    ["Read", { file_path: path.join(fakeHome, ".kural", "agy-gate", "x") }, "run run run run"],
+    ["Bash", { command: "npm test" }, "run run deny deny"],
+    ["Read", { file_path: P.project }, "run run run run"],
+  ]) {
+    const got = modes.map((m) => sec(tool, input, m === "agent" || m === "auto" ? m : m)).join(" ");
+    assert.strictEqual(got, expected, `${tool} ${JSON.stringify(input)}: ${got}`);
+  }
+  // (A secret card is a "risky" one with Remote's reason.)
+  const v = decide({ tool: "Read", input: { file_path: cfg }, mode: "auto", secret, cwd: proj, privateFolders: false });
+  assert.ok(v.ask && v.secret && /Kural Remote's keys/.test(v.risky.why));
+  // (Without the check, nothing changes: other callers of decide() don't pass it.)
+  assert.strictEqual(decide({ tool: "Read", input: { file_path: cfg }, mode: "auto", cwd: proj, privateFolders: false }).allow, true);
+}
+
 fs.rmSync(base, { recursive: true, force: true });
 console.log(`permissions: ${rows} table cells + special cases ok`);

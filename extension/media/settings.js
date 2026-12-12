@@ -1,7 +1,7 @@
 // Kural Settings page (an editor tab). Talks to lib/settings-page.js. It is a short overview (a card per AI you use and
 // "Add agent" for the others, preferences, shortcuts, what Kural learns, links, Advanced) and, one step in, a page per AI
 // (where its connectors are, when to switch away from it, its account). One view at a time, always with a way back:
-// V.view = main | ai. (Connectors themselves are in the side bar: lib/connectors.)
+// V.view = main | ai | remote. (Connectors themselves are in the side bar: lib/connectors.)
 (function () {
   const vscode = acquireVsCodeApi();
   document.documentElement.style.setProperty("--fs", document.documentElement.dataset.fs || 1);
@@ -170,6 +170,151 @@
 
   function link(iconName, label, hint, type) {
     return el("button", { class: "link", onclick: () => post({ type }) }, icon(iconName), el("span", { class: "lt" }, el("span", {}, label), hint ? el("span", { class: "muted small" }, hint) : null));
+  }
+
+  // ---------- Kural Remote ----------
+  // A card on the overview, and its own view (V.view = "remote"): the four setup steps, each opening once the one before
+  // is done, then what Remote is doing with Pause, Lock now, the log, Unpair and Remove. The fields are made once and
+  // kept (a redraw would lose what you typed); the token's field is emptied once it's saved, and the page never gets it
+  // back. The unlock key comes once, in a reply, never in the page's state.
+  const R = { fields: null, error: {}, busy: {}, enroll: null, changeBot: false };
+  function remoteFields() {
+    if (R.fields) return R.fields;
+    const f = (props) => el("input", { class: "in", spellcheck: "false", autocomplete: "off", ...props });
+    R.fields = { name: f({ maxlength: "60", placeholder: "e.g. Adithya's Home Server" }), token: f({ type: "password", placeholder: "123456789:AA…" }),
+      code: f({ inputmode: "numeric", maxlength: "7", placeholder: "123456", autocomplete: "one-time-code", class: "in code" }) };
+    return R.fields;
+  }
+  function remoteSection() {
+    const r = S.remote;
+    if (!r) return null;
+    const ready = r.setUp && r.paired && r.enrolled && r.consent;
+    const [label, cls] = !r.setUp ? ["Not set up", "off"] : !ready ? ["Setup not finished", "warn"] : r.on ? ["On", "ok"] : ["Off", "warn"];
+    const line = ready ? `${r.bot ? r.bot.name : "Your bot"} · paired with ${r.paired.name}${r.folder ? ` · ${r.folder}` : ""}`
+      : "Send requests to this computer from your phone through a Telegram bot, and get a message when they're done or need you.";
+    return el("section", { class: "sec", id: "remote" }, el("div", { class: "sechead" }, el("h2", {}, "Remote")),
+      el("div", { class: "card remote-card" },
+        el("div", { class: "head" }, icon("device-mobile"), el("h3", {}, "Kural Remote (Telegram)"), el("span", { class: "grow" }), el("span", { class: "pill " + cls }, label)),
+        el("p", { class: "muted" }, line),
+        r.problemText ? el("p", { class: "warn-note small" }, icon("warning"), " ", r.problemText) : null,
+        el("div", { class: "acts" }, el("button", { class: "btn " + (ready ? "" : "primary"), onclick: () => go("remote") }, ready ? "Open" : r.setUp ? "Go on with the setup" : "Set up"))));
+  }
+  // A QR picture of text, drawn on a canvas by media/qr/qrcode.js (no address is loaded). null without it.
+  function qrPicture(text, label) {
+    if (typeof window.qrcode !== "function") return null;
+    let q;
+    try { q = window.qrcode(0, "M"); q.addData(text); q.make(); } catch { return null; }
+    const n = q.getModuleCount(), pad = 4, cell = 5, size = (n + pad * 2) * cell;
+    const c = document.createElement("canvas");
+    if (!c.getContext) return null;
+    c.width = size; c.height = size; c.className = "qr";
+    c.setAttribute("role", "img"); c.setAttribute("aria-label", label);
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, size, size); g.fillStyle = "#000000";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + pad) * cell, (y + pad) * cell, cell, cell);
+    return c;
+  }
+  const errorNote = (k) => R.error[k] ? el("p", { class: "warn-note small" }, icon("warning"), " ", R.error[k]) : null;
+  function step(n, title, done, open, ...body) {
+    return el("div", { class: `step${done ? " done" : ""}${open ? "" : " shut"}` },
+      el("div", { class: "step-head" }, el("span", { class: "num" }, done ? icon("check") : String(n)), el("h3", {}, title)),
+      open || done ? el("div", { class: "step-body" }, body) : null);
+  }
+  function remoteSetup(r) {
+    const F = remoteFields();
+    const one = !r.setUp || R.changeBot
+      ? [el("ol", { class: "how" },
+          el("li", {}, "In Telegram, open BotFather and send ", el("code", {}, "/newbot"), ". ", el("button", { class: "btn quiet", onclick: () => post({ type: "remoteBotFather" }) }, icon("link-external"), " Open BotFather")),
+          el("li", {}, "Give it any name and a username that ends in \"bot\". BotFather answers with a token: a long line with a colon in it."),
+          el("li", {}, "Paste the token here. Kural names the bot, sets its commands and turns off everything it doesn't need, groups included.")),
+        el("label", { class: "field" }, el("span", { class: "muted small" }, "The bot's name in your chat list"), F.name),
+        el("label", { class: "field" }, el("span", { class: "muted small" }, "The token from BotFather"), F.token),
+        errorNote("token"),
+        el("div", { class: "acts" }, el("button", { class: "btn primary", disabled: R.busy.token, onclick: () => {
+          R.busy.token = true; R.error.token = null; render(true);
+          post({ type: "remoteToken", token: F.token.value, name: F.name.value });
+        } }, icon(R.busy.token ? "loading" : "check", R.busy.token ? "spin" : ""), " Check the token"),
+          R.changeBot ? el("button", { class: "btn quiet", onclick: () => { R.changeBot = false; render(true); } }, "Keep the bot I have") : null)]
+      : [el("p", {}, `${r.bot.name}${r.bot.username ? ` (@${r.bot.username})` : ""}, its token ending in …${r.tokenEnd}.`),
+        r.groupsOff ? null : el("p", { class: "warn-note small" }, icon("warning"), " Telegram didn't let Kural turn groups off. In BotFather send /setjoingroups, pick this bot, then Disable."),
+        el("button", { class: "btn quiet", onclick: () => { R.changeBot = true; render(true); } }, "Use another bot")];
+    let two;
+    if (r.paired) two = [el("p", {}, `Paired with ${r.paired.name}${r.paired.username ? ` (@${r.paired.username})` : ""}.`)];
+    else if (r.pendingPair) two = [el("p", {}, `${r.pendingPair.name}${r.pendingPair.username ? ` (@${r.pendingPair.username})` : ""}, Telegram ID ${r.pendingPair.id}, sent the code. Is this you?`),
+      el("div", { class: "acts" }, el("button", { class: "btn primary", onclick: () => post({ type: "remotePair", yes: true }) }, "Yes, pair"),
+        el("button", { class: "btn quiet", onclick: () => post({ type: "remotePair", yes: false }) }, "No"))];
+    else if (r.pairing) two = [el("div", { class: "qr-row" }, r.pairing.link ? qrPicture(r.pairing.link, "QR code of the bot's pairing link") : null,
+        el("div", {}, el("p", {}, "On your phone, scan this with the camera and tap Start, or send this to ", el("strong", {}, r.bot && r.bot.username ? `@${r.bot.username}` : "your bot"), ":"),
+          el("p", { class: "big-code" }, `/pair ${r.pairing.code}`),
+          el("p", { class: "muted small" }, `Works once, until ${new Date(r.pairing.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Kural then asks you here who sent it.`)))];
+    else two = [el("p", { class: "muted" }, "Your Telegram account will be the only one the bot listens to."),
+      el("button", { class: "btn primary", onclick: () => post({ type: "remotePairing" }) }, "Show a pairing code")];
+    let three;
+    if (r.enrolled) three = [el("p", {}, "Set up: send /unlock and the 6-digit code from your authenticator app; it stays unlocked for 48 hours.")];
+    else if (R.enroll) {
+      const key = R.enroll.secret.replace(/(.{4})/g, "$1 ").trim();
+      three = [el("div", { class: "qr-row" }, qrPicture(R.enroll.uri, "QR code of the unlock key for an authenticator app"),
+          el("div", {}, el("p", {}, "In Microsoft Authenticator: + (Add account), Other account, then scan this. Any authenticator app works (Google Authenticator, Authy, 1Password)."),
+            el("p", { class: "muted small" }, "No camera? Type this key in instead:"), el("p", { class: "key" }, key),
+            el("p", { class: "muted small" }, "Kural shows this key only now. Keep it out of screenshots."))),
+        el("label", { class: "field" }, el("span", { class: "muted small" }, "The 6-digit code the app shows now"), F.code),
+        errorNote("enroll"),
+        el("button", { class: "btn primary", onclick: () => { R.error.enroll = null; post({ type: "remoteConfirmEnroll", code: F.code.value }); } }, "Check the code")];
+    } else three = [el("p", { class: "muted" }, "Requests from your phone need a code from an authenticator app every 48 hours, so your Telegram account alone isn't enough."),
+      el("button", { class: "btn primary", onclick: () => post({ type: "remoteEnroll" }) }, "Show the key")];
+    const four = [el("p", {}, r.autoWarning),
+      el("p", {}, el("strong", {}, "Requests from your phone run like this, with nobody watching: "), "every command, connectors, Kural's browser and your linked devices, in the project open in this window. A web page or a file that tricks the AI is not stopped by the pairing or the code."),
+      el("p", { class: "muted small" }, "Telegram can read what you and the bot write (bot chats aren't end-to-end encrypted), so the bot sends only short summaries: no code, paths, links or errors."),
+      errorNote("consent"),
+      el("button", { class: "btn primary", disabled: R.busy.consent, onclick: () => { R.busy.consent = true; R.error.consent = null; render(true); post({ type: "remoteConsent" }); } },
+        icon(R.busy.consent ? "loading" : "device-mobile", R.busy.consent ? "spin" : ""), " Turn on Kural Remote")];
+    return el("div", { class: "steps" },
+      step(1, "Make the bot", r.setUp && !R.changeBot, true, one),
+      step(2, "Pair your phone", !!r.paired, r.setUp && !R.changeBot, two),
+      step(3, "Unlock code", !!r.enrolled, !!r.paired, three),
+      step(4, "What it may do", false, !!r.enrolled, four));
+  }
+  function remoteStatus(r) {
+    const row = (k, ...v) => el("div", { class: "kv" }, el("span", { class: "muted" }, k), el("span", {}, v));
+    const left = r.unlockedUntil ? Math.max(1, Math.round((r.unlockedUntil - Date.now()) / 3600000)) : 0;
+    return el("div", {},
+      row("State", r.on ? el("span", { class: "pill ok" }, "On") : el("span", { class: "pill warn" }, `Off${r.pausedText ? `: ${r.pausedText}` : ""}`)),
+      row("Bot", `${r.bot ? r.bot.name : ""}${r.bot && r.bot.username ? ` (@${r.bot.username})` : ""}`),
+      row("Paired with", `${r.paired.name} on Telegram`),
+      row("Project", r.folder ? `${r.folder}${r.servesHere ? " (this window)" : " (another window: open that folder to serve it)"}` : "this window"),
+      row("Unlock", `authenticator code, every 48 hours · ${left ? `unlocked for ${left} more ${left === 1 ? "hour" : "hours"}` : "locked"}`),
+      row("Requests", "run in Auto: commands without asking, everything your chats have"),
+      r.strangers ? row("Ignored", `${r.strangers} message${r.strangers === 1 ? "" : "s"} from other Telegram accounts since Kural started`) : null,
+      r.groupsOff ? null : el("p", { class: "warn-note small" }, icon("warning"), " Groups may still be on for this bot: in BotFather send /setjoingroups, pick it, then Disable."),
+      el("label", { class: "check" }, el("input", { type: "checkbox", checked: r.awake, onchange: (e) => post({ type: "remoteAwake", on: e.target.checked }) }),
+        "Keep this computer awake while Remote is on (else it can fall asleep and the bot goes quiet)"),
+      el("div", { class: "acts" },
+        r.on ? el("button", { class: "btn", onclick: () => post({ type: "remotePause" }) }, icon("debug-pause"), " Pause")
+          : el("button", { class: "btn primary", disabled: !r.servesHere, onclick: () => post({ type: "remoteResume" }) }, icon("play"), " Turn on"),
+        el("button", { class: "btn", disabled: !r.unlockedUntil, onclick: () => post({ type: "remoteLock" }) }, icon("lock"), " Lock now"),
+        el("button", { class: "btn quiet", onclick: () => post({ type: "remoteLog" }) }, icon("output"), " Show what was sent"),
+        el("button", { class: "btn quiet", onclick: () => post({ type: "remoteUnpair" }) }, "Unpair"),
+        el("button", { class: "btn danger", onclick: () => post({ type: "remoteRemove" }) }, icon("trash"), " Remove")));
+  }
+  function remoteView() {
+    const r = S.remote;
+    const head = [back("Kural Settings", () => go("main")), el("div", { class: "subhead" }, icon("device-mobile"), el("h1", {}, "Kural Remote"),
+      el("span", { class: "muted" }, "your phone, through a Telegram bot"))];
+    if (!r) return el("div", { class: "sub" }, head, el("p", { class: "muted" }, "Loading…"));
+    const ready = r.setUp && r.paired && r.enrolled && r.consent;
+    return el("div", { class: "sub remote" }, head,
+      !r.trusted || !r.here ? el("p", { class: "warn-note" }, icon("warning"), " Open a project folder and trust it first: requests from your phone work in that project.") : null,
+      r.problemText ? el("p", { class: "warn-note" }, icon("warning"), " ", r.problemText) : null,
+      el("section", { class: "sec" }, ready ? remoteStatus(r) : remoteSetup(r)));
+  }
+  function remoteReply(m) {
+    if (m.what === "token") { R.busy.token = false; if (m.error) R.error.token = m.error; else { R.error.token = null; R.changeBot = false; remoteFields().token.value = ""; } }
+    if (m.what === "enroll" && m.data) { R.enroll = m.data; R.error.enroll = null; }
+    if (m.what === "confirmEnroll") { if (m.error) R.error.enroll = m.error; else { R.enroll = null; remoteFields().code.value = ""; } }
+    if (m.what === "consent") { R.busy.consent = false; R.error.consent = m.error || null; }
+    if (m.what === "pairing" && m.error) R.error.token = m.error;
+    render(true);
   }
 
   // ---------- What Kural learns ----------
@@ -383,6 +528,7 @@
     if (!S) return;
     if (section === "moods") return showMoods();
     if (section === "shortcuts") return showShortcuts();
+    if (section === "remote") { go("remote"); return post({ type: "shown" }); }
     if (section === "usage") {
       go("ai", S.chatAI && S.chatAI !== "local" && cardOf(S.chatAI) ? S.chatAI : "claude");
       const sw = document.getElementById("switch"); if (sw) sw.scrollIntoView({ block: "start" });
@@ -418,6 +564,7 @@
         addAgent(rest)),
       shown.length ? el("div", { class: "cards" }, shown.map(card))
         : el("p", { class: "muted" }, "No AI is set up yet. Add one: Claude, Google Gemini, ChatGPT or a model on this computer."),
+      remoteSection(),
       moodsBox,
       shortcutsBox,
       learnSection(),
@@ -458,7 +605,7 @@
     renderShortcuts(false);
     if (!force && typingNow()) { S.cardsWaiting = true; return; }
     S.cardsWaiting = false;
-    stage.replaceChildren(V.view === "ai" ? aiView() : mainView());
+    stage.replaceChildren(V.view === "ai" ? aiView() : V.view === "remote" ? remoteView() : mainView());
     V.drawn = V.view;
   }
   app.replaceChildren(stage);
@@ -487,6 +634,7 @@
       renderShortcuts(true);
     }
     if (m.type === "show") { shownSection = m.section; showSection(m.section); }
+    if (m.type === "remoteReply") remoteReply(m);
   });
   setInterval(() => { if (S) render(); }, 30000);   // ("resets in", "updated … ago")
   post({ type: "ready" });
