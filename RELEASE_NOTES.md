@@ -1,3 +1,12 @@
+## Not released yet
+
+- **Voice mode.** The new button left of the mic (Ctrl+Alt+Shift+V) starts a spoken conversation with the chat's
+  Claude: just talk and pause, and it answers out loud about a second later, while it keeps listening. Talk over it to
+  interrupt; "mm-hmm" or a cough doesn't stop it, and it remembers only what you heard. Real work goes to the chat's
+  Claude as a message (code and diffs stay on screen), and anything that needs your OK is asked by voice: only a clear
+  yes allows it. Listening and the voice run on this computer; only the words go to Claude. The first start asks to
+  download about 700 MB, once.
+
 ## What's new in 1.3.0-beta.1
 
 - **Fable in the model menu.** Claude's most capable model is first in Claude's list, and you can pick it as a chat's
