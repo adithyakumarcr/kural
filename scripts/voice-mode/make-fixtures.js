@@ -1,7 +1,8 @@
 // Makes the voice mode test recordings (test/fixtures/voice-mode/*.wav, 16 kHz mono 16-bit) from text with Listen's
 // voice (Supertonic 3, lib/listen/engines/supertonic.js), plus a synthetic cough and keyboard clicks. Run once; the WAVs
 // are checked in, so tests never need the voice.
-//   ELECTRON_RUN_AS_NODE=1 /usr/share/kural/kural scripts/voice-mode/make-fixtures.js <supertonic folder>
+//   ELECTRON_RUN_AS_NODE=1 /usr/share/kural/kural scripts/voice-mode/make-fixtures.js <supertonic folder> [name.wav …]
+// (Names: make only those, leaving the others as they are; the voice is a little different every run.)
 // (The folder holds Listen's downloaded files: lib/listen/assets.js names them.)
 const fs = require("fs");
 const path = require("path");
@@ -70,6 +71,7 @@ function wav(file, f) {
     "no.wav": [silence(0.4), await say("No, don't do that."), silence(1.4)],
     "refactor.wav": [silence(0.6), await say("Please refactor the parse function in the tokenizer."), silence(1.6)],
     "followup.wav": [silence(0.6), await say("While that runs, what is a tokenizer?"), silence(1.6)],
+    "delete.wav": [silence(0.6), await say("Please delete the old notes file."), silence(1.6)],
   };
   // A real thinking pause: the voice's sentences always end in a falling, finished tone, so the pause is cut into a real
   // recording (test/fixtures/voice/jfk.wav, public domain): "And so my fellow Americans," then 2.2 s of silence, then the rest.
@@ -77,5 +79,9 @@ function wav(file, f) {
   S["pause.wav"] = [silence(0.4), jfk.subarray(0, Math.round(2.2 * RATE)), silence(1.0), jfk.subarray(Math.round(2.2 * RATE)), silence(1.4)];
   fs.mkdirSync(OUT, { recursive: true });
   const manifest = {};
-  for (const [file, parts] of Object.entries(S)) { const f = join(parts); wav(file, f); manifest[file] = { seconds: +(f.length / RATE).toFixed(2) }; console.log(file, manifest[file].seconds); }
+  const only = process.argv.slice(3);
+  for (const [file, parts] of Object.entries(S)) {
+    if (only.length && !only.includes(file)) continue;
+    const f = join(parts); wav(file, f); manifest[file] = { seconds: +(f.length / RATE).toFixed(2) }; console.log(file, manifest[file].seconds);
+  }
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -53,7 +53,9 @@ class Run {
       XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || "", XDG_CONFIG_HOME: path.join(this.dir, "home/.config"),
       KURAL_VOICE_E2E: "1", KURAL_VOICE_E2E_DIR: this.control, FAKE_VOICE_SCRIPT: path.join(this.dir, "script.json"),
       FAKE_VOICE_LOG: path.join(this.dir, "claude-requests.jsonl"), FAKE_VOICE_JOB_MS: String(this.opts.jobMs || 3000),
-      ...(process.env.KURAL_VOICE_PYTHON ? { KURAL_VOICE_PYTHON: process.env.KURAL_VOICE_PYTHON } : {}),
+      // The voice helper's Python and models: the dev environment (scripts/voice-mode/dev-env.sh) unless given.
+      KURAL_VOICE_PYTHON: process.env.KURAL_VOICE_PYTHON || path.join(REPO, "build/voice-dev/venv/bin/python"),
+      KURAL_VOICE_MODELS: process.env.KURAL_VOICE_MODELS || path.join(REPO, "build/voice-dev/models"),
       ...(this.opts.env || {}),
     };
     const xvfb = have("xvfb-run") ? ["xvfb-run", ["-a", "-s", "-screen 0 1600x1000x24", bin, ...args]] : [bin, args];
