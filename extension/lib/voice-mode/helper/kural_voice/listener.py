@@ -29,7 +29,6 @@ from .vad import FRAME, SileroVAD
 
 RATE = engines.RATE
 FRAME_MS = FRAME * 1000.0 / RATE  # 32 ms
-EARLY_MS = 96          # silence after which the speculative final pass starts (3 frames: past most gaps between words)
 SHORT_MS = 500         # "short" speech for the noise-word rule
 QUIET_RMS = 0.01       # "quiet" speech (about -40 dBFS at its loudest frame) for the noise-word rule
 NEG_GAP = 0.15         # Silero's own hysteresis: once speaking, a frame counts as speech down to threshold - 0.15
@@ -56,6 +55,7 @@ class Settings:
         self.compute_type = str(stt.get("computeType") or "int8")
         self.partial_ms = _num(stt, "partialMs", 400.0)
         self.partial_fast_ms = _num(stt, "partialFastMs", 250.0)
+        self.early_ms = _num(stt, "earlyFinalMs", 96.0)
         self.vad_threshold = _num(vad, "threshold", 0.5)
         self.min_speech_ms = _num(vad, "minSpeechMs", 96.0)
         self.end_silence_ms = _num(vad, "endSilenceMs", 250.0)
@@ -306,7 +306,7 @@ class Listener(engines.Listener):
                     self._partial()
             elif silence >= s.end_silence_ms:
                 self._vad_end()
-            elif silence >= EARLY_MS and not self._candidate():
+            elif silence >= s.early_ms and not self._candidate():
                 self._launch_final()
         else:
             # after the VAD end: does speech come back (for minSpeechMs, like a start), or does the turn end?
