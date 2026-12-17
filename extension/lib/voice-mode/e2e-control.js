@@ -37,8 +37,9 @@ class E2EControl {
         for (let nl; (nl = buf.indexOf("\n")) >= 0;) {
           const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
           let req; try { req = JSON.parse(line); } catch { continue; }
-          const fn = this.commands[req.cmd];
-          Promise.resolve().then(() => { if (!fn) throw new Error(`unknown command ${req.cmd}`); return fn(req); })
+          // (Only the commands given: a name like "constructor" must not reach an object's built-in methods.)
+          const fn = typeof req.cmd === "string" && Object.prototype.hasOwnProperty.call(this.commands, req.cmd) ? this.commands[req.cmd] : null;
+          Promise.resolve().then(() => { if (typeof fn !== "function") throw new Error(`unknown command ${String(req.cmd)}`); return fn(req); })
             .then((result) => { let line; try { line = JSON.stringify({ id: req.id, ok: true, result: result === undefined ? null : result }); } catch (e) { line = JSON.stringify({ id: req.id, ok: false, error: `the answer isn't JSON: ${e.message}` }); } c.write(`${line}\n`); },
               (e) => c.write(`${JSON.stringify({ id: req.id, ok: false, error: String((e && e.message) || e) })}\n`));
         }

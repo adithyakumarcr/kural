@@ -56,8 +56,10 @@ class Run {
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
     let id = 0;
     const call = (method, params) => new Promise((r) => { const i = ++id; const on = (e) => { const m = JSON.parse(e.data); if (m.id === i) { ws.removeEventListener("message", on); r(m); } }; ws.addEventListener("message", on); ws.send(JSON.stringify({ id: i, method, params })); });
-    const expr = `(() => { const f = document.querySelector('iframe'), el = f.contentDocument.querySelector(${JSON.stringify(selector)}); if (!el) return null; const a = f.getBoundingClientRect(), b = el.getBoundingClientRect(); return { x: a.left + b.left + b.width / 2, y: a.top + b.top + b.height / 2 }; })()`;
-    const at = (await call("Runtime.evaluate", { expression: expr, returnByValue: true })).result.result.value;
+    // (The selector goes in as an argument, never pasted into the code that runs in the page.)
+    const doc = (await call("Runtime.evaluate", { expression: "document" })).result.result.objectId;
+    const find = "function (sel) { const f = this.querySelector('iframe'), el = f && f.contentDocument.querySelector(sel); if (!el) return null; const a = f.getBoundingClientRect(), b = el.getBoundingClientRect(); return { x: a.left + b.left + b.width / 2, y: a.top + b.top + b.height / 2 }; }";
+    const at = (await call("Runtime.callFunctionOn", { objectId: doc, functionDeclaration: find, arguments: [{ value: String(selector) }], returnByValue: true })).result.result.value;
     if (!at) { ws.close(); throw new Error(`nothing matches ${selector} in the chat page`); }
     for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
     ws.close();
