@@ -723,3 +723,25 @@ body.vscode-light .menu { box-shadow: 0 8px 28px rgba(36,35,43,.16); }
 .split-workers .mi-hint { margin-left: 0; padding-left: 22px; }
 .split-workers .seg { flex: 1; margin: 2px 8px 2px 0; }
 .split-workers .split-pick { flex: 1; max-width: none; margin-right: 8px; }
+
+/* Voice mode (media/voice-mode/ui.js): the button before the mic, and the bar above the box while it's on. */
+.vm-btn { background: none; border: 1px solid transparent; color: var(--muted); border-radius: 6px; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; margin-right: 2px; flex-shrink: 0; }
+.vm-btn:hover:not(:disabled) { color: var(--vscode-foreground); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.vm-btn:disabled { opacity: 0.5; cursor: default; }
+.vm-btn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.vm-bar { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px; padding: 5px 6px 5px 8px; border-radius: 7px; font-size: calc(12px * var(--fs, 1)); color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.vm-bar.hidden { display: none; }
+.vm-bar.err { background: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 10%, transparent); border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent); color: var(--vscode-foreground); }
+.vm-row, .vm-job, .vm-approval, .vm-notice { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vm-bar .codicon { flex-shrink: 0; }
+.vm-bar .enh-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vm-bar .cb.x { padding: 0 2px; }
+.vm-state { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--vscode-foreground); flex-shrink: 0; }
+.vm-state.vm-listening .codicon, .vm-state.vm-interrupted .codicon { color: var(--vscode-errorForeground, #f14c4c); }
+.vm-state.vm-speaking .codicon { color: var(--accent); }
+.vm-level { width: 36px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 25%, transparent); overflow: hidden; flex-shrink: 0; }
+.vm-level-fill { display: block; height: 100%; width: 0; background: var(--accent); transition: width 90ms linear; }
+.vm-words.kural { color: var(--vscode-foreground); }
+.vm-hold.down { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.vm-job, .vm-approval, .vm-notice { padding-top: 3px; border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); }

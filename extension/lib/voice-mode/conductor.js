@@ -94,7 +94,7 @@ class Conductor {
     switch (fx.type) {
       case "helper_start": return this.startHelper();
       case "helper_stop": this.helperReady = false; this.timers.clearTimeout(this.restartTimer); this.restartTimer = null; return this.helper.stop();
-      case "open_mic": { const s = this.settings(); return this.post("open_mic", { mode: s.mode === "pushToTalk" ? "pushToTalk" : "conversation", ...(s.inputDevice ? { device: s.inputDevice } : {}) }); }
+      case "open_mic": { const s = this.settings(); return this.post("open_mic", { mode: s.mode === "pushToTalk" ? "pushToTalk" : "conversation", ...(s.inputDevice ? { device: s.inputDevice } : {}), ...(s.tap ? { tap: true } : {}) }); }
       case "close_mic": return this.post("close_mic", {});
       case "talker_start": return this.startTalker(fx);
       case "talker_cancel": return this.talker.cancel(fx.turnId);

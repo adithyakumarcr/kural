@@ -64,6 +64,8 @@
         "command": "kural.chat.voice",
         "title": "Kural: Record a Voice Prompt"
       },
+      { "command": "kural.voiceMode.toggle", "title": "Kural: Voice Mode (Talk with Claude)" },
+      { "command": "kural.voiceMode.diagnostics", "title": "Kural: Voice Mode Diagnostics" },
       {
         "command": "kural.chat.newTab",
         "title": "Kural: New Chat Tab",
@@ -888,6 +890,7 @@
         "mac": "cmd+alt+v",
         "when": "kural.chatFocused"
       },
+      { "command": "kural.voiceMode.toggle", "key": "ctrl+alt+shift+v", "mac": "cmd+alt+shift+v", "when": "!terminalFocus" },
       {
         "command": "kural.chat.toggle",
         "key": "ctrl+l",

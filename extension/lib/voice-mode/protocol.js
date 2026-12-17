@@ -27,7 +27,7 @@ const SPECS = {
   // ── host → page ──────────────────────────────────────────────────────────────────────────────
   host: {
     state: { state: "e:IDLE|LISTENING|THINKING|SPEAKING|INTERRUPTED", working: "b", turnId: "i", mic: "b", approval: "b?" },
-    open_mic: { mode: "e:conversation|pushToTalk", device: "s?" },
+    open_mic: { mode: "e:conversation|pushToTalk", device: "s?", tap: "b?" },   // (tap: test only, the player reports what it did)
     close_mic: {},
     transcript_partial: { utt: "i", text: "s" },
     transcript_final: { utt: "i", text: "s" },

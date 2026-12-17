@@ -180,7 +180,7 @@ class ChatView {
       // (the speed you last chose in the player is the default for every walkthrough)
       speed: () => context.globalState.get("kural.listen.speed", 1), setSpeed: (v) => context.globalState.update("kural.listen.speed", v) });
     // Voice mode (lib/voice-mode): a spoken conversation with this chat's Claude; nothing runs until you start it.
-    this.voiceMode = new VoiceMode({ context, chat: this, log });
+    this.voiceMode = new VoiceMode({ context, chat: this, log, isClaude: (tab) => brain.engineOf(tab.model) === "claude", claudeReady: () => isSetUp() });
     // Enhance prompt: a model that looks through the project (read only) rewrites what you typed (lib/enhance). Not part of
     // the conversation either; the page puts the result in the box for you to check.
     this.enhancer = new Enhancer({
@@ -409,6 +409,29 @@ class ChatView {
   }
 
   tab(id) { return this.tabs.find((t) => t.id === id); }
+
+  // Voice mode's bridge watches the chat a job runs in (lib/voice-mode/bridge.js): its steps, its permission cards and
+  // its end. handlers: {step, permission, permissionDone, replyDone}; → unsubscribe.
+  observeTab(tabId, handlers) {
+    if (!this.tabObservers) this.tabObservers = new Map();
+    const set = this.tabObservers.get(tabId) || new Set();
+    set.add(handlers); this.tabObservers.set(tabId, set);
+    return () => set.delete(handlers);
+  }
+
+  tabEvent(tab, kind, data) {
+    const set = this.tabObservers && this.tabObservers.get(tab.id);
+    if (set) for (const h of [...set]) if (h[kind]) try { h[kind](data); } catch (e) { log(`chat ${tab.id}: ${kind} watcher: ${e.message}`); }
+  }
+
+  // A permission card answered from elsewhere (voice mode), exactly as a click on it would.
+  answerPermission(tabId, pid, allow) {
+    const r = this.runtime.get(tabId);
+    const res = r && r.perms.get(pid);
+    if (!res) return false;
+    r.perms.delete(pid); res(!!allow);
+    return true;
+  }
   active() { return this.tab(this.activeId); }
 
   // "Fork from here" on an earlier message: when answers after it changed files (not undone), ask first whether the code
@@ -783,7 +806,7 @@ class ChatView {
     webview.html = `<!doctype html><html data-fs="${fontScale()}" data-mermaid="${uri("mermaid/mermaid.min.js")}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data: https:;">
 <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${uri("codicons/codicon.css")}"><link rel="stylesheet" href="${uri("chat.css")}"></head>
-<body><div id="app"><div class="booting">Starting Kural chat…</div></div><script nonce="${nonce}" src="${uri("side.js")}"></script><script nonce="${nonce}" src="${uri("voice.js")}"></script><script nonce="${nonce}" src="${uri("markdown.js")}"></script><script nonce="${nonce}" src="${uri("mermaid-view.js")}"></script><script nonce="${nonce}" src="${uri("timeline.js")}"></script><script nonce="${nonce}" src="${uri("choices.js")}"></script><script nonce="${nonce}" src="${uri("split.js")}"></script><script nonce="${nonce}" src="${uri("listen.js")}"></script><script nonce="${nonce}" src="${uri("chat.js")}"></script><script nonce="${nonce}" src="${uri("chat-columns.js")}"></script></body></html>`;
+<body><div id="app"><div class="booting">Starting Kural chat…</div></div><script nonce="${nonce}" src="${uri("side.js")}"></script><script nonce="${nonce}" src="${uri("voice.js")}"></script><script nonce="${nonce}" src="${uri("voice-mode/capture.js")}"></script><script nonce="${nonce}" src="${uri("voice-mode/player.js")}"></script><script nonce="${nonce}" src="${uri("voice-mode/ui.js")}"></script><script nonce="${nonce}" src="${uri("markdown.js")}"></script><script nonce="${nonce}" src="${uri("mermaid-view.js")}"></script><script nonce="${nonce}" src="${uri("timeline.js")}"></script><script nonce="${nonce}" src="${uri("choices.js")}"></script><script nonce="${nonce}" src="${uri("split.js")}"></script><script nonce="${nonce}" src="${uri("listen.js")}"></script><script nonce="${nonce}" src="${uri("chat.js")}"></script><script nonce="${nonce}" src="${uri("chat-columns.js")}"></script></body></html>`;
     // (A message from a column of the side panel (split) says which: that column is a pane of its own.)
     webview.onDidReceiveMessage((m) => {
       const p = m && m.col ? (pane.layout || []).find((q) => q.col === m.col) : pane;
@@ -2322,6 +2345,7 @@ class ChatView {
         if (b.name === "AskUserQuestion") continue;   // shown as a question card instead
         if (this.explorer) this.explorer.started(tab.id, b.id, b.name, b.input);
         const step = { k: "tool", name: b.name, detail: toolDetail(b.name, b.input, this.root()), id: b.id };
+        this.tabEvent(tab, "step", { name: b.name, detail: step.detail });
         const owner = parent && r.agents.get(parent);
         if (owner) {
           owner.steps.push(step);
@@ -2442,6 +2466,8 @@ class ChatView {
       log(`chat ${tab.id}: no notification: ${reply.notified ? "already notified for this answer" : queued ? "a queued message is answered next" : "carried on by another AI"}`);
     }
     this.finishTurn(tab, r);
+    this.tabEvent(tab, "replyDone", { text: (reply.blocks || []).filter((b) => b.k === "text").map((b) => b.text).join(""), error: reply.error || null,
+      changed: (reply.changes || []).map((c) => c.rel).filter(Boolean) });
     // The answer is done: Kural lets go of the browser tabs it used (its network stop is lifted; the tab is yours again).
     if (this.browserAi) this.browserAi.release(tab.id);
     // Tab learns what you're working on, and which files the chat changed for it.
@@ -2505,6 +2531,9 @@ class ChatView {
     // A step of parallel agents brings its own mode (req.mode: the lead plans read only while the chat is in Agent): the
     // stricter one counts, like for Gemini's gate.
     let mode = tab.mode;
+    // A job voice mode started (lib/voice-mode/bridge.js) never runs in Auto: what Agent would ask about is asked (by
+    // voice, and on the card), since nobody may be looking at the screen.
+    if (tab.voiceJob && mode === "auto") mode = "agent";
     if (req.gate || req.mode) {
       mode = gatedMode(tab.mode, req.gate ? req.gateMode : req.mode);
       if (!mode) return { allow: false, message: "The chat's mode changed; nothing more runs in this answer." };
@@ -2550,13 +2579,14 @@ class ChatView {
     this.post({ type: "block", tabId: tab.id, block });
     this.postTabs();
     this.notify(tab, "permission", { tool: req.tool_name, detail: block.detail, where: block.where, site: block.site, label: block.label });
-    const allow = await new Promise((resolve) => r.perms.set(pid, resolve));
+    const allow = await new Promise((resolve) => { r.perms.set(pid, resolve); this.tabEvent(tab, "permission", { pid, tool: req.tool_name, input, detail: block.detail }); });
     this.clearNotice(tab.id);
     if (allow) await prepareEdit();
     block.state = allow ? "allowed" : "denied";
     // (After Stop the answer is already over: don't flip the tab back to "running".)
     if (turn && turn.reply.running) tab.status = "running";
     this.post({ type: "permState", tabId: tab.id, pid, state: block.state });
+    this.tabEvent(tab, "permissionDone", { pid, state: block.state });
     this.postTabs(); this.save();
     return allow ? { allow: true } : { allow: false, message: "The user chose not to run this. Continue without it or ask them." };
   }
