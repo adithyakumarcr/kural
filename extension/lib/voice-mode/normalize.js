@@ -148,7 +148,6 @@ const PREFIX_OK = /\b(the|a|an|this|that|these|those|file|your|my|our|its|their|
 
 function normalize(text, state = {}) {
   let t = String(text || "");
-  const say = [];
 
   // Fenced code: never read; the first block of a reply is mentioned once.
   t = t.replace(/(^|\n)[ \t]*(```|~~~)[^\n]*\n?[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, (m, lead) => {
@@ -227,10 +226,12 @@ function normalize(text, state = {}) {
   // Symbols.
   t = t.replace(/\s&\s/g, " and ").replace(/\s?(->|→|=>)\s?/g, " to ").replace(/\s\+\s/g, " plus ").replace(/\s=\s/g, " equals ")
     .replace(/~(?=\s?\w)/g, "about ").replace(/[*_#|<>{}\[\]\\^]+/g, " ");
+  // A camelCase name in the prose ("parseTokens") as its words; Supertonic would read it as one long word.
+  t = t.replace(/\b[a-z]+(?:[A-Z][a-z0-9]+)+\b/g, (w) => nameWords(w));
 
   // The markers: the code sentence (once), the link phrase.
   t = t.replace(/\u0003/g, "the link on your screen").replace(/\u0001(?:FILE|DIR)?/g, "");
-  t = t.replace(/\s*\u0002\s*/g, (m) => { say.push(CODE_SENTENCE); return " \u0004 "; });
+  t = t.replace(/\s*\u0002\s*/g, " \u0004 ");
   t = t.replace(/[ \t]*\n+[ \t]*/g, " ").replace(/\s+/g, " ").replace(/\s+([,.!?;:])/g, "$1").replace(/([,;:])(?=[,.!?;:])/g, "")
     .replace(/^[\s,.;:!?-]+/, "").trim();
   t = t.replace(/\u0004/g, CODE_SENTENCE).replace(/\s+/g, " ").trim();

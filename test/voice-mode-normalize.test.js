@@ -24,6 +24,8 @@ const TABLE = [
   ["|---|---|", ""],
   ["~~old~~ new", "old new"],
   ["snake_case_name stays", "snake case name stays"],
+  ["Rename parseTokens to tokenize.", "Rename parse tokens to tokenize."],
+  ["It runs on macOS and JavaScript.", "It runs on macOS and JavaScript."],
   // numbers
   ["It has 1,000 lines.", "It has one thousand lines."],
   ["It has 1000000 lines.", "It has one million lines."],
