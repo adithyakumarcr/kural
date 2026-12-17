@@ -16,10 +16,28 @@ const base = (p) => path.basename(String(p || "")) || String(p || "");
 const lowerFirst = (s) => s ? s[0].toLowerCase() + s.slice(1) : s;
 const short = (s, n = 80) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-// What a card asks, said in one plain sentence ending in "Go ahead?".
+// The programs a shell command runs, for saying it aloud without its arguments and paths ("cat, ls and git").
+function programsOf(command) {
+  const names = [];
+  for (const part of String(command || "").split(/&&|\|\||[;|\n]/)) {
+    const words = part.trim().split(/\s+/).filter((w) => w && !/^[A-Z_][A-Z0-9_]*=/.test(w) && !/^(sudo|env|time|nohup)$/.test(w));
+    if (!words.length || /^(cd|pushd|popd)$/.test(words[0])) continue;   // (changing folder isn't a program to mention)
+    const name = path.basename(words[0]).replace(/[^\w.+-]/g, "");
+    if (name && !names.includes(name)) names.push(name);
+  }
+  if (!names.length) return "";
+  const list = names.slice(0, 3), more = names.length > 3 ? " and more" : "";
+  return list.length === 1 ? list[0] + more : `${list.slice(0, -1).join(", ")}${more ? ", " : " and "}${list.at(-1)}${more}`;
+}
+
+// What a card asks, said in one plain sentence ending in "Go ahead?". A command is described, never read out: its
+// description when Claude Code gave one, else only the programs it runs.
 function questionFor(tool, input = {}) {
   let what;
-  if (tool === "Bash") what = input.description ? `run a command to ${lowerFirst(short(input.description).replace(/\.$/, ""))}` : `run the command ${short(input.command, 60)}`;
+  if (tool === "Bash") {
+    const progs = programsOf(input.command);
+    what = input.description ? `run a command to ${lowerFirst(short(input.description).replace(/\.$/, ""))}` : progs ? `run a command that uses ${progs}` : "run a command";
+  }
   else if (tool === "Write") what = `create or overwrite the file ${base(input.file_path)}`;
   else if (tool === "Edit" || tool === "MultiEdit") what = `change the file ${base(input.file_path)}`;
   else if (tool === "NotebookEdit") what = `change the notebook ${base(input.notebook_path)}`;
@@ -133,4 +151,4 @@ class Bridge extends EventEmitter {
   dispose() { if (this.unwatch) this.unwatch(); this.unwatch = null; this.job = null; }
 }
 
-module.exports = { Bridge, questionFor, stepWords, summaryOf };
+module.exports = { Bridge, questionFor, programsOf, stepWords, summaryOf };

@@ -93,7 +93,12 @@ const tick = () => new Promise((r) => setImmediate(r));
     assert.strictEqual(questionFor("Edit", { file_path: "/x/y/app.ts" }), "Claude Code wants to change the file app.ts. Go ahead?");
     assert.strictEqual(questionFor("WebFetch", { url: "https://example.com/a" }), "Claude Code wants to open a web page on example.com. Go ahead?");
     assert.strictEqual(questionFor("mcp__github__create_pr", {}), "Claude Code wants to use the github connector. Go ahead?");
-    assert.strictEqual(questionFor("Bash", { command: "npm   test" }), "Claude Code wants to run the command npm test. Go ahead?");
+    assert.strictEqual(questionFor("Bash", { command: "npm   test" }), "Claude Code wants to run a command that uses npm. Go ahead?");
+    // (seen with real Claude Code: a command with no description; its paths and arguments are never read out)
+    assert.strictEqual(questionFor("Bash", { command: "cat notes-old.txt; ls src; git ls-files --error-unmatch notes-old.txt" }),
+      "Claude Code wants to run a command that uses cat, ls and git. Go ahead?");
+    assert.strictEqual(questionFor("Bash", { command: "cd /x && FOO=1 /usr/bin/rm -rf build | tee a | grep b && make" }),
+      "Claude Code wants to run a command that uses rm, tee, grep and more. Go ahead?");
     assert.strictEqual(stepWords({ name: "Grep", detail: "parse" }), "searching the code");
     assert.ok(summaryOf("x".repeat(5000)).length <= 800);
   });

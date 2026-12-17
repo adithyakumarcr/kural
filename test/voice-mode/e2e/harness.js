@@ -30,8 +30,13 @@ class Run {
     fs.writeFileSync(path.join(this.dir, "project/src/tokenizer.js"), "function parse(src) {\n  return src.split(/\\s+/);\n}\nmodule.exports = { parse };\n");
     fs.writeFileSync(path.join(this.dir, "project/notes-old.txt"), "old notes\n");
     fs.writeFileSync(path.join(this.dir, "script.json"), JSON.stringify(opts.script || []));
+    // Real Claude (opt in, KURAL_E2E_REAL_CLAUDE=1): your own `claude` and its login (CLAUDE_CONFIG_DIR = your
+    // ~/.claude, since this run's HOME is a throwaway folder). Never in CI; the project is this run's throwaway folder.
+    this.real = !!opts.realClaude;
+    const realClaude = this.real ? spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).stdout.trim() : null;
+    if (this.real && !realClaude) throw new Error("no claude on PATH for the real-Claude run");
     const settings = {
-      "kural.claudePath": FAKE_CLAUDE, "kural.updates.autoCheck": false, "kural.notifications": "off",
+      "kural.claudePath": realClaude || FAKE_CLAUDE, "kural.updates.autoCheck": false, "kural.notifications": "off",
       "workbench.startupEditor": "none", "telemetry.telemetryLevel": "off", "security.workspace.trust.enabled": false,
       "kural.tabCompletion.enabled": false, "window.restoreWindows": "none", "kural.voiceMode.debug.logTranscripts": true, ...(opts.settings || {}),
     };
@@ -77,6 +82,7 @@ class Run {
       // The voice helper's Python and models: the dev environment (scripts/voice-mode/dev-env.sh) unless given.
       KURAL_VOICE_PYTHON: process.env.KURAL_VOICE_PYTHON || path.join(REPO, "build/voice-dev/venv/bin/python"),
       KURAL_VOICE_MODELS: process.env.KURAL_VOICE_MODELS || path.join(REPO, "build/voice-dev/models"),
+      ...(this.real ? { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude") } : {}),
       ...(this.opts.env || {}),
     };
     const xvfb = have("xvfb-run") ? ["xvfb-run", ["-a", "-s", "-screen 0 1600x1000x24", bin, ...args]] : [bin, args];

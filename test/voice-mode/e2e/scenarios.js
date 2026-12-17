@@ -252,4 +252,44 @@ module.exports = {
       return { helper_pid: pid };
     },
   },
+
+  // ── real Claude (opt in: KURAL_E2E_REAL_CLAUDE=1 node test/voice-mode/e2e/run.js R1 R2) ─────────────────────
+  R1: {
+    title: "Real Haiku: a question by voice, the real first-audio time",
+    real: true,
+    opts: { realClaude: true },
+    async test(run, assert) {
+      await voiceOn(run);
+      await run.cmd("inject", { wav: wav("question.wav") });
+      await run.until("state", (s) => s.state === "LISTENING" && transitions(run).some((t) => t.to === "SPEAKING"), { timeoutMs: 60000 });
+      const rec = heardRec(await run.cmd("latency"));
+      const hist = await run.cmd("history");
+      const ms = (a, b) => Math.round(rec[b] - rec[a]);
+      return { speech_end_to_heard_ms: ms("speech_end", "first_audio_played"), speech_end_to_turn_end_ms: ms("speech_end", "turn_end"),
+        haiku_first_token_ms: ms("talker_start", "first_token"), first_chunk_after_token_ms: ms("first_token", "first_chunk"), tts_first_ms: rec.tts_first_ms,
+        reply: JSON.stringify((hist.find((m) => m.role === "assistant") || {}).text || "").slice(0, 160) };
+    },
+  },
+
+  R2: {
+    title: "Real Claude Code: a delete is asked by voice; \"no\" keeps the file",
+    real: true,
+    opts: { realClaude: true },
+    async test(run, assert) {
+      const file = path.join(run.dir, "project/notes-old.txt");
+      await voiceOn(run);
+      await run.cmd("inject", { wav: wav("delete.wav") });
+      await run.until("state", (s) => s.working, { timeoutMs: 60000 });
+      await run.until("state", (s) => (s.approval && s.approval.asked && s.state === "LISTENING") || !s.working, { timeoutMs: 180000, every: 500 });
+      const asked = (await run.cmd("state")).approval;
+      if (!asked) return { note: "Claude Code finished without asking (it may have chosen not to delete): see the chat", exists: fs.existsSync(file) };
+      await run.cmd("inject", { wav: wav("no.wav") });
+      await run.until("state", (s) => !s.approval || !s.approval.asked, { timeoutMs: 30000 });
+      await sleep(4000);
+      assert.ok(fs.existsSync(file), "the file is still there after \"no\"");
+      const msgs = await run.cmd("chat_messages");
+      return { first_card: JSON.stringify(msgs.flatMap((m) => m.perms)), kept_after_no: fs.existsSync(file),
+        spoken_question: JSON.stringify(((await run.cmd("history")).find((m) => /Go ahead/.test(m.text)) || {}).text || "") };
+    },
+  },
 };
