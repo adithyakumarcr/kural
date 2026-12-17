@@ -32,6 +32,161 @@ Contract frozen at commit `c74f746` (protocol v1).
 
 Fanned out to three agents in their own worktrees (A listening, B speaking, C barge-in). Each writes its section below.
 
+### Track B — Speaking (branch `feature/voice-mode-track-b`) — done, 17 Dec 2026
+
+All numbers are CPU only (Intel Core Ultra 7 255H, 16 threads, no GPU driver), measured while the Track A and Track C
+agents were running on the same machine, so expect some noise.
+
+**Built (and why)**
+
+- `helper/kural_voice/supertonic.py`: Listen's Supertonic engine (`lib/listen/engines/supertonic.js`) ported to Python on
+  onnxruntime, same files and names as Listen's download. Characters the model doesn't know are left out (Listen passed
+  them as -1).
+- `helper/kural_voice/tts.py` `Speaker`: config `tts: {engine: "supertonic", dir, voice: "F1", steps: 5, firstSteps: 4,
+  threads: 4, seed: null}` (`dir` falls back to `$KURAL_VOICE_TTS_DIR`). The voice leaves 0.3-0.6 s of silence at both
+  ends of every clip (Listen trims it on its page); the Speaker trims in the helper instead (30 ms lead-in, 40 ms of the
+  voice's own decay, then a pause by the chunk's ending: 200 ms after a sentence, 100 ms after a clause, 60 ms otherwise;
+  6 ms fades), so the page plays chunks back to back. Word timings are estimated (one duration per utterance from the
+  model; each word's share by its characters plus a share for the pause after punctuation, scaled to the voiced part):
+  fine for a bookmark, not for lip sync. `warm()` loads the four sessions and makes one first-chunk-sized sentence (a
+  one-word warm-up left the first real chunk ~120 ms slower). `models()` → `{"tts": "supertonic-3 F1"}`.
+- `normalize.js` + `chunker.js` (no vscode). Pieces end at `. ? ! …` + space/new line, at new lines, around fenced code
+  (one piece, held until it closes); at `, ; :` or a dash past 20 words; **the first piece of a reply already at its first
+  comma/colon/semicolon/dash once it has 4 words**; anywhere past 45 words. Never inside numbers, versions, paths, URLs,
+  inline code, after abbreviations (e.g. i.e. Mr. Dr. vs., etc. before a small letter) or a list's "1.". A mark at the end
+  of what has arrived waits for the next character. The normaliser strips Markdown, reads numbers/units/money/percent/
+  ordinals/times/ISO dates/decades/years, files as "the file app dot T S", URLs as "the link on your screen", short inline
+  names as words (`parse()` → "parse", camelCase → words), long inline code as "the command/code on screen", and the
+  first fenced block of a reply as "I've put the code on screen." (later ones silent). A code piece counts as the reply's
+  first piece (its sentence is already the first audio).
+- `talker.js` + `talker-prompt.md` (no vscode; `require("../ai/claude")` only inside the default `makeProcess`, because
+  claude.js needs vscode). Constructor `{model: () => "haiku"|"sonnet", log, cwd: () => folder|null, makeProcess(opts,
+  handlers), firstTokenMs: 20000, pool: 2, restartAfter: 40}`; unknown keys are ignored (`new Talker({claude: () =>
+  null})` constructs). `ClaudeProcess` options: `{name: "voice-talker", model, systemPrompt: talker-prompt.md, tools: [],
+  safeMode: true, partial: true, noThinking: true, cwd}`. Two warm processes; a turn goes to a free one; if both are busy
+  (one answering, one still stopping a cancelled turn) a third starts at once and is retired after its turn. After every
+  turn `/clear`. Each turn's message:
+  `<conversation>` "User: …" / "You: …" lines (or "(This is the start of the conversation.)") `</conversation>`,
+  `<job>` "No job is running." or "A job is running. Its current step: … Files changed so far: …" `</job>`,
+  `<now>` per kind: user "The user just said:\n…"; progress "…Say one short sentence about it, or nothing at all…";
+  job_done "…Sum it up in one or two sentences and say the details are in the chat."; job_failed "…Say so plainly…";
+  job_stopped "…Say that it stopped and what it had already changed…" `</now>`. Text from elsewhere can't open or close
+  those sections or write a tag (`<` of those names becomes `‹`). Tags are stripped from the stream by a small streaming
+  parser (`TagStream`) even when split across deltas; a reply ending inside `<delegate>` still delegates; a half tag at the
+  very end isn't spoken. `failed` messages: not set up, not logged in, usage limit, process died, no first word in 20 s
+  (that process is replaced). `warm()` returns false when Claude isn't set up (no event: `failed` needs a turnId, so the
+  next `start()` answers `failed`).
+- `media/voice-mode/player.js` (`window.KURAL_VM_PLAYER = make`, `module.exports` under Node). `make(d)` with
+  `d = {AudioContext, send(type, fields), now(), every(fn, ms), stopEvery(id), tap}` returns
+  `{enqueue({turnId, chunkId, pcm, sampleRate, text, wordTimings}) → bool, endOfTurn(turnId, lastChunkId), duck(turnId,
+  level = 0.2, rampMs = 60), unduck(turnId, rampMs = 150), stop(turnId, fadeMs = 80, reason = "interrupt"), reset(),
+  setSink(deviceId) → Promise, playing() → bool, bookmark(turnId?) → {turnId, chunkId, ms, heard}, tick()}`. Messages
+  sent: `playback_started {turnId, chunkId, outputLatencyMs}`, `playback_mark {turnId, chunkId, playedMs}` (every 100 ms
+  while playing), `playback_finished {turnId}`, `ducked {turnId, level, rampMs}`, `playback_stopped {turnId,
+  heardUpToChunk, heardUpToMs, reason}` (sent after the fade ends; nothing heard yet → chunk 0, 0 ms), `tap {events}` with
+  `chunk_start/chunk_end/gap/duck/unduck/fade_start/fade_end/stop`. Audible time = `getOutputTimestamp()` when it has a
+  real reading, else `currentTime − outputLatency` (or `baseLatency`). A missing chunk id is waited for 1.5 s once a later
+  one is here, then skipped; with nothing later queued it waits for the conductor (TTS may simply be slow). A new turn
+  without a stop queues after the old turn's audio. After a stop the gain returns to 1 10 ms after the fade, and nothing
+  new starts before then.
+
+**Tests** (all pass; `npm test`: all 165 files pass, including `voice-mode-contract.test.js` with the real Chunker and
+Talker)
+
+- `test/voice-mode-normalize.test.js` 91-row table + code-sentence/number/file checks (5 ok).
+- `test/voice-mode-chunker.test.js` 28-row table, each fed all at once, a character at a time and two random splits;
+  first piece timing, waiting on a trailing mark, reset, the 45-word cut, options (7 ok).
+- `test/voice-mode-talker.test.js` stand-in process: streaming, tags across deltas (+200 random splits), cancel
+  mid-stream (no events after, next turn on the other process at once), a third process when both are busy, `/clear`,
+  messages for every kind, set_model, every failure, stop (13 ok).
+- `test/voice-mode-player.test.js` stand-in AudioContext with a movable clock (12 ok), plus **a real AudioContext in
+  headless Chrome** (largest gap between chunks 0.0-0.1 ms, which is the tap's rounding; context 48 kHz, outputLatency
+  0.04 s; stop + bookmark + finished), plus it runs `test/voice-mode/py/test_tts.py` (11 ok: trimming, timings, config,
+  firstSteps, the real voice, and the real helper process answering `speak` with trimmed audio). Without the dev Python or
+  Chrome those parts say "skipping".
+- Live: `node test/voice-mode/talker.live.js` (real `claude` + Chunker + helper voice; 15 Haiku requests over three runs).
+
+**The voice: time per chunk** (`test/voice-mode/bench-speak.py`, median of 3, trimmed output; audio length in brackets)
+
+| Threads | Steps | 3 words | 5 words | 8 words | 15 words |
+|---|---|---|---|---|---|
+| 2 | 2 | 124 ms (1.2 s) | 146 (1.6 s) | 215 (2.3 s) | 410 (5.5 s) |
+| 2 | 3 | 167 (1.0 s) | 201 (1.5 s) | 289 (2.3 s) | 551 (5.2 s) |
+| 2 | 4 | 210 (0.9 s) | 251 (1.4 s) | 361 (2.3 s) | 700 (5.2 s) |
+| 2 | 5 | 259 (0.9 s) | 306 (1.3 s) | 436 (2.3 s) | 844 (5.2 s) |
+| 4 | 2 | 147 (1.0 s) | 177 (1.5 s) | 254 (2.5 s) | 404 (5.4 s) |
+| 4 | 3 | 172 (0.9 s) | 204 (1.4 s) | 297 (2.3 s) | 539 (5.1 s) |
+| **4** | **4** | **206 (1.0 s)** | **249 (1.5 s)** | **347 (2.3 s)** | **600 (5.3 s)** |
+| **4** | **5** | **256 (0.9 s)** | **300 (1.4 s)** | **415 (2.1 s)** | **720 (5.2 s)** |
+| 8 | 2 | 550 (1.1 s) | 483 (1.6 s) | 596 (2.2 s) | 910 (5.2 s) |
+| 8 | 5 | 617 (0.9 s) | 780 (1.4 s) | 1045 (2.2 s) | 1395 (5.3 s) |
+
+Every chunk is made 3-12x faster than it plays, so only the first chunk's time is ever waited for. 8 threads is 2-3x
+slower than 4 on this CPU (oversubscription across its P/E cores); 2 is as fast as 4 for short chunks.
+
+**Quality by steps** (12 talker-like sentences x 3 noise seeds; Whisper small.en transcribes each WAV; WAVs in
+`build/voice-dev/tts-samples/`)
+
+| Steps | Word error rate | Clips with any error | log-mel distance to 8 steps |
+|---|---|---|---|
+| 1 | 93.0 % | 36 of 36 | 1.337 |
+| 2 | 26.6 % | 27 of 36 | 1.360 |
+| 3 | 18.3 % | 18 of 36 | 1.085 |
+| 4 | 0.8 % | 3 of 36 | 0.703 |
+| 5 | 0.8 % | 3 of 36 | 0.476 |
+| 8 | 0.8 % | 3 of 36 | 0.000 |
+
+(The 3 errors at 4, 5 and 8 steps are the same one: "meant" heard as "mean".) **firstSteps = 4**: as understandable as
+5, 50-120 ms sooner for a first chunk of 5-15 words. 3 steps saves another ~50 ms but mangles words in half the clips
+("login page" → "noggin pod"); 2 is worse. Later chunks keep 5 (closer to the 8-step sound, and their time is hidden
+behind playback). I couldn't listen; the choice rests on the Whisper check and the spectral distance.
+
+**Talker and the first audio** (`talker.live.js`, real Haiku through `claude`, warm processes)
+
+| Run / turn | First token | First chunk text ready | First audio made (TTS) |
+|---|---|---|---|
+| 3/1 user, a question | 810 ms | 915 ms | 1345 ms (428) |
+| 3/2 user, delegates | 663 ms | 691 ms | 985 ms (294) |
+| 3/3 user, stop_job | 482 ms | 584 ms | 899 ms (313) |
+| 3/4 job_done | 1903 ms | 1921 ms | 2180 ms (257) |
+| 3/5 user | 1166 ms | 1206 ms | 1504 ms (298) |
+
+Over all 15 requests: Haiku's first token median **697 ms** (482-1903 ms; Stage 1 measured 549-697). The first chunk's
+text is ready 20-110 ms after the first token (run 3, after the prompt fix below; the 4-word clause rule; a sentence like "Both let and const make variables
+block-scoped." has no clause to cut at). The first audio is made 260-560 ms after that (5-12 words at 4 steps, slower
+than the bench while the talker's process and the other agents run). From the start of a turn (= end of speech plus
+speech-to-text, Track A) to the first audio made: median **~1.3 s on CPU** (0.9-2.2 s), plus ~50 ms for the page to
+start playing. The 1.2 s target assumes a GPU; here the talker's first token alone is ~0.7 s.
+
+The live run found two things, fixed: the talker wrote `<delegate>…</delegate>` before its spoken sentence (the first
+audio waited ~0.6 s for the task's words), and the task named the talker's empty temp folder as "the project". The prompt
+now says the sentence first, then the tag, and never to name a folder (Stage 3 should also pass `cwd: () => <project>`).
+
+**Memory and startup**: the helper with only the voice: ready in 0.87-0.92 s (Python start, the four sessions ~0.5 s,
+the warm-up sentence); the voice's four sessions take ~490 MB RSS (measured in the bench process). The two warm talker processes: ~205 MB each (411 MB), ready 1-3 s
+after `warm()`.
+
+**Known gaps**
+
+- The voice was judged by Whisper and a spectral distance, not by ear.
+- Word timings are estimates (characters + punctuation), not from the model.
+- CPU sharing: in the helper, speech-to-text (Track A) and the voice run on the same cores; with faster-whisper's threads
+  busy the first chunk will be slower than measured here. Not measured together (Track A's listener isn't on this branch).
+- The helper makes speech one request at a time, in order, across turns: the conductor must `cancel(oldTurnId)` when a
+  new turn starts, or the new turn's first chunk waits behind the old turn's (seen in the live run before the script did
+  that).
+- The first chunk can still be a long sentence (no clause to cut at): 12 words took ~430-550 ms to make.
+- The two talker processes cost ~410 MB; `pool: 1` halves it at the cost of a new turn waiting for an interrupted one.
+- The player's real-AudioContext check ran in headless Chrome, not in the chat webview with a real device; Bluetooth
+  latency and `setSinkId` weren't tried with real hardware.
+- `macOS`-style mixed names and other spoken edge cases are read as written; abbreviations outside the list are spelled
+  by the voice.
+
+**Contract change requests**: none. Notes for Stage 3: cancel old turns in the helper (above); `warm()` returns false
+instead of an event when Claude isn't set up; a code piece's `text` is the code itself (use `spoken` for captions, or
+show code captions differently); the Python voice tests are run from `test/voice-mode-player.test.js` because no
+Track B file was meant to be a Python runner (move them to a dedicated runner if you prefer).
+
 ## Next
 
 Stage 2 tracks A, B, C in parallel; then Stage 3 (integration: conductor, bridge, UI, env/downloads, E2E E2–E10).
