@@ -61,7 +61,7 @@ class VoiceMode {
     if (r.why) { this.log(`voice mode: dropped a page message: ${r.why}`); return; }
     const m = r.msg;
     if (m.type === "control") {
-      if (m.action === "enable") return this.start(tab, pane);
+      if (m.action === "enable") { const inject = !!this.testInject; this.testInject = false; return this.start(tab, pane, { inject }); }
       if (m.action === "consent") return this.consent(tab, pane);
       if (m.action === "decline") { this.pendingStart = null; return this.post(pane, "setup", { phase: "failed", message: "Voice mode needs those downloads. You can start it again any time." }); }
     }
@@ -193,7 +193,7 @@ class VoiceMode {
   // Test audio goes in as if from the microphone, at the microphone's pace (512 samples every 32 ms), with silence in
   // between, so the helper's timing is real.
   startInjector(s) {
-    s.queue = []; s.seq = 0;
+    s.queue = []; s.seq = 0; s.speechStarts = []; s.quietFrames = 16;
     const t0 = Date.now();
     // (Paced by the clock, not by the timer: timers drift, a 32 ms interval runs a little slow.)
     s.injectTimer = setInterval(() => {
@@ -201,9 +201,22 @@ class VoiceMode {
       const due = Math.floor((Date.now() - t0) / 32);
       while (s.seq < due) {
         const frame = s.queue.length ? s.queue.shift() : new Int16Array(512);
+        // (When each stretch of speech went in: loud frames after half a second of quiet. The tests time from it.)
+        let sum = 0; for (let i = 0; i < frame.length; i += 4) sum += frame[i] * frame[i];
+        const loud = Math.sqrt(sum / (frame.length / 4)) > 600;
+        if (loud && s.quietFrames >= 16) s.speechStarts.push(Date.now());
+        s.quietFrames = loud ? 0 : (s.quietFrames || 0) + 1;
         s.conductor.onPage({ type: "audio_frame", v: 1, ts: Date.now(), seq: s.seq++, pcm: frame });
       }
     }, 16);
+  }
+
+  // (test only) The chat panel on screen and its page loaded.
+  async pageReady(ms = 20000) {
+    await this.chat.reveal();
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { const p = this.chat.cur(); if (p && p.ready) return p; await new Promise((r) => setTimeout(r, 100)); }
+    return this.chat.cur();
   }
 
   stopInjector(s) { if (s && s.injectTimer) clearInterval(s.injectTimer); }
@@ -245,16 +258,19 @@ class VoiceMode {
         return tab ? tab.messages.map((m) => ({ role: m.role, text: (m.blocks || []).filter((b) => b.k === "text").map((b) => b.text).join("") || m.text || "",
           perms: (m.blocks || []).filter((b) => b.k === "perm").map((b) => b.state) })) : [];
       },
+      chat_open: async () => !!(await this.pageReady()),
+      test_inject_next: ({ inject = true } = {}) => { this.testInject = !!inject; return true; },
       voice_on: async ({ inject = true } = {}) => {
+        await this.pageReady();
         const c = chat(), tab = c.active() || c.newTab(true);
         await this.start(tab, c.cur(), { inject });
         return { tabId: tab.id, on: !!this.session };
       },
       // (the real way: the page's button, the page's microphone)
-      voice_on_page: () => { const p = chat().cur(); if (p) chat().postTo(p, { type: "voiceModeToggle" }); return !!p; },
+      voice_on_page: async () => { const p = await this.pageReady(); if (p) chat().postTo(p, { type: "voiceModeToggle" }); return !!p; },
       voice_off: () => { const was = !!this.session; this.end(); return was; },
       inject: ({ wav }) => this.queueWav(path.isAbsolute(wav) ? wav : path.join(__dirname, "../../..", wav)),
-      state: () => (s() ? { ...s().conductor.diagnostics(), frames: s().frames, approval: s().conductor.ctx.approval, queueLeft: (s().queue || []).length } : { state: "IDLE", helper: false }),
+      state: () => (s() ? { ...s().conductor.diagnostics(), frames: s().frames, approval: s().conductor.ctx.approval, queueLeft: (s().queue || []).length, speechStarts: s().speechStarts || [] } : { state: "IDLE", helper: false }),
       history: () => (s() ? s().history.messages() : []),
       latency: () => (s() ? s().conductor.latency : []),
       kill_helper: () => { const h = s() && s().helper; if (!h || !h.proc) return false; const pid = h.proc.pid; process.kill(pid, "SIGKILL"); return pid; },

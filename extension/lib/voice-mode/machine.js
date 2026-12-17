@@ -161,7 +161,8 @@ function step(ctx, ev) {
 
     case "delegate":
       if (c.working) { fx.push({ type: "job_followup", task: String(ev.task || "") }); break; }
-      c = { ...c, working: true };
+      // (Kural has just said it started: the first spoken progress update waits the usual interval from now.)
+      c = { ...c, working: true, lastProgressAt: Number.isFinite(ev.now) ? ev.now : c.lastProgressAt };
       fx.push({ type: "job_start", task: String(ev.task || ""), turnId: c.turnId });
       break;
 

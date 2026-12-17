@@ -114,6 +114,12 @@ check("interrupting while WORKING stops the talker, not the job", () => {
   assert.ok(!r.types.includes("job_stop")); assert.strictEqual(r.ctx.working, true);
 });
 
+check("a job just started: its first progress update isn't spoken within 25 s of Kural saying it started", () => {
+  const c = run(on(), { type: "turn_end", text: "do it" }, { type: "delegate", turnId: 1, task: "x", now: 100000 }, { type: "nothing_to_say", turnId: 1 }).ctx;
+  assert.deepStrictEqual(run(c, { type: "job_progress", text: "reading", now: 101000 }).types, ["show_job"]);
+  assert.deepStrictEqual(run(c, { type: "job_progress", text: "reading", now: 126000 }).types, ["show_job", "talker_start"]);
+});
+
 check("stop_job_requested while working → job_stop", () => {
   const c = run(thinking(), { type: "delegate", turnId: 1, task: "x" }).ctx;
   assert.deepStrictEqual(run(c, { type: "stop_job_requested", turnId: 1 }).types, ["job_stop"]);

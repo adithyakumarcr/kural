@@ -47,7 +47,7 @@ class Conductor {
     t.on("text", (e) => this.onTalkerText(e));
     t.on("done", (e) => this.onTalkerDone(e));
     t.on("failed", (e) => this.dispatch({ type: "talker_failed", turnId: e.turnId, message: e.message }));
-    t.on("delegate", (e) => this.dispatch({ type: "delegate", turnId: e.turnId, task: e.task }));
+    t.on("delegate", (e) => this.dispatch({ type: "delegate", turnId: e.turnId, task: e.task, now: this.now() }));
     t.on("stop_job", (e) => this.dispatch({ type: "stop_job_requested", turnId: e.turnId }));
     if (b) {
       b.on("progress", (e) => this.dispatch({ type: "job_progress", text: e.text, now: this.now() }));
@@ -124,9 +124,12 @@ class Conductor {
     const now = this.now();
     if (e.speaking) this.utt.onsetAt = now; else this.utt.speechEndAt = now;
     this.trace("vad", { utt: e.utt, speaking: e.speaking, atMs: e.atMs });
+    // (The policy always hears the voice detector, so it knows whether you're still talking when Kural starts; it acts
+    // only while Kural speaks.)
+    const actions = this.barge.vad({ speaking: e.speaking, atMs: e.atMs }, now);
     if (this.ctx.state === "SPEAKING") {
       if (e.speaking) this.mark(this.ctx.turnId, "speech_onset", now);
-      this.apply(this.barge.vad({ speaking: e.speaking, atMs: e.atMs }, now));
+      this.apply(actions);
     }
     if (this.ctx.state !== "IDLE") this.dispatch({ type: "user_speech", speaking: !!e.speaking });
   }

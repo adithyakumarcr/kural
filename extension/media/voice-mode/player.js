@@ -247,7 +247,11 @@
       return false;
     }
 
-    return { enqueue, endOfTurn, duck, unduck, stop, reset, setSink, playing, bookmark, tick, _debug: () => ({ ctx, gain, turns, timelineEnd }) };
+    // Chromium lets a page play sound only after a click in it: unlock() makes and resumes the context during one (the
+    // voice mode button), suspended() says when it's still blocked (the bar then offers "Turn on sound").
+    const unlock = () => { context(); return !suspended(); };
+    const suspended = () => !!ctx && ctx.state === "suspended";
+    return { enqueue, endOfTurn, duck, unduck, stop, reset, setSink, playing, bookmark, tick, unlock, suspended, _debug: () => ({ ctx, gain, turns, timelineEnd }) };
   }
 
   if (typeof module !== "undefined" && module.exports) module.exports = make; else window.KURAL_VM_PLAYER = make;

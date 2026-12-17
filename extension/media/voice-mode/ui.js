@@ -24,6 +24,7 @@
       if (S.on || S.starting) return stop();
       if (!t || t.visiting) return;
       S.starting = true; S.tabId = t.id; S.error = ""; S.setup = null; S.heard = ""; S.saying = ""; S.job = "";
+      const p = player(); if (p && p.unlock) p.unlock();   // (in the click: the page may play sound from now on)
       send("control", { action: "enable" });
       render();
     }
@@ -57,7 +58,8 @@
     }
 
     function player() {
-      if (!S.play && d.player) S.play = d.player({ AudioContext: d.media.AudioContext, send, now: d.now, every: d.every, stopEvery: d.stopEvery, tap: S.tap });
+      // (tap is read when used: the player is made in the click, before open_mic says whether the tests want it)
+      if (!S.play && d.player) S.play = d.player({ AudioContext: d.media.AudioContext, send, now: d.now, every: d.every, stopEvery: d.stopEvery, get tap() { return S.tap; } });
       return S.play;
     }
 
@@ -80,7 +82,7 @@
         case "transcript_partial": S.heard = m.text; S.heardFinal = false; if (S.state !== "SPEAKING") S.saying = ""; break;
         case "transcript_final": S.heard = m.text; S.heardFinal = true; break;
         case "assistant_text": S.saying = m.chunkId === 0 ? m.text : `${S.saying} ${m.text}`.slice(-400); break;
-        case "audio_chunk": { const p = player(); if (p) p.enqueue(m); break; }
+        case "audio_chunk": { const p = player(); if (p) { p.enqueue(m); S.muted = !!(p.suspended && p.suspended()); } break; }
         case "end_of_turn": { const p = player(); if (p) p.endOfTurn(m.turnId, m.lastChunkId); else send("playback_finished", { turnId: m.turnId }); break; }
         case "duck": if (S.play) S.play.duck(m.turnId, m.level, m.rampMs); break;
         case "unduck": if (S.play) S.play.unduck(m.turnId, m.rampMs); break;
@@ -146,6 +148,10 @@
         extra.push(d.el("div", { class: "vm-approval" }, d.icon("shield"), d.el("span", { class: "enh-text" }, "Say yes or no, or:"),
           btn("Allow", () => send("control", { action: "approve" }), "primary"), btn("Don't allow", () => send("control", { action: "deny" }))));
       }
+      if (S.muted && (S.on || S.starting)) {
+        extra.push(d.el("div", { class: "vm-notice" }, d.icon("mute"), d.el("span", { class: "enh-text" }, "The browser is holding back the sound."),
+          btn("Turn on sound", () => { const p = player(); S.muted = !(p && p.unlock && p.unlock()); setTimeout(() => { S.muted = !!(S.play && S.play.suspended()); render(); }, 150); render(); }, "primary")));
+      }
       if (S.notice && (S.on || S.starting)) { extra.push(d.el("div", { class: "vm-notice" }, d.icon("info"), d.el("span", { class: "enh-text" }, S.notice))); }
       const row = d.el("div", { class: "vm-row" }, ...kids);
       bar.replaceChildren(row, ...extra);
@@ -163,7 +169,9 @@
     function escape() { if (S.on || S.starting) { stop(); return true; } return false; }
 
     render();
-    return { button, bar, toggle, onHost, tabChanged, escape, state: () => ({ ...S, cap: !!S.cap, play: !!S.play }) };
+    const api = { button, bar, toggle, onHost, tabChanged, escape, state: () => ({ ...S, cap: !!S.cap, play: !!S.play }) };
+    if (typeof window !== "undefined") window.__kuralVoiceMode = api;   // (for the developer tools: what the bar knows)
+    return api;
   }
 
   if (typeof window !== "undefined") window.KURAL_VOICE_MODE = make;

@@ -9,20 +9,25 @@ const wav = (name) => path.join(FIX, name);
 
 const LONG = "Sure. The build script compiles the extension first. Then it downloads the editor. After that it rebrands it. Then it packages everything into one file. Finally it checks the package. That's the whole flow.";
 const SCRIPT = [
+  { match: "job made progress", reply: "Still working on it." },
+  { match: "job finished", reply: "The job is done. The details are in the chat." },
+  { match: "job failed", reply: "The job failed. The details are in the chat." },
+  { match: "job was stopped", reply: "The job stopped." },
   { match: "build script", reply: LONG },
   { match: "tests instead", reply: "The tests run with npm test. Each file prints ok or fail." },
   { match: "refactor", reply: "<delegate>Refactor the parse function in src/tokenizer.js</delegate>On it. I'll tell you when it's done." },
   { match: "tokenizer\\?|what is a tokenizer", reply: "A tokenizer splits text into small pieces called tokens." },
   { match: "delete the old notes", reply: "<delegate>Delete the file notes-old.txt in the project</delegate>Okay, I'll have Claude Code do that." },
-  { match: "finished|job_done|result", reply: "The job is done. The details are in the chat." },
 ];
 
 // Claude ready, voice mode on with test audio, the helper loaded.
 async function voiceOn(run, { inject = true } = {}) {
   await run.cmd("setup_claude");
   await run.until("claude_ready", (r) => r === true, { timeoutMs: 40000, every: 500 });
-  const on = await run.cmd("voice_on", { inject });
-  if (!on.on) throw new Error(`voice mode didn't start: ${JSON.stringify(on)}`);
+  await run.cmd("chat_open");
+  await run.cmd("test_inject_next", { inject });   // (the next start from the page takes its audio from the test)
+  await run.click(".vm-btn");
+  await run.until("state", (s) => s.state !== "IDLE", { timeoutMs: 10000 });
   await run.until("state", (s) => s.helperReady && s.state === "LISTENING", { timeoutMs: 120000, every: 300 });
 }
 const transitions = (run) => run.events().filter((e) => e.kind === "transition");
@@ -77,7 +82,8 @@ module.exports = {
     async test(run, assert) {
       await run.cmd("setup_claude");
       await run.until("claude_ready", (r) => r === true, { timeoutMs: 40000, every: 500 });
-      await run.cmd("voice_on_page");
+      await run.cmd("chat_open");
+      await run.click(".vm-btn");
       await run.until("state", (s) => s.helperReady && s.frames > 50, { timeoutMs: 120000, every: 500 });
       await run.until("state", () => kinds(run, "turn_end").some((e) => /build script/i.test(e.text)), { timeoutMs: 30000 });
       const st = await run.cmd("state");
@@ -120,12 +126,17 @@ module.exports = {
       const lat = await run.cmd("latency");
       const rec = lat.find((r) => r.speech_onset);
       assert.ok(rec, "an interruption record");
-      const onsetToDuck = Math.round((rec.ducked || rec.duck_sent) - rec.speech_onset);
+      // From where the speech starts in the audio (the injector's clock + the helper's audio time), so the voice
+      // detector's own delay counts; the page ducks over 60 ms after the "ducked" it reports.
+      const st0 = await run.cmd("state");
+      const audioOnset = st0.speechStarts[1];   // (the injector's clock: when "Wait, stop" went in)
+      assert.ok(audioOnset, `speech starts: ${JSON.stringify(st0.speechStarts)}`);
+      const onsetToDuck = Math.round((rec.ducked || rec.duck_sent) + 60 - audioOnset);
       const tap = kinds(run, "tap").flatMap((t) => t.events);
       const fadeEnd = tap.find((e) => e.kind === "fade_end" || e.kind === "stop");
       assert.ok(onsetToDuck <= 200, `speech onset → ducked ${onsetToDuck} ms`);
       assert.ok(hist.some((m) => m.role === "assistant" && /npm test/.test(m.text)), "the new turn was answered");
-      return { onset_to_duck_ms: onsetToDuck, onset_to_interrupt_ms: Math.round(rec.interrupt_detected - rec.speech_onset), onset_to_faded_ms: rec.audio_faded ? Math.round(rec.audio_faded - rec.speech_onset) : null, heard: JSON.stringify((cut.text || "").slice(0, 80)), tap_events: tap.length, fade: fadeEnd ? fadeEnd.kind : null };
+      return { onset_to_ducked_ms: onsetToDuck, detect_ms: Math.round(rec.speech_onset - audioOnset), onset_to_interrupt_ms: Math.round(rec.interrupt_detected - audioOnset), onset_to_silent_ms: rec.audio_faded ? Math.round(rec.audio_faded - audioOnset) : null, heard: JSON.stringify((cut.text || "").slice(0, 80)), tap_events: tap.length, fade: fadeEnd ? fadeEnd.kind : null };
     },
   },
 
@@ -162,7 +173,7 @@ module.exports = {
 
   E7: {
     title: "Real work: delegated to Claude Code, WORKING shown, the talker still answers a follow-up",
-    opts: { script: SCRIPT, jobMs: 9000 },
+    opts: { script: SCRIPT, jobMs: 20000 },
     async test(run, assert) {
       await voiceOn(run);
       await run.cmd("inject", { wav: wav("refactor.wav") });

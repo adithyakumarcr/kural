@@ -33,10 +33,30 @@ class Run {
     const settings = {
       "kural.claudePath": FAKE_CLAUDE, "kural.updates.autoCheck": false, "kural.notifications": "off",
       "workbench.startupEditor": "none", "telemetry.telemetryLevel": "off", "security.workspace.trust.enabled": false,
-      "kural.tabCompletion.enabled": false, "window.restoreWindows": "none", ...(opts.settings || {}),
+      "kural.tabCompletion.enabled": false, "window.restoreWindows": "none", "kural.voiceMode.debug.logTranscripts": true, ...(opts.settings || {}),
     };
     fs.writeFileSync(path.join(this.dir, "user/User/settings.json"), JSON.stringify(settings, null, 2));
     this.proc = null; this.sock = null; this.nextId = 1; this.waiting = new Map(); this.buf = "";
+    this.cdpPort = opts.cdpPort || 9300 + Math.floor(Math.random() * 600);
+  }
+
+  // A real click (over CDP, which Chromium counts as the user's) on an element of the chat's page, found by a CSS
+  // selector inside the page's inner frame. A page may play sound only within a few seconds of a click, so the
+  // scenarios start voice mode with a click on its own button, as a person would.
+  async click(selector) {
+    const targets = await (await fetch(`http://127.0.0.1:${this.cdpPort}/json/list`)).json();
+    const t = targets.find((x) => /purpose=webviewView/.test(x.url));
+    if (!t) throw new Error("no chat page to click");
+    const ws = new WebSocket(t.webSocketDebuggerUrl);
+    await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+    let id = 0;
+    const call = (method, params) => new Promise((r) => { const i = ++id; const on = (e) => { const m = JSON.parse(e.data); if (m.id === i) { ws.removeEventListener("message", on); r(m); } }; ws.addEventListener("message", on); ws.send(JSON.stringify({ id: i, method, params })); });
+    const expr = `(() => { const f = document.querySelector('iframe'), el = f.contentDocument.querySelector(${JSON.stringify(selector)}); if (!el) return null; const a = f.getBoundingClientRect(), b = el.getBoundingClientRect(); return { x: a.left + b.left + b.width / 2, y: a.top + b.top + b.height / 2 }; })()`;
+    const at = (await call("Runtime.evaluate", { expression: expr, returnByValue: true })).result.result.value;
+    if (!at) { ws.close(); throw new Error(`nothing matches ${selector} in the chat page`); }
+    for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+    ws.close();
+    return at;
   }
 
   async launch({ timeoutMs = 90000 } = {}) {
@@ -47,6 +67,7 @@ class Run {
       "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--password-store=basic",
       "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
       ...(this.opts.wav ? [`--use-file-for-fake-audio-capture=${this.opts.wav}`] : []),
+      `--remote-debugging-port=${this.cdpPort}`,
       "--log", "info", path.join(this.dir, "project")];
     const env = {
       PATH: process.env.PATH, HOME: path.join(this.dir, "home"), LANG: "en_US.UTF-8",

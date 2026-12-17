@@ -3,7 +3,7 @@
 // parts, told apart by how Kural starts it:
 //   - Get started's checks: --version, `auth status` (logged in), a probe with no input, a test question.
 //   - The voice talker: started with a system prompt that mentions "voice assistant". Replies come from the JSON file
-//     $FAKE_VOICE_SCRIPT ([{match: "<regex>", reply: "<text>", firstMs?}], first match wins) or a default; streamed in
+//     $FAKE_VOICE_SCRIPT ([{match: "<regex>", reply: "<text>", firstMs?}], first match on the message's <now> part wins) or a default; streamed in
 //     small pieces like --include-partial-messages, after `firstMs` (default 150 ms).
 //   - The chat's Claude (a delegated job): "delete" asks permission for a Bash command and reports what happened;
 //     "refactor" reads a file (a tool step), works for $FAKE_VOICE_JOB_MS (default 3000) and reports; anything else is
@@ -60,13 +60,17 @@ function permission(tool, input) {
 async function answer(text, ask) {
   logReq({ role: talker ? "talker" : "chat", text, model });
   if (talker) {
-    const last = text.split(/\n/).filter(Boolean).pop() || text;
-    const hit = script.find((s) => new RegExp(s.match, "i").test(last)) || script.find((s) => new RegExp(s.match, "i").test(text));
+    // (Kural's talker sends the conversation, the job and then <now>: what to answer. Rules match <now> only.)
+    const now = (/<now>([\s\S]*?)<\/now>/.exec(text) || [null, text])[1];
+    const hit = script.find((s) => new RegExp(s.match, "i").test(now));
     const reply = hit ? hit.reply : "Sure. Here is a short answer for you.";
     const ok = await stream(reply, hit && hit.firstMs !== undefined ? hit.firstMs : 150, ask);
     return result(ok ? reply : "", !ok);
   }
-  if (/delete/i.test(text)) {
+  // (Only the chat's own Claude, the one Kural answers permissions for, does tool steps: a chat title helper gets the
+  // same words and must just answer.)
+  const chat = args.includes("--permission-prompt-tool");
+  if (chat && /delete/i.test(text)) {
     const input = { command: "rm -f notes-old.txt", description: "Delete notes-old.txt" };
     out({ type: "assistant", message: { model, role: "assistant", content: [{ type: "tool_use", id: "tu-del", name: "Bash", input }] }, session_id: session });
     const r = await permission("Bash", input);
@@ -77,7 +81,7 @@ async function answer(text, ask) {
     await stream(said, 50, ask);
     return result(said);
   }
-  if (/refactor/i.test(text)) {
+  if (chat && /refactor/i.test(text)) {
     const input = { file_path: "src/tokenizer.js" };
     out({ type: "assistant", message: { model, role: "assistant", content: [{ type: "tool_use", id: "tu-read", name: "Read", input }] }, session_id: session });
     await sleep(300);
