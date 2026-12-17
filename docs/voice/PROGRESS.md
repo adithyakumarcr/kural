@@ -28,6 +28,8 @@ If a run stops and starts again: read this file first and carry on from "Next".
 
 ## Stage 2 — tracks
 
+Contract frozen at commit `c74f746` (protocol v1).
+
 Fanned out to three agents in their own worktrees (A listening, B speaking, C barge-in). Each writes its section below.
 
 ## Next
