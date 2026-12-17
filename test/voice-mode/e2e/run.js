@@ -10,7 +10,7 @@ const SCENARIOS = require("./scenarios");
 (async () => {
   const want = process.argv.slice(2);
   // (Real-Claude scenarios only when asked by name and KURAL_E2E_REAL_CLAUDE=1.)
-  const list = Object.entries(SCENARIOS).filter(([id, sc]) => (want.length ? want.includes(id) : !sc.real) && (!sc.real || process.env.KURAL_E2E_REAL_CLAUDE === "1"));
+  const list = Object.entries(SCENARIOS).filter(([id, sc]) => (want.length ? want.includes(id) : !sc.real && !sc.setup) && (!sc.real || process.env.KURAL_E2E_REAL_CLAUDE === "1") && (!sc.setup || process.env.KURAL_E2E_SETUP === "1"));
   const runDir = path.join(REPO, "build/voice-e2e", new Date().toISOString().replace(/[:.]/g, "-"));
   fs.mkdirSync(runDir, { recursive: true });
   if (!kuralBin()) { console.log("skipped: no Kural app (install Kural or set KURAL_BIN)"); return; }

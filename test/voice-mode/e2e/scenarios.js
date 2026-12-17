@@ -292,4 +292,23 @@ module.exports = {
         spoken_question: JSON.stringify(((await run.cmd("history")).find((m) => /Go ahead/.test(m.text)) || {}).text || "") };
     },
   },
+
+  // ── the first-time setup through the page (opt in: KURAL_E2E_SETUP=1 …/run.js S1; downloads ~200 MB) ──────────
+  S1: {
+    title: "First start: the consent bar, Download and start, then listening (no dev environment)",
+    setup: true,
+    opts: { env: { KURAL_VOICE_PYTHON: "", KURAL_VOICE_MODELS: "" } },
+    async test(run, assert) {
+      await run.cmd("setup_claude");
+      await run.until("claude_ready", (r) => r === true, { timeoutMs: 40000, every: 500 });
+      await run.cmd("chat_open");
+      await run.click(".vm-btn");
+      await run.until("state", () => kinds(run, "host").some((e) => e.type === "setup"), { timeoutMs: 20000 });
+      assert.strictEqual((await run.cmd("state")).state, "IDLE", "nothing runs before you agree");
+      const t0 = Date.now();
+      await run.click(".vm-bar .cb.primary");
+      await run.until("state", (s) => s.helperReady && s.state === "LISTENING", { timeoutMs: 900000, every: 1000 });
+      return { setup_s: Math.round((Date.now() - t0) / 1000) };
+    },
+  },
 };
