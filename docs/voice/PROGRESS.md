@@ -21,7 +21,7 @@ If a run stops and starts again: read this file first and carry on from "Next".
   - E2E harness `test/voice-mode/e2e/` (installed Kural + this extension under xvfb-run, throwaway profile, fake Claude,
     Chromium's fake microphone, test-only control socket): **E1 passes** (7.3 s; text chat answers, no errors in
     Kural's log)
-  - `npm test`: all files pass (after fixing two existing tests' expectations about the chat's wiring order)
+  - `npm test`: all files pass (the chat's wiring was ordered to match two existing tests' expectations)
   - CI: `build.yml`'s test job makes the helper's Python (numpy only) so the contract tests run there too.
 - Measurements (CPU, Intel Core Ultra 7 255H): faster-whisper base.en 265–295 ms a pass (tiny 202–220, small 731–814);
   Smart Turn v3.2 31–66 ms; Haiku first token through the `claude` CLI 549–697 ms.
@@ -402,10 +402,27 @@ Track B file was meant to be a Python runner (move them to a dedicated runner if
 **Contract change requests.** One, minor: row 1 in CONTRACT-CHANGES.md (an optional field on `mic_ready` saying what the
 browser applied). Nothing else in the contract needed changing.
 
-## Stage 3 — integration (lead)
+## Stage 3 — integration (lead) — done, 17 Dec 2026
 
-Tracks merged in order A → B → C into `feature/voice-mode` (17 Dec 2026).
+- Merged A → B → C (only PROGRESS.md / CONTRACT-CHANGES.md conflicted: both kept). Contract changes: A1 accepted as a
+  fixture fix (pause.wav remade with a real 2.2 s pause; default stays 2400), C1 accepted (`mic_ready.processing`): D13,
+  D14. Voice jobs never run in Auto: D15.
+- Built here: `conductor.js` (effect runner, latency record, helper restarts with back-off), `bridge.js` + the chat's
+  `observeTab`/`tabEvent`/`answerPermission`, `env.js` (pinned uv → own Python → `requirements.lock` with hashes →
+  models), `index.js` (session, consent, settings, test hooks), the page's `ui.js` (button, bar, Turn on sound), CSS, the
+  command and keybinding, the guide, the wiki page, release notes, CLAUDE.md.
+- Bugs the end-to-end runs found and fixed: no chat page in headless tests (the test opens it); **sound blocked by
+  Chromium's autoplay rule** unless started within ~5 s of a click (the player unlocks in the button's click; "Turn on
+  sound" otherwise; tests click the real button); **the barge-in policy didn't hear speech ending while Kural was quiet**,
+  so the next answer was cut off at once (it hears every vad event now); the first spoken progress update came right
+  after "On it" (now 25 s later); the fake Claude matched the wrong part of the talker's message, and a title helper's
+  request looked like a refused card (fake fixed); the model files' subfolders weren't created on first install.
+- With real Claude: Haiku asked "which file?" instead of delegating "the old notes file" (prompt: delegate loosely named
+  project items); an approval read a raw command aloud ("cat the file notes old dot text; ls src; git …") because Claude
+  Code gave no description (now only the programs: "a command that uses cat, ls and git").
+- Results: `npm test` 171/171; E1–E10 + E2b pass in the installed app; R1/R2 (real Claude) and S1 (first start) pass;
+  the real install (`env.live.js`) passes. Final report: `docs/voice/FINAL-REPORT.md`.
 
 ## Next
 
-Stage 2 tracks A, B, C in parallel; then Stage 3 (integration: conductor, bridge, UI, env/downloads, E2E E2–E10).
+For Adithya: the manual checklist (`docs/voice/manual-test-checklist.md`), and a review of the pull request.
