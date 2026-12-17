@@ -37,6 +37,7 @@ const { Enhancer } = require("../enhance");
 const { Titler } = require("./title");
 const { Voice } = require("../voice");
 const { Listen } = require("../listen");
+const { VoiceMode } = require("../voice-mode");
 const { pickModel } = require("../listen/script");
 const scope = require("../profiles/scope");
 const usageHub = require("../ai/usage");
@@ -178,6 +179,8 @@ class ChatView {
       nameOf: this.sideChats.d.nameOf, scriptDeps: this.sideChats.d, log,
       // (the speed you last chose in the player is the default for every walkthrough)
       speed: () => context.globalState.get("kural.listen.speed", 1), setSpeed: (v) => context.globalState.update("kural.listen.speed", v) });
+    // Voice mode (lib/voice-mode): a spoken conversation with this chat's Claude; nothing runs until you start it.
+    this.voiceMode = new VoiceMode({ context, chat: this, log });
     // Enhance prompt: a model that looks through the project (read only) rewrites what you typed (lib/enhance). Not part of
     // the conversation either; the page puts the result in the box for you to check.
     this.enhancer = new Enhancer({
@@ -310,7 +313,7 @@ class ChatView {
         return [{ type: "setMode", mode: "plan" }, null];
       })),
       vscode.commands.registerCommand("kural.chat.history", async () => { await this.reveal(); this.post({ type: "showHistory" }); }),
-      { dispose: () => { this.sideChats.stopAll(); this.voice.dispose(); this.listen.dispose(); for (const c of this.routingJobs.values()) c.abort(); for (const r of this.runtime.values()) { if (r.checkpointAbort) r.checkpointAbort.abort(); if (r.proc) r.proc.kill(); } } },
+      { dispose: () => { this.sideChats.stopAll(); this.voice.dispose(); this.listen.dispose(); this.voiceMode.dispose(); for (const c of this.routingJobs.values()) c.abort(); for (const r of this.runtime.values()) { if (r.checkpointAbort) r.checkpointAbort.abort(); if (r.proc) r.proc.kill(); } } },
     );
   }
 
@@ -492,6 +495,7 @@ class ChatView {
     this.stopEnhance(id);
     this.voice.closed(id);
     this.listen.tabClosed(id);
+    if (this.voiceMode) this.voiceMode.tabClosed(id);
     const r = this.runtime.get(id);
     if (r && r.checkpointAbort) r.checkpointAbort.abort();
     if (r && r.proc) { r.stale = true; r.proc.kill(); }
@@ -2841,6 +2845,7 @@ class ChatView {
       case "voiceChunk": if (tab && Number.isInteger(m.seq)) this.voice.chunk(tab.id, m.seq, m.samples); break;
       case "voiceStop": if (tab) this.voice.finish(tab.id); break;
       case "voiceCancel": if (tab) this.voice.cancel(tab.id); break;
+      case "voiceMode": if (tab) this.voiceMode.onPage(tab, pane, m.m); break;
       case "listenWarm": this.listen.warm(); break;
       case "listenStart": if (tab && pane && Number.isInteger(m.index) && Array.isArray(m.blocks)) await this.listen.start(pane, tab, m.index, m.blocks.slice(0, 400)); break;
       case "listenStop": if (tab && Number.isInteger(m.index)) this.listen.stop(tab.id, m.index); break;

@@ -37,6 +37,8 @@ jobs:
         with: { fetch-depth: 0 }   # full history: needed to check a tag is on main
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
+      - name: Voice mode helper's Python, for its tests (numpy only; the speech models aren't downloaded in CI)
+        run: scripts/voice-mode/dev-env.sh --minimal
       - run: npm test
       - name: Dependency audit (informational, Kural has no npm dependencies)
         run: npm audit --omit=dev || true
