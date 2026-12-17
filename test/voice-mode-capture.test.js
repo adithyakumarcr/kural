@@ -85,7 +85,8 @@ const joined = (frames) => { const out = new Float32Array(frames.length * 512); 
     assert.deepStrictEqual([c.proc.size, c.proc.inCh, c.proc.outCh], [1024, 1, 1]);
     assert.deepStrictEqual(c.source.out, [c.proc]); assert.deepStrictEqual(c.proc.out, [c.gain]); assert.deepStrictEqual(c.gain.out, [c.destination]);
     assert.strictEqual(c.gain.gain.value, 0);
-    assert.deepStrictEqual(sent, [{ type: "mic_ready", sampleRate: 48000, device: "Default Mic" }]);
+    assert.deepStrictEqual(sent, [{ type: "mic_ready", sampleRate: 48000, device: "Default Mic",
+      processing: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000 } }]);
     assert.deepStrictEqual(r, { sampleRate: 16000, device: "Default Mic", resampling: false });
     assert.strictEqual(cap.active(), true);
     assert.strictEqual(cap.settings().echoCancellation, true);
@@ -237,7 +238,8 @@ const joined = (frames) => { const out = new Float32Array(frames.length * 512); 
     assert.strictEqual(media.calls.length, 2);
     assert.strictEqual(media.calls[1].audio.deviceId, undefined);
     assert.ok(media.logs.some((l) => /gone not found/.test(l)));
-    assert.deepStrictEqual(sent, [{ type: "mic_ready", sampleRate: 48000, device: "Default Mic" }]);
+    assert.deepStrictEqual(sent, [{ type: "mic_ready", sampleRate: 48000, device: "Default Mic",
+      processing: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000 } }]);
   });
 
   await check("devicechange with the chosen microphone gone: mic_error DeviceLost, closed; still there: nothing", async () => {

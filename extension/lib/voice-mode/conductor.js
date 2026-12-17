@@ -275,7 +275,9 @@ class Conductor {
     switch (m.type) {
       case "control": return this.control(m.action, m.detail);
       case "audio_frame": if (this.helperReady && this.ctx.state !== "IDLE") this.helper.audio(m.seq, m.pcm); return;
-      case "mic_ready": return this.trace("mic_ready", { sampleRate: m.sampleRate });
+      case "mic_ready":
+        this.log(`voice mode: microphone open (${m.sampleRate} Hz${m.processing ? `, ${Object.entries(m.processing).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""})`);
+        return this.trace("mic_ready", { sampleRate: m.sampleRate, processing: m.processing });
       case "mic_error": this.post("error", { code: m.code, message: micMessage(m) }); return this.dispatch({ type: "voice_disabled" });
       case "playback_started": {
         const turn = this.turns.get(m.turnId);

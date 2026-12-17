@@ -14,7 +14,7 @@ const SPECS = {
   // ── page → host ──────────────────────────────────────────────────────────────────────────────
   page: {
     control: { action: "e:enable|disable|ptt_down|ptt_up|device_changed|consent|decline|mute|unmute|stop_job|approve|deny", detail: "o?" },
-    mic_ready: { sampleRate: "n", device: "s?" },              // the microphone is open (sampleRate: what it delivers before resampling)
+    mic_ready: { sampleRate: "n", device: "s?", processing: "o?" },   // (processing: the browser's echo cancellation etc., as applied)              // the microphone is open (sampleRate: what it delivers before resampling)
     mic_error: { code: "s", message: "s" },                    // NotAllowedError, NotFoundError, …
     audio_frame: { seq: "i", pcm: "pcm" },                     // 512 samples at 16 kHz (32 ms): one Silero window
     playback_started: { turnId: "i", chunkId: "i", outputLatencyMs: "n" },  // this chunk became audible

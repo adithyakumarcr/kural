@@ -112,3 +112,25 @@ Claude works); push the branch and open a PR at the end.
 
 - `feature/voice-mode` (Stage 1 and 3), `feature/voice-mode-track-a|b|c` (Stage 2, in their own worktrees). The earlier
   local branch `voice-mode` (hard reset to `main` at Adithya's request) is left alone.
+
+## D13 — Contract change A1: the pause fixture, not the threshold
+
+- **Choice.** `pause.wav` had a 2.85 s pause (2.2 s of the recording + 1.0 s added + the recording's own pause), longer
+  than the default `turn.silenceMs` 2400, so E3 split it. The spec's E3 is a 2-second thinking pause, so the fixture was
+  remade with 0.35 s added (a real 2.2 s pause) and the default stays 2400 (a longer default makes every turn Smart Turn
+  calls unfinished wait longer). The Python test lost its expectedFailure mark; the test that assumed a split now checks
+  that the pause is bridged in one utterance.
+- **Reverse.** Set the default to 3000 and remake the fixture with 1.0 s.
+
+## D14 — Contract change C1: the browser's audio processing in `mic_ready`
+
+- **Choice.** Accepted: `mic_ready` may carry `processing` (the track's applied echoCancellation, noiseSuppression,
+  autoGainControl, sampleRate), logged by the conductor, so a support log shows whether the browser's echo canceller was on.
+
+## D15 — A voice job never runs in Auto
+
+- **Choice.** While a job voice mode started runs (`tab.voiceJob`), the chat's permission check treats Auto as Agent:
+  commands and outside files ask (by voice and on the card). The spec: risky actions are confirmed by voice before they
+  run; in Auto nothing would ask, and nobody may be looking at the screen. Kural's own rules are otherwise unchanged
+  (Plan/Ask stay stricter; "Allow all" given on a card still applies).
+- **Reverse.** Remove the line in `onPermission` (lib/chat/index.js).

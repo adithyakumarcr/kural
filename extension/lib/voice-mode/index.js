@@ -27,11 +27,15 @@ class VoiceMode {
     this.session = null;   // {tabId, pane, conductor, helper, talker, bridge, history, inject}
     this.installing = null;
     this.control = e2e.start(this.testCommands(), log);
-    context.subscriptions.push(
+  }
+
+  // Its commands and settings watch (the chat's register() adds them).
+  register() {
+    return [
       vscode.commands.registerCommand("kural.voiceMode.toggle", () => this.toggleFromKey()),
       vscode.commands.registerCommand("kural.voiceMode.diagnostics", () => this.showDiagnostics()),
       vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("kural.voiceMode") && this.session) this.reconfigure(); }),
-    );
+    ];
   }
 
   settings() {

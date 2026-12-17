@@ -5,7 +5,8 @@
 // CSP, script-src 'nonce-…' only, can't load an AudioWorklet module) through a muted gain to the speakers (a
 // ScriptProcessor that isn't connected never runs), and frames of exactly 512 samples (32 ms, one Silero window):
 //   send("audio_frame", {seq, pcm: Int16Array})   seq counts the frames sent since open(), from 0, without gaps
-//   send("mic_ready", {sampleRate, device})       sampleRate: what the microphone delivers (before any resampling)
+//   send("mic_ready", {sampleRate, device, processing})  sampleRate: what the microphone delivers (before any resampling);
+//                                                 processing: the browser's echo cancellation etc. as applied (C1)
 //   send("mic_error", {code, message})            NotAllowedError, NotFoundError, …, DeviceLost
 // make(d), d = {getUserMedia(constraints), AudioContext, enumerateDevices?, onDeviceChange?(fn) → unsubscribe,
 //   send(type, fields), now(), log?}. Returns {open, close, muted, level, active, settings}.
@@ -129,7 +130,9 @@
           if (S.deviceId && d.onDeviceChange && d.enumerateDevices) S.offDevice = d.onDeviceChange(() => checkDevice(my));
           const settings = (track && track.getSettings && track.getSettings()) || {};
           const device = (track && track.label) || S.deviceId || "default";
-          d.send("mic_ready", { sampleRate: settings.sampleRate || rate, device });
+          const processing = {};
+          for (const k of ["echoCancellation", "noiseSuppression", "autoGainControl", "sampleRate"]) if (settings[k] !== undefined) processing[k] = settings[k];
+          d.send("mic_ready", { sampleRate: settings.sampleRate || rate, device, processing });
           return { sampleRate: rate, device, resampling: !!S.rs };
         } catch (e) {
           if (stream) stopTracks(stream);

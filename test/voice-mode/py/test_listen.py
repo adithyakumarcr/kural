@@ -89,27 +89,26 @@ class TestListen(unittest.TestCase):
             partial_at = [a for (t, _f, a, _w) in rec.events if t == "transcript_partial"]
             self.assertTrue(on[0] < partial_at[0] < off[0], f"{name}: a partial while still speaking")
 
-    @unittest.expectedFailure
     def test_pause_one_turn_default_thresholds(self):
-        """E3 with the defaults. Known gap (docs/voice/PROGRESS.md, Track A; CONTRACT-CHANGES.md): the fixture's pause is
-        2.85 s of silence by the VAD (2.59 s → 5.44 s; "2.2 s" of JFK plus 1.0 s inserted), longer than turn.silenceMs
-        2400. Smart Turn does call it unfinished (p 0.24), so the turn ends on silence, not early. If this starts
-        passing (the fixture or the default changed), drop the expectedFailure."""
+        """E3 with the defaults: a real 2.2 s mid-sentence pause (pause.wav; the fixture was remade after contract change
+        A1: it used to be 2.85 s, longer than turn.silenceMs 2400) stays one turn."""
         rec = run("pause.wav")
         self.assertEqual(len(rec.of("turn_end")), 1, [f["text"] for f in rec.of("turn_end")])
 
     def test_pause_waits_for_silence_not_smart(self):
-        """With the defaults the pause can't be bridged (above), but it isn't cut short either: Smart Turn says
-        "unfinished", so the first turn ends at turn.silenceMs, not at quickMs."""
+        """The pause isn't cut short: Smart Turn calls "And so my fellow Americans," unfinished, so no turn ends at
+        quickMs; the speech after the pause continues the same utterance and the one turn has the whole sentence."""
         rec = run("pause.wav")
-        first = rec.of("turn_end")[0]
-        self.assertIn("fellow americ", words(first["text"]))
-        self.assertEqual(first["reason"], "silence")
-        self.assertLess(first["prob"], 0.8)
-        self.assertGreaterEqual(first["silenceMs"], 2400)
+        ends = rec.of("turn_end")
+        self.assertEqual(len(ends), 1, [f["text"] for f in ends])
+        w = words(ends[0]["text"])
+        self.assertIn("fellow americ", w)
+        self.assertIn("for your country", w)
+        self.assertEqual({f["utt"] for f in rec.of("vad")}, {ends[0]["utt"]}, "one utterance across the pause")
+        self.assertGreater(sum(1 for f in rec.of("vad") if f["speaking"]), 1, "vad speaking:true again after the pause")
 
     def test_pause_one_turn_with_longer_silence(self):
-        """The same recording with turn.silenceMs 3000 (longer than its 2.85 s pause): one turn, the whole sentence."""
+        """The same recording with turn.silenceMs 3000: still one turn, the whole sentence."""
         rec = run("pause.wav", turn={"silenceMs": 3000})
         ends = rec.of("turn_end")
         self.assertEqual(len(ends), 1, [f["text"] for f in ends])

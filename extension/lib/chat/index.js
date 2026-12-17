@@ -292,6 +292,7 @@ class ChatView {
       vscode.commands.registerCommand("kural.chat.closeTab", () => this.closeTab(this.activeId)),
       // (Ctrl+Alt+V: the mic of the chat you're in; the page starts or stops recording.)
       vscode.commands.registerCommand("kural.chat.voice", () => { const p = this.cur(); if (p) this.postTo(p, { type: "voiceToggle" }); }),
+      ...this.voiceMode.register(),
       vscode.commands.registerCommand("kural.chat.moveToPanel", (uri) => this.moveToPanel(uri)),
       vscode.commands.registerCommand("kural.reloadSetup", () => this.setupChanged("reload asked for")),
       // (Internal: lib/account.js, when you log out, log in again or switch an AI's account.)

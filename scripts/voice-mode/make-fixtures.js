@@ -74,9 +74,10 @@ function wav(file, f) {
     "delete.wav": [silence(0.6), await say("Please delete the old notes file."), silence(1.6)],
   };
   // A real thinking pause: the voice's sentences always end in a falling, finished tone, so the pause is cut into a real
-  // recording (test/fixtures/voice/jfk.wav, public domain): "And so my fellow Americans," then 2.2 s of silence, then the rest.
+  // recording (test/fixtures/voice/jfk.wav, public domain): "And so my fellow Americans," then the recording's own pause
+  // made 2.2 s long (0.35 s added), then the rest.
   const jfk = readWav(path.join(__dirname, "../../test/fixtures/voice/jfk.wav"));
-  S["pause.wav"] = [silence(0.4), jfk.subarray(0, Math.round(2.2 * RATE)), silence(1.0), jfk.subarray(Math.round(2.2 * RATE)), silence(1.4)];
+  S["pause.wav"] = [silence(0.4), jfk.subarray(0, Math.round(2.2 * RATE)), silence(0.35), jfk.subarray(Math.round(2.2 * RATE)), silence(1.4)];
   fs.mkdirSync(OUT, { recursive: true });
   const manifest = {};
   const only = process.argv.slice(3);
