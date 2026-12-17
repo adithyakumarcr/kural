@@ -165,6 +165,9 @@ class Conductor {
   turn(turnId) {
     let t = this.turns.get(turnId);
     if (!t) {
+      // (The helper makes speech one request at a time across turns: anything an older turn still has queued would
+      // hold up this turn's first chunk.)
+      for (const [id, old] of this.turns) if (id < turnId && !old.cancelled && !old.sentEnd) { old.cancelled = true; this.helper.cancel(id); }
       t = { chunker: this.makeChunker(), nextChunk: 0, asked: new Set(), answered: new Set(), talkerDone: false, sentEnd: false, firstAudio: false, cancelled: false };
       this.turns.set(turnId, t);
       for (const id of this.turns.keys()) if (id < turnId - 3) this.turns.delete(id);
@@ -206,7 +209,7 @@ class Conductor {
     const chunkId = turn.nextChunk++;
     turn.asked.add(chunkId);
     if (chunkId === 0 && turn.rec) turn.rec.first_chunk = this.now();
-    this.post("assistant_text", { turnId, chunkId, text: String(piece.text || spoken) });
+    this.post("assistant_text", { turnId, chunkId, text: spoken });   // (the caption is what's said: a code piece's text is the code)
     this.helper.speak({ turnId, chunkId, text: spoken, first: chunkId === 0, speed: this.settings().speed || 1 });
   }
 

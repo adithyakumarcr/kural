@@ -110,7 +110,7 @@ class VoiceMode {
     const { History } = require("./history");
     const paths = this.env.paths(st.sttModel);
     const helper = new HelperClient({ python: paths.python, log: this.log });
-    const talker = new Talker({ model: () => this.settings().talkerModel, log: this.log, cwd: () => os.tmpdir() });
+    const talker = new Talker({ model: () => this.settings().talkerModel, log: this.log, cwd: () => this.chat.root() || os.tmpdir() });
     const history = new History();
     const bridge = new Bridge({ chat: this.chatFace(), tabId: tab.id, log: this.log });
     const s = { tabId: tab.id, pane, helper, talker, history, bridge, inject, frames: 0 };
