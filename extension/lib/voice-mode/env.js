@@ -125,6 +125,8 @@ class VoiceEnv {
       await fs.promises.rm(path.join(this.dir, "download"), { recursive: true, force: true });
     }
     onProgress({ phase: "downloading", pct: 45, what: "models" });
+    // (The listening models sit in subfolders, faster-whisper-<model>/ and smart-turn/: Assets makes only its own folder.)
+    for (const f of listenFiles(sttModel)) await fs.promises.mkdir(path.dirname(path.join(this.models, "listen", f.file)), { recursive: true, mode: 0o700 });
     await this.listenAssets(sttModel).download({ signal, onProgress: (got, total) => onProgress({ phase: "downloading", pct: 45 + Math.floor(got * 25 / total), what: "speech models" }) });
     await this.voiceAssets().download({ signal, onProgress: (got, total) => onProgress({ phase: "downloading", pct: 70 + Math.floor(got * 30 / total), what: "the voice" }) });
     onProgress({ phase: "ready", pct: 100 });
