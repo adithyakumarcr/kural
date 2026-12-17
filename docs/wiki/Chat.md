@@ -110,6 +110,8 @@ your next message, because which tools the model has is fixed when it starts.
 - **@** mentions a file in your sentence.
 - **Enhance prompt** (the wand beside Send): turns a rough request into a clear prompt before you send it. See
   [Enhance prompt](#enhance-prompt) below.
+- **Voice mode** (the button left of the mic, **Ctrl+Alt+Shift+V**): talk with Claude out loud, hands-free. See
+  [[Voice Mode]].
 - **Voice** (the mic beside the wand, **Ctrl+Alt+V**): talk instead of typing. See [Voice input](#voice-input) below.
 - **Listen** (the speaker under a finished answer): Kural explains the answer out loud. See [Listen](#listen) below.
 - **/** at the start of your message lists your skills and commands (Claude models): your plugins' skills, such as

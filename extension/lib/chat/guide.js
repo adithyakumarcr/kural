@@ -74,6 +74,22 @@ model on their computer (Ollama, offline, no account). Features and how to use t
   ChatGPT set up, Listen is greyed out). The walkthrough's text is kept with the answer, so listening again is instant and
   asks no AI; the audio isn't saved. One answer at a time; the sound plays only where you clicked; showing another chat
   there stops it. English only. Linux x64, Apple Silicon Macs and Windows x64.
+  Voice mode (the button just left of the mic, or Ctrl+Alt+Shift+V / Cmd+Alt+Shift+V; a Claude chat only): a spoken
+  conversation with Claude. Just talk and pause: Kural hears when you start and stop (natural pauses and "um" don't cut
+  you off), answers out loud about a second later, short and spoken, and keeps listening until you end it (the button,
+  Esc in the chat, or the key again). Talk over it to interrupt: its voice dips at once and stops when you say real
+  words ("mm-hmm", a cough or typing don't stop it), and it remembers only what you actually heard. Real work (reading or
+  changing files, commands) is handed to this chat's Claude as a message: Kural says it started, you can go on talking,
+  it says when it's done, and code and diffs stay on screen, never read out. Anything the chat would ask about (a
+  command, a file outside the project) is asked by voice ("Claude Code wants to … Go ahead?"): only a clear yes allows
+  it, the card in the chat can be clicked too, and a voice job never runs in Auto (it asks like Agent). A bar above the
+  box always shows whether it's listening (with the microphone's level), what it heard and what it's saying, the job,
+  Stop job, and Allow / Don't allow while it waits for an answer. Listening (Whisper, Silero, Smart Turn) and the voice
+  (Supertonic, the same as Listen's) run on this computer; only the words go to Claude (Haiku talks by default:
+  kural.voiceMode.talker.model). The first start asks to download its own Python and models (about 700 MB, once, less
+  if you use Listen; nothing system-wide). Settings: kural.voiceMode.* (push-to-talk mode, microphone, speed, the
+  longest pause, how long to talk over it, the speech model). "Kural: Voice Mode Diagnostics" shows the last turns'
+  timings. English only; Linux x64 first (Apple Silicon Macs and Windows x64 should work, not yet tried).
   "/" at the start of the message or after a space lists your skills and commands (Claude models with "Use my Claude Code setup" on: your
   plugins' skills such as Superpowers' superpowers:brainstorming, your own, and Claude Code's like /code-review); type
   to filter, Tab or Enter puts it in, then add what it's for and send.
