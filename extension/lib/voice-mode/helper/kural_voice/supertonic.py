@@ -64,12 +64,12 @@ def parts(text):
 
 class Supertonic:
     def __init__(self, folder, voice="F1", threads=4, seed=None):
-        import onnxruntime as ort
-
+        # (The files first: a missing voice says so even where ONNX Runtime isn't installed yet.)
         self.folder = folder
         missing = [f for f in list(FILES.values()) + [f"{voice}.json"] if not os.path.exists(os.path.join(folder, f))]
         if missing:
             raise FileNotFoundError(f"the voice's files are missing in {folder}: {', '.join(missing)}")
+        import onnxruntime as ort
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = max(1, int(threads))
         opts.inter_op_num_threads = 1
