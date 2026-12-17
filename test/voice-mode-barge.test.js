@@ -237,5 +237,165 @@ check("random event streams: one duck before any unduck/interrupt, never two int
   }
 });
 
-if (failed) { console.error(`${failed} failed`); process.exit(1); }
-console.log("voice-mode-barge: ALL PASS");
+// ---- E4 and E5 in miniature: the machine + the real BargePolicy + the real History, with FakeHelper's events ----
+// A small loop of this test's own (not the conductor: Stage 3 writes that), wired the way the conductor should be:
+//   helper vad      → machine user_speech, then barge.vad(ev, now) → actions
+//   helper partial  → barge.partial(text, now) → actions
+//   helper turn_end → barge.partial(text, now) (the final transcript) → actions, then machine turn_end
+//   helper audio    → history.addChunk(turnId, chunkId, text, wordTimings), page audio_chunk; the first → first_audio_ready
+//   barge duck/unduck → page duck/unduck at once · barge interrupt → machine interrupt
+//   the machine entering SPEAKING → barge.speaking(turnId) + helper.setSpeaking(true); leaving it → speaking(null) + false
+//   effects: history_user/_retract_user/_assistant/_truncate → History; talker_start → a scripted talker that speaks
+//   its chunks through helper.speak; talker_cancel/tts_cancel → helper.cancel; playback_stop → page stop_playback
+const { step, initial } = require("../extension/lib/voice-mode/machine");
+const { History } = require("../extension/lib/voice-mode/history");
+const { FakeHelper } = require("./voice-mode/fakes");
+
+function miniLoop(replies) {
+  const helper = new FakeHelper({ ttsMs: 2 }), barge = new BargePolicy(), history = new History();
+  const L = { helper, barge, history, ctx: initial(), now: 0, page: [], effects: [], firstAudio: new Set() };
+  const toPage = (type, fields) => L.page.push({ type, at: L.now, ...fields });
+  const applyBarge = (acts) => {
+    for (const a of acts) {
+      if (a.type === "duck") toPage("duck", { turnId: a.turnId, level: a.level, rampMs: a.rampMs });
+      else if (a.type === "unduck") toPage("unduck", { turnId: a.turnId, rampMs: a.rampMs });
+      else if (a.type === "interrupt") fire({ type: "interrupt", turnId: a.turnId });
+    }
+  };
+  const run = (e) => {
+    L.effects.push(e);
+    switch (e.type) {
+      case "helper_start": helper.start({ engines: "fake" }); break;
+      case "history_user": history.addUser(e.text); break;
+      case "history_retract_user": history.retractUser(); break;
+      case "history_assistant":
+        if (e.heard === "all") history.heardAll(e.turnId);
+        else history.truncate(e.turnId, 0, 0);   // (no bookmark in this loop: nothing counted as heard)
+        break;
+      case "history_truncate": history.truncate(e.turnId, e.heardUpToChunk, e.heardUpToMs); break;
+      case "talker_start": {
+        const chunks = replies[e.text] || ["Okay."];
+        chunks.forEach((text, chunkId) => helper.speak({ turnId: e.turnId, chunkId, text, first: chunkId === 0 }));
+        fire({ type: "talker_done", turnId: e.turnId });
+        break;
+      }
+      case "talker_cancel": case "tts_cancel": helper.cancel(e.turnId); break;
+      case "playback_stop": toPage("stop_playback", { turnId: e.turnId, fadeMs: 80, reason: e.reason }); break;
+      case "end_of_turn": toPage("end_of_turn", { turnId: e.turnId }); break;
+      default: break;
+    }
+  };
+  const fire = (ev) => {
+    const was = L.ctx.state;
+    const r = step(L.ctx, ev);
+    L.ctx = r.ctx;
+    if (was !== "SPEAKING" && L.ctx.state === "SPEAKING") { applyBarge(barge.speaking(L.ctx.turnId)); helper.setSpeaking(true); }
+    if (was === "SPEAKING" && L.ctx.state !== "SPEAKING") { barge.speaking(null); helper.setSpeaking(false); }
+    for (const e of r.effects) run(e);
+  };
+  helper.on("vad", (p) => { fire({ type: "user_speech", speaking: p.speaking }); applyBarge(barge.vad(p, L.now)); });
+  helper.on("partial", (p) => applyBarge(barge.partial(p.text, L.now)));
+  helper.on("turn_end", (p) => { applyBarge(barge.partial(p.text, L.now)); fire({ type: "turn_end", text: p.text }); });
+  helper.on("audio", (a) => {
+    history.addChunk(a.turnId, a.chunkId, a.text, a.wordTimings);
+    toPage("audio_chunk", { turnId: a.turnId, chunkId: a.chunkId, text: a.text });
+    if (!L.firstAudio.has(a.turnId)) { L.firstAudio.add(a.turnId); fire({ type: "first_audio_ready", turnId: a.turnId }); }
+  });
+  L.fire = fire;
+  L.at = (ms) => { L.now = ms; applyBarge(barge.tick(ms)); };   // the conductor's ~50 ms tick
+  L.vad = (speaking, ms) => { L.now = ms; helper.emit("vad", { utt: 1, speaking, atMs: ms }); };
+  L.partial = (text, ms) => { L.now = ms; helper.emit("partial", { utt: 1, text }); };
+  L.turnEnd = (text, ms) => { L.now = ms; helper.emit("turn_end", { utt: 1, text, silenceMs: 300, reason: "smart" }); };
+  L.pageTypes = () => L.page.map((p) => p.type);
+  return L;
+}
+
+const until = async (fn, ms = 2000) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error("timed out"); await new Promise((r) => setTimeout(r, 2)); } };
+const REPLY = { "explain the build": ["First, it fetches the source.", "Then it applies the patches in order.", "Finally it builds the app."] };
+
+async function speakingTurn() {
+  const L = miniLoop(REPLY);
+  L.fire({ type: "voice_enabled" });
+  L.turnEnd("explain the build", 0);
+  assert.strictEqual(L.ctx.state, "THINKING");
+  await until(() => L.history.pending(1).length === 3);
+  assert.strictEqual(L.ctx.state, "SPEAKING");
+  assert.deepStrictEqual(L.helper.calls.filter((c) => c[0] === "setSpeaking").map((c) => c[1]), [true]);
+  return L;
+}
+
+(async () => {
+  const acheck = async (name, fn) => { try { await fn(); console.log("ok  ", name); } catch (e) { failed++; console.error("FAIL", name, e.stack); } };
+
+  await acheck("E4 in miniature: 'wait, stop' over Kural → duck at once, interrupt, history keeps only what was heard", async () => {
+    const L = await speakingTurn();
+    L.at(950);
+    L.vad(true, 1000);
+    // the duck reaches the page within the vad event itself (no delay in the policy)
+    assert.deepStrictEqual(L.page.filter((p) => p.type === "duck"), [{ type: "duck", at: 1000, turnId: 1, level: 0.2, rampMs: 60 }]);
+    L.at(1050); L.partial("wait", 1100); L.at(1150); L.at(1200); L.at(1250);
+    assert.strictEqual(L.ctx.state, "SPEAKING", "a real word before 300 ms waits");
+    L.partial("wait, stop", 1320);
+    assert.strictEqual(L.ctx.state, "INTERRUPTED");
+    const stop = L.page.find((p) => p.type === "stop_playback");
+    assert.deepStrictEqual(stop, { type: "stop_playback", at: 1320, turnId: 1, fadeMs: 80, reason: "interrupt" });
+    assert.ok(L.helper.cancelled.has(1), "the voice drops the rest of the turn");
+    assert.deepStrictEqual(L.helper.calls.filter((c) => c[0] === "setSpeaking").map((c) => c[1]), [true, false]);
+    // the page's bookmark: 65 ms into chunk 1 (FakeHelper's words last 30 ms: "Then" 0-30, "it" 30-60, "applies" 60-90)
+    L.fire({ type: "playback_stopped", turnId: 1, heardUpToChunk: 1, heardUpToMs: 65, reason: "interrupt" });
+    assert.strictEqual(L.ctx.state, "LISTENING");
+    assert.deepStrictEqual(L.history.messages(), [{ role: "user", text: "explain the build" },
+      { role: "assistant", text: "First, it fetches the source. Then it —", cut: true }]);
+    // the rest of what you said is your next turn; the policy is quiet now
+    L.vad(false, 1600); L.at(1700); L.at(2000);
+    assert.ok(!L.pageTypes().includes("unduck"), "no unduck after the stop");
+    L.turnEnd("wait, stop. Just tell me how long it takes.", 2100);
+    assert.strictEqual(L.ctx.state, "THINKING");
+    assert.deepStrictEqual(L.history.messages().map((m) => m.role), ["user", "assistant", "user"]);
+    assert.ok(!L.effects.some((e) => e.type === "dropped_turn"));
+  });
+
+  await acheck("E4, the transcript ending before the bookmark arrives: the turn waits for it, history stays in order", async () => {
+    const L = await speakingTurn();
+    L.vad(true, 1000); L.partial("hold on", 1350);
+    assert.strictEqual(L.ctx.state, "INTERRUPTED");
+    L.vad(false, 1500); L.turnEnd("hold on a second", 1600);
+    assert.strictEqual(L.ctx.state, "INTERRUPTED");
+    L.fire({ type: "playback_stopped", turnId: 1, heardUpToChunk: 0, heardUpToMs: 100, reason: "interrupt" });
+    // chunk 0 "First, it fetches the source." words end at 30, 60, 90 … → "First, it fetches" by 100 ms
+    assert.deepStrictEqual(L.history.messages(), [{ role: "user", text: "explain the build" },
+      { role: "assistant", text: "First, it fetches —", cut: true }, { role: "user", text: "hold on a second" }]);
+    assert.strictEqual(L.ctx.state, "THINKING");
+  });
+
+  await acheck("E5 in miniature: 'mm-hmm' over Kural → duck, unduck, no interrupt; the whole turn is kept after playback_finished", async () => {
+    const L = await speakingTurn();
+    L.vad(true, 1000);
+    L.at(1050); L.partial("Mm-hmm.", 1200); L.at(1250); L.at(1300);
+    L.vad(false, 1400);
+    for (let t = 1450; t <= 3000; t += 50) L.at(t);
+    L.turnEnd("Mm-hmm.", 1700);
+    assert.deepStrictEqual(L.page.filter((p) => p.type === "duck" || p.type === "unduck").map((p) => [p.type, p.at]), [["duck", 1000], ["unduck", 1400]]);
+    assert.ok(!L.pageTypes().includes("stop_playback"));
+    assert.strictEqual(L.ctx.state, "SPEAKING");
+    assert.ok(L.effects.some((e) => e.type === "dropped_turn" && e.text === "Mm-hmm."), "the backchannel isn't a turn");
+    L.fire({ type: "playback_finished", turnId: 1 });
+    assert.strictEqual(L.ctx.state, "LISTENING");
+    assert.deepStrictEqual(L.history.messages(), [{ role: "user", text: "explain the build" },
+      { role: "assistant", text: "First, it fetches the source. Then it applies the patches in order. Finally it builds the app." }]);
+    assert.deepStrictEqual(L.helper.calls.filter((c) => c[0] === "setSpeaking").map((c) => c[1]), [true, false]);
+  });
+
+  await acheck("E5 with a cough (no transcript at all): duck, unduck after the grace time, the turn plays on", async () => {
+    const L = await speakingTurn();
+    L.vad(true, 1000); L.at(1050); L.at(1100); L.vad(false, 1150);
+    for (let t = 1200; t <= 2500; t += 50) L.at(t);
+    assert.deepStrictEqual(L.page.filter((p) => p.type === "duck" || p.type === "unduck").map((p) => [p.type, p.at]), [["duck", 1000], ["unduck", 1400]]);
+    assert.strictEqual(L.ctx.state, "SPEAKING");
+    L.fire({ type: "playback_finished", turnId: 1 });
+    assert.strictEqual(L.history.messages()[1].text.endsWith("builds the app."), true);
+  });
+
+  if (failed) { console.error(`${failed} failed`); process.exit(1); }
+  console.log("voice-mode-barge: ALL PASS");
+})();
