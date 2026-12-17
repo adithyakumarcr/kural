@@ -2,14 +2,15 @@
 silence). Track A of voice mode; the brief is docs/voice/tracks/track-a-listening.md.
 
 Threads: feed() only queues the frame (it runs on the helper's reader thread). One worker thread owns all the state and
-sends every message, so their order is the audio's order; one STT thread runs Whisper, one pass at a time, and hands the
-text back to the worker. Every decision is made in audio time (ms since the first frame), never wall-clock time, so a
-test can feed a recording faster than real time and get the same turns. With config {"sync": true} (tests and the
-benchmark) there are no threads at all: feed() does the work, Whisper included, before it returns.
+sends every message, so their order is the audio's order; Whisper runs on two lanes (threads), one for partials and one
+for finals, and hands the text back to the worker. Every decision is made in audio time (ms since the first frame),
+never wall-clock time, so a test can feed a recording faster than real time and get the same turns. With config
+{"sync": true} (tests) there are no threads at all: feed() does the work, Whisper included, before it returns.
 
 An utterance: speech starts (Silero over `vad.threshold` for `vad.minSpeechMs`) → `vad speaking:true` with ~300 ms of
 audio before it kept → partial transcripts every ~400 ms (~250 ms while Kural talks) → silence: a speculative final pass
-starts after 96 ms (often done by the time it's needed), `vad speaking:false` after `vad.endSilenceMs` and Smart Turn
+starts after 64 ms (`stt.earlyFinalMs`; often done by the time it's needed, and only a partial if the speech goes on),
+`vad speaking:false` after `vad.endSilenceMs` and Smart Turn
 listens to the utterance → `turn_end` at `turn.quickMs` of silence when Smart Turn says finished and the words don't
 trail off, else at `turn.silenceMs`. Speech that comes back first continues the same utterance.
 """
@@ -55,7 +56,8 @@ class Settings:
         self.compute_type = str(stt.get("computeType") or "int8")
         self.partial_ms = _num(stt, "partialMs", 400.0)
         self.partial_fast_ms = _num(stt, "partialFastMs", 250.0)
-        self.early_ms = _num(stt, "earlyFinalMs", 96.0)
+        self.early_ms = _num(stt, "earlyFinalMs", 64.0)
+        self.lanes = 2 if int(_num(stt, "lanes", 2)) >= 2 else 1
         self.vad_threshold = _num(vad, "threshold", 0.5)
         self.min_speech_ms = _num(vad, "minSpeechMs", 96.0)
         self.end_silence_ms = _num(vad, "endSilenceMs", 250.0)
@@ -79,13 +81,60 @@ class _Job:
         self.text, self.ms, self.done, self.started, self.finish = None, 0.0, None, time.monotonic(), None
 
 
+class _Lane:
+    """One thread running Whisper passes one after another, holding at most one waiting job (a newer one replaces it).
+    Two lanes by default, partials and finals, on two CTranslate2 workers: a final never waits behind a partial that
+    started just before the speech ended (that wait was ~half a pass, often 150 ms, of the delay after you stop)."""
+
+    def __init__(self, name, run, out):
+        self.cv = threading.Condition()
+        self.next = None
+        self.running = False
+        self.stopped = False
+        self.run, self.out = run, out
+        threading.Thread(target=self._loop, name=f"listen-{name}", daemon=True).start()
+
+    def put(self, job):
+        """→ True when it replaced a waiting job (which then never runs)."""
+        with self.cv:
+            dropped, self.next = self.next, job
+            self.cv.notify()
+        return dropped is not None
+
+    def idle(self):
+        with self.cv:
+            return self.next is None and not self.running
+
+    def stop(self):
+        with self.cv:
+            self.stopped = True
+            self.cv.notify()
+
+    def _loop(self):
+        while True:
+            with self.cv:
+                while self.next is None and not self.stopped:
+                    self.cv.wait()
+                if self.stopped:
+                    return
+                job, self.next = self.next, None
+                self.running = True
+            self.run(job)
+            with self.cv:
+                self.running = False
+            self.out.put(("stt", job))
+
+
 class Listener(engines.Listener):
     def __init__(self, config, emit):
         super().__init__(config, emit)
         t0 = time.monotonic()
         self.s = Settings(config)
         self.vad = SileroVAD(self.s.silero_path)
-        self.stt = Transcriber(self.s.model_dir, self.s.model, self.s.threads, self.s.compute_type, self.s.language)
+        # stt.threads is listening's whole budget: with two lanes (partials, finals) each pass gets half
+        lanes = 1 if self.s.sync else self.s.lanes
+        per = self.s.threads if lanes == 1 else max(2, self.s.threads // 2)
+        self.stt = Transcriber(self.s.model_dir, self.s.model, per, self.s.compute_type, self.s.language, workers=lanes)
         self.smart = None
         if self.s.smart_turn:
             try:
@@ -97,7 +146,7 @@ class Listener(engines.Listener):
             self.smart.prob(np.zeros(RATE, dtype=np.float32))
         self.load_ms = round((time.monotonic() - t0) * 1000)
         self.emit("log", level="info", msg=f"listening ready in {self.load_ms} ms: faster-whisper {self.s.model} "
-                  f"({self.s.threads} threads, {self.s.compute_type}), Silero v6, "
+                  f"({lanes} x {per} threads, {self.s.compute_type}), Silero v6, "
                   f"{'Smart Turn v3.2' if self.smart else 'silence only'}")
         self.fast = False
         self.audio_ms = 0.0
@@ -105,18 +154,16 @@ class Listener(engines.Listener):
         self.next_utt = 1
         self.pending = []                            # finished utterances (push-to-talk, max) waiting for their text
         self.inflight = 0                            # Whisper passes launched and not handled yet
-        self.stt_running = False
         self._close_utterance()
         self.q = None
+        self.lanes = {}
         if not self.s.sync:
             self.q = queue.Queue()
-            self.stt_cv = threading.Condition()
-            self.stt_next = None
-            self.stt_stop = False
+            run = lambda job: self._run_job(job)  # noqa: E731 (late-bound: the benchmark wraps _run_job)
+            final = _Lane("final", run, self.q)
+            self.lanes = {"final": final, "partial": _Lane("partial", run, self.q) if lanes > 1 else final}
             self.worker = threading.Thread(target=self._work, name="listen", daemon=True)
-            self.stt_thread = threading.Thread(target=self._stt_loop, name="listen-stt", daemon=True)
             self.worker.start()
-            self.stt_thread.start()
 
     # ── the interface (called on the helper's reader thread) ───────────────────────────────────────────────
 
@@ -150,9 +197,8 @@ class Listener(engines.Listener):
     def close(self):
         if self.q is not None:
             self.q.put(None)
-            with self.stt_cv:
-                self.stt_stop = True
-                self.stt_cv.notify()
+            for lane in set(self.lanes.values()):
+                lane.stop()
 
     def drain(self, timeout=30.0):
         """Tests: wait until every queued frame and Whisper pass has been handled."""
@@ -164,8 +210,7 @@ class Listener(engines.Listener):
             self.q.put(("cmd", done.set))
             if not done.wait(max(0.0, end - time.monotonic())):
                 return False
-            with self.stt_cv:
-                idle = self.stt_next is None and not self.stt_running
+            idle = all(lane.idle() for lane in self.lanes.values())
             if idle and self.q.empty() and self.inflight == 0:
                 return True
             time.sleep(0.005)
@@ -190,20 +235,6 @@ class Listener(engines.Listener):
                 traceback.print_exc()
                 self.emit("error", code="listen_failed", message=str(e)[:500])
 
-    def _stt_loop(self):
-        while True:
-            with self.stt_cv:
-                while self.stt_next is None and not self.stt_stop:
-                    self.stt_cv.wait()
-                if self.stt_stop:
-                    return
-                job, self.stt_next = self.stt_next, None
-                self.stt_running = True
-            self._run_job(job)
-            with self.stt_cv:
-                self.stt_running = False
-            self.q.put(("stt", job))
-
     def _run_job(self, job):
         try:
             job.text, job.ms = self.stt.transcribe(job.audio)
@@ -215,20 +246,23 @@ class Listener(engines.Listener):
         job.audio = None
 
     def _launch(self, job):
-        """Start a Whisper pass. One runs at a time: a final replaces a partial that hasn't started yet."""
+        """Start a Whisper pass on its lane (see _Lane); a newer job replaces one still waiting there."""
         self.inflight += 1
         if self.q is None:
             self._run_job(job)
             self._on_stt(job)
             return
-        with self.stt_cv:
-            dropped, self.stt_next = self.stt_next, job
-            self.stt_cv.notify()
-        if dropped is not None:
+        lane = self.lanes[job.kind]
+        if job.kind == "final" and not lane.idle() and self.lanes["partial"].idle():
+            lane = self.lanes["partial"]  # (the final lane is busy with a pass the speech outran: don't wait for it)
+        if lane.put(job):
             self.inflight -= 1
 
-    def _stt_busy(self):
-        return self.inflight > 0
+    def _partial_busy(self):
+        """Partials are latest-wins: skip one while the previous is still running (or waiting)."""
+        if self.q is None:
+            return False
+        return not self.lanes["partial"].idle()
 
     def _handle(self, item):
         kind = item[0]
@@ -302,7 +336,7 @@ class Listener(engines.Listener):
                 self.peak = max(self.peak, rms)
             silence = self.audio_ms - self.last_speech_ms
             if silence == 0:
-                if self.audio_ms >= self.next_partial and not self._stt_busy():
+                if self.audio_ms >= self.next_partial and not self._partial_busy():
                     self._partial()
             elif silence >= s.end_silence_ms:
                 self._vad_end()

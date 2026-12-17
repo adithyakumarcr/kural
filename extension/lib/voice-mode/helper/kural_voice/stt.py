@@ -47,19 +47,28 @@ def resolve_model_dir(model_dir, model="base.en"):
 
 
 class Transcriber:
-    def __init__(self, model_dir, model="base.en", threads=None, compute_type="int8", language="en"):
+    def __init__(self, model_dir, model="base.en", threads=None, compute_type="int8", language="en", workers=1):
         from faster_whisper import WhisperModel
 
         self.model_name = model
         self.dir = resolve_model_dir(model_dir, model)
         self.threads = int(threads or default_threads())
         self.language = language or "en"
+        self.workers = max(1, int(workers))
+        # (workers: passes that may run at the same time, each on `threads` threads; CTranslate2 keeps one replica each)
         self.model = WhisperModel(self.dir, device="cpu", compute_type=compute_type or "int8", cpu_threads=self.threads,
-                                  num_workers=1, local_files_only=True)
+                                  num_workers=self.workers, local_files_only=True)
 
     def warm(self):
-        """The first pass is slower (memory, caches): pay for it at start, not on the first sentence."""
-        self.transcribe(np.zeros(RATE_WARM, dtype=np.float32))
+        """The first pass is slower (memory, caches): pay for it at start, on every worker, not on the first sentence."""
+        import threading
+
+        quiet = np.zeros(RATE_WARM, dtype=np.float32)
+        runs = [threading.Thread(target=self.transcribe, args=(quiet,)) for _ in range(self.workers)]
+        for t in runs:
+            t.start()
+        for t in runs:
+            t.join()
 
     def transcribe(self, audio):
         """audio: float32 at 16 kHz → (text, ms). Greedy, no timestamps, no previous text, temperature 0 only (the
