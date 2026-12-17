@@ -236,6 +236,28 @@ class TestRules(unittest.TestCase):
         for t in ("What does the build script do?", "Mm-hmm.", "Yes, go ahead.", "", "Ask what you can do for your country."):
             self.assertFalse(unfinished_text(t), t)
 
+    def test_model_dir_layouts(self):
+        """stt.modelDir: the model's own folder, Kural's download folder (listen-files.js puts each model in
+        faster-whisper-<model>/), or a faster-whisper download_root (development)."""
+        import tempfile
+
+        from kural_voice.stt import resolve_model_dir
+
+        with tempfile.TemporaryDirectory() as d:
+            own = os.path.join(d, "faster-whisper-base.en")
+            os.makedirs(own)
+            open(os.path.join(own, "model.bin"), "w").close()
+            self.assertEqual(resolve_model_dir(own, "base.en"), own)
+            self.assertEqual(resolve_model_dir(d, "base.en"), own)
+            snap = os.path.join(d, "cache", "models--Systran--faster-whisper-tiny.en", "snapshots", "abc")
+            os.makedirs(snap)
+            open(os.path.join(snap, "model.bin"), "w").close()
+            self.assertEqual(resolve_model_dir(os.path.join(d, "cache"), "tiny.en"), snap)
+            with self.assertRaises(FileNotFoundError):
+                resolve_model_dir(d, "small.en")
+            with self.assertRaises(FileNotFoundError):
+                resolve_model_dir(None, "base.en")
+
     def test_noise_kind(self):
         try:
             from kural_voice.stt import noise_kind

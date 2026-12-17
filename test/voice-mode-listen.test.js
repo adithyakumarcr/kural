@@ -38,7 +38,7 @@ function readWav(file) {
         assert.ok(f.name && !path.isAbsolute(f.file) && !f.file.includes(".."));
       }
       assert.ok(files.slice(0, 4).every((f) => f.file.startsWith(`${sttDir(m)}/`) && f.url.includes(`Systran/faster-whisper-${m}/`)));
-      assert.strictEqual(new Set(files.map((f) => f.name)).size, files.length);
+      assert.deepStrictEqual(files.map((f) => f.name), ["sttConfig", "sttModel", "sttTokenizer", "sttVocabulary", "smartTurn"]);
     }
     const st = filesFor("base.en")[4];
     assert.strictEqual(st.sha256, "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f");

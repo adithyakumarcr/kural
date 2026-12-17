@@ -30,23 +30,26 @@ const WHISPER = {
 };
 
 const SMART_TURN = {
-  name: "smart-turn", file: "smart-turn/smart-turn-v3.2-cpu.onnx",
+  name: "smartTurn", file: "smart-turn/smart-turn-v3.2-cpu.onnx",
   url: `${HF}/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx`,
   size: 8679182, sha256: "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f",
 };
 
+const NAMES = { "config.json": "sttConfig", "model.bin": "sttModel", "tokenizer.json": "sttTokenizer", "vocabulary.txt": "sttVocabulary" };
 const STT_MODELS = Object.keys(WHISPER);
-// The folder (inside Kural's voice download folder) that holds one model's files: pass it as config.stt.modelDir.
+// The folder (inside Kural's voice download folder) that holds one model's files.
 const sttDir = (model) => `faster-whisper-${model}`;
 
 // The files for listening with `sttModel` (tiny.en | base.en | small.en), each {name, file, url, size, sha256}; `file`
-// is relative to the download folder. null: no such model.
+// is relative to the download folder. Names: sttConfig, sttModel, sttTokenizer, sttVocabulary, smartTurn, so an Assets'
+// paths() gives .smartTurn for turn.smartTurnPath. stt.modelDir may be the download folder itself or
+// <it>/sttDir(model): the helper accepts both. null: no such model.
 function filesFor(sttModel = "base.en") {
   const w = WHISPER[sttModel];
   if (!w) return null;
   const repo = `${HF}/Systran/faster-whisper-${sttModel}/resolve/${w.commit}`;
   const stt = Object.entries(w.files).map(([f, [size, sha256]]) => ({
-    name: `stt-${f.replace(/\..*$/, "")}`, file: `${sttDir(sttModel)}/${f}`, url: `${repo}/${f}`, size, sha256,
+    name: NAMES[f], file: `${sttDir(sttModel)}/${f}`, url: `${repo}/${f}`, size, sha256,
   }));
   return [...stt, { ...SMART_TURN }];
 }
