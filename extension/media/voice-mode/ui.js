@@ -40,7 +40,8 @@
     async function openMic(m) {
       if (!d.capture) return fail("Voice mode's microphone code is missing from this build.");
       S.mode = m.mode; S.tap = !!m.tap;
-      if (!S.cap) S.cap = d.capture({ getUserMedia: d.media.getUserMedia, AudioContext: d.media.AudioContext, enumerateDevices: d.media.enumerateDevices, send, now: d.now });
+      if (!S.cap) S.cap = d.capture({ getUserMedia: d.media.getUserMedia, AudioContext: d.media.AudioContext, enumerateDevices: d.media.enumerateDevices,
+        onDeviceChange: d.media.onDeviceChange, send, now: d.now });
       try {
         await S.cap.open({ deviceId: m.device || undefined, ptt: m.mode === "pushToTalk" });
         if (m.mode === "pushToTalk") S.cap.muted(true);

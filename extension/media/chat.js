@@ -338,7 +338,8 @@ window.KURAL_CHAT = function (app, port) {
     every: (fn, ms) => setInterval(fn, ms), stopEvery: (id) => clearInterval(id), isMac: /Mac/i.test(navigator.platform || navigator.userAgent),
     capture: window.KURAL_VM_CAPTURE, player: window.KURAL_VM_PLAYER,
     media: { getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c), AudioContext: window.AudioContext,
-      enumerateDevices: () => navigator.mediaDevices.enumerateDevices() } });
+      enumerateDevices: () => navigator.mediaDevices.enumerateDevices(),
+      onDeviceChange: (fn) => { navigator.mediaDevices.addEventListener("devicechange", fn); return () => navigator.mediaDevices.removeEventListener("devicechange", fn); } } });
   const pendingEl = el("div", { class: "answer-slot" });   // "Your answer: … (press Send)" while something is picked (renderPending)
   const composer = el("div", { class: "composer" }, popupEl, queueEl, editBar, enhanceBar, voice.bar, voiceMode.bar, pendingEl, chipsEl, input,
     el("div", { class: "foot" }, attachBtn, modeBtn, modelBtn, el("span", { class: "spacer" }), ctxEl,

@@ -142,6 +142,8 @@ class Conductor {
     this.post("transcript_final", { utt: e.utt, text: e.text });
     this.trace("turn_end", { utt: e.utt, text: this.private(e.text), reason: e.reason, silenceMs: e.silenceMs, sttMs: e.sttMs, prob: e.prob });
     this.pendingLatency = { speech_end: this.utt.speechEndAt, turn_end: now, stt_ms: e.sttMs, reason: e.reason, silence_ms: e.silenceMs };
+    // (The final transcript counts as the last partial: a short "stop it" may only be known now.)
+    if (this.ctx.state === "SPEAKING") this.apply(this.barge.partial(e.text, now));
     if (this.ctx.state === "SPEAKING") this.apply(this.barge.vad({ speaking: false, atMs: 0 }, now));
     this.dispatch({ type: "turn_end", text: e.text });
   }
