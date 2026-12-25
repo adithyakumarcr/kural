@@ -2,6 +2,7 @@
 
 - [[Getting Started]]
 - [[Chat]]
+- [[Voice Mode]]
 - [[Parallel Agents]]
 - [[Fix with Kural]]
 - [[Rules]]

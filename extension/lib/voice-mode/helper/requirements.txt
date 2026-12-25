@@ -1,0 +1,5 @@
+# The voice helper's Python packages (pinned). Kural installs them into its own environment the first time you start
+# voice mode (lib/voice-mode/env.js); scripts/voice-mode/dev-env.sh makes the same environment for development and tests.
+faster-whisper==1.2.1
+onnxruntime==1.32.0
+numpy==2.5.5

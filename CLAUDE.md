@@ -838,6 +838,29 @@ Feature folders; a new feature gets its own file or folder, wired in `extension.
   also runs the helper in Kural's own program; needs `scripts/whisper-wasm/build.sh` and the model in `dist/`),
   `node test/voice-record.live.js` (the page's recording code in headless Chrome with the fake microphone → Whisper),
   `node test/voice-cleanup.live.js` (the tidy-up with real Haiku, ~1 s).
+- **Voice mode** (`lib/voice-mode/`, `media/voice-mode/`, `docs/voice/` = the build's discovery, DECISIONS, PROGRESS and
+  FINAL-REPORT; Adithya, 17 Dec 2026, rebuilt from his spec: real time, interruptible, Claude only). The pure state machine
+  `machine.js` (IDLE/LISTENING/THINKING/SPEAKING/INTERRUPTED + working; every event with an old turnId is stale) is
+  driven by `conductor.js` (no vscode; the latency record per turn); `index.js` = the session (one per window, in the
+  chat it was started from), consent/install, the chat link, settings, the test hooks. The Python helper
+  (`helper/kural_voice/`, `python -m kural_voice`, frames on stdio: `framing.js`/`.py`, messages: `protocol.js` is the
+  spec) does Silero VAD + faster-whisper partials/finals on two lanes + Smart Turn (`listener.py`, Track A) and the voice
+  (Supertonic ported to Python, `tts.py`, first chunk at 4 steps). The talker (`talker.js`) is Haiku through Kural's own
+  `claude` (two warm processes, `/clear` after each turn: Kural sends the conversation, `history.js` = only what you
+  heard); real work = `<delegate>…</delegate>` in its reply → `bridge.js` sends it as a message in that chat
+  (`chat.observeTab`/`tabEvent`/`answerPermission`); a voice job never runs in Auto (`tab.voiceJob` in `onPermission`).
+  **Easy to break:** the page may play sound only within ~5 s of a click (Chromium autoplay; the player's
+  `unlock()` runs in the voice mode button's click, "Turn on sound" otherwise); the barge-in policy must hear EVERY vad
+  event, not only while Kural speaks (it thought you were still talking when the next answer began); the helper makes
+  speech one request at a time across turns (a new turn cancels older turns' queued speech); approval questions never
+  read a command out (`programsOf`). Install (`env.js`): a pinned uv → its own Python 3.12 → `requirements.lock`
+  (`scripts/voice-mode/lock.sh`, `--require-hashes`) → listening models (`listen-files.js`) + Listen's voice files in
+  Listen's folder; `KURAL_VOICE_PYTHON`/`KURAL_VOICE_MODELS` skip it (dev: `scripts/voice-mode/dev-env.sh` →
+  `build/voice-dev/`). Tests: `test/voice-mode-*.test.js` (Python ones skip without the dev venv), live:
+  `node test/voice-mode/env.live.js` (the real install), `node test/voice-mode/talker.live.js`; end to end in the
+  installed app: `node test/voice-mode/e2e/run.js` (E1–E10 + E2b, xvfb-run, a throwaway profile, the fake Claude
+  `test/voice-mode/fake-claude-voice.js`, audio through the test-only socket `e2e-control.js`, on only with
+  `KURAL_VOICE_E2E=1`; `KURAL_E2E_REAL_CLAUDE=1 … R1 R2` with your login; `KURAL_E2E_SETUP=1 … S1` the first start).
 - **Search & Ask** (`lib/search/`: `index.js` the view and Ask (always `brain.fastestModel()`: Haiku, or the lightest
   Codex/Gemini model by router `traits`, the chat's AI first; a local model only with no cloud AI; Adithya: Ask should
   be fast; no Auto routing there), `find.js` text search in the editor, `text.js` no

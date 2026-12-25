@@ -64,6 +64,8 @@
         "command": "kural.chat.voice",
         "title": "Kural: Record a Voice Prompt"
       },
+      { "command": "kural.voiceMode.toggle", "title": "Kural: Voice Mode (Talk with Claude)" },
+      { "command": "kural.voiceMode.diagnostics", "title": "Kural: Voice Mode Diagnostics" },
       {
         "command": "kural.chat.newTab",
         "title": "Kural: New Chat Tab",
@@ -888,6 +890,7 @@
         "mac": "cmd+alt+v",
         "when": "kural.chatFocused"
       },
+      { "command": "kural.voiceMode.toggle", "key": "ctrl+alt+shift+v", "mac": "cmd+alt+shift+v", "when": "!terminalFocus" },
       {
         "command": "kural.chat.toggle",
         "key": "ctrl+l",
@@ -1472,6 +1475,66 @@
             "additionalProperties": false
           },
           "description": "Per-model quality, speed and token-efficiency hints, rated 1 (low) to 3 (high). These are not measured guarantees."
+        },
+        "kural.voiceMode.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the voice mode button in the chat. Voice mode is a spoken conversation with the chat's Claude: nothing runs, listens or downloads until you start it."
+        },
+        "kural.voiceMode.mode": {
+          "type": "string",
+          "enum": ["conversation", "pushToTalk"],
+          "enumDescriptions": ["Just talk: Kural hears when you start and stop.", "Hold the voice mode key (or the button) while you talk."],
+          "default": "conversation",
+          "description": "How voice mode listens."
+        },
+        "kural.voiceMode.inputDevice": {
+          "type": "string",
+          "default": "",
+          "description": "The microphone for voice mode (its device id; empty: the system's default)."
+        },
+        "kural.voiceMode.outputDevice": {
+          "type": "string",
+          "default": "",
+          "description": "The speakers or headphones for voice mode's voice (its device id; empty: the system's default)."
+        },
+        "kural.voiceMode.stt.model": {
+          "type": "string",
+          "enum": ["tiny.en", "base.en", "small.en"],
+          "default": "base.en",
+          "markdownDescription": "The speech-to-text model (Whisper, on this computer). `tiny.en` is fastest, `small.en` most accurate but about 3 times slower."
+        },
+        "kural.voiceMode.tts.speed": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.5,
+          "maximum": 2,
+          "description": "How fast voice mode's voice speaks (0.5 to 2)."
+        },
+        "kural.voiceMode.turn.silenceMs": {
+          "type": "number",
+          "default": 2400,
+          "minimum": 400,
+          "maximum": 8000,
+          "markdownDescription": "How long a pause (ms) ends your turn when you sounded unfinished. When you sound finished, Kural answers after a much shorter pause."
+        },
+        "kural.voiceMode.bargeIn.minSpeechMs": {
+          "type": "number",
+          "default": 300,
+          "minimum": 100,
+          "maximum": 2000,
+          "description": "How long (ms) you must talk over Kural, with at least one word, before it stops and listens. Shorter sounds (a cough, \"mm-hmm\") only lower its voice for a moment."
+        },
+        "kural.voiceMode.talker.model": {
+          "type": "string",
+          "enum": ["haiku", "sonnet"],
+          "default": "haiku",
+          "markdownDescription": "The Claude model that talks with you in voice mode. Real work (files, commands) always goes to the chat's own Claude."
+        },
+        "kural.voiceMode.debug.logTranscripts": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write what you said and what Kural said into Kural's log (off: only timings and states)."
         },
         "kural.explorer.showAIActivity": {
           "type": "boolean",
