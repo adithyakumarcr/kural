@@ -1,0 +1,23 @@
+[
+ {"id":"ce-code","js":"K.go('code');await new Promise(r=>setTimeout(r,700))"},
+ {"id":"ce-kept","js":"await K.storyPreflow();K.go('code');K.openFile('weld-module/weld/preflow.py')"},
+ {"id":"ce-clash","js":"await K.storyPreflow();K.go('code');const f='cell-api/src/routes/settings.js';K.openFile(f);await new Promise(r=>setTimeout(r,300));K.setText(f,K.S.files['weld-cell'][f].text.replace('0 to 5000\" });','0 to 5000\" }); // his'));K.undo(f)"},
+ {"id":"ce-box","js":"K.openFile('weld-module/weld/preflow.py',12);await new Promise(r=>setTimeout(r,500));K.TRY.find(t=>t.id==='k-change')?.show()"},
+ {"id":"ce-answer","js":"await K.TRY.find(t=>t.id==='k-ask')?.show();await new Promise(r=>setTimeout(r,500))"},
+ {"id":"ce-bell","js":"K.go('code');await new Promise(r=>setTimeout(r,300));K.S.menu='code-bell'"},
+ {"id":"ce-manage","js":"K.go('code');await new Promise(r=>setTimeout(r,300));document.querySelector('.act[aria-label=Manage]').click()"},
+ {"id":"ce-language","js":"K.go('code');await new Promise(r=>setTimeout(r,300));document.querySelector('.stb [title^=\"Select Language\"]').click()"},
+ {"id":"ce-preview","js":"K.go('code');K.show('preview')"},
+ {"id":"ce-changes","js":"await K.storyPreflow();K.go('code');K.review()"},
+ {"id":"ce-empty","js":"K.go('code');const c=K.S.code['weld-cell'];c.open=[];c.active=''"},
+ {"id":"ce-nothing","js":"K.S.files.x={};K.S.projects.push({id:'x',name:'Idea',color:2,shared:[],repos:[],lastPage:'code',lastChat:''});K.S.chatFolders.x=[];K.openProject('x','code')"},
+ {"id":"ce-split","js":"K.go('code');K.S.code['weld-cell'].split='weld-module/weld/cycle.py'"},
+ {"id":"ce-newchat","js":"K.go('code');K.newChat()"},
+ {"id":"ce-debug","js":"const w=(n)=>new Promise(r=>setTimeout(r,n));await K.storyPreflow();K.go('code');K.openFile('weld-module/weld/preflow.py');await w(400);document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'F5',bubbles:true}));await w(700)"},
+ {"id":"ce-broken","js":"const w=(n)=>new Promise(r=>setTimeout(r,n));K.go('code');const f='weld-module/weld/cycle.py';K.openFile(f);await w(300);K.setText(f,K.S.files['weld-cell'][f].text.replace('crater fill.\"\"\"','crater fill.'));K.S.termOpen=true;K.S.code['weld-cell'].tab='prob';await w(900)"},
+ {"id":"ce-next","js":"const w=(n)=>new Promise(r=>setTimeout(r,n));await K.storyPreflow();K.go('code');K.openFile('weld-module/weld/preflow.py');await w(400);document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true}));await w(200)"},
+ {"id":"ce-compare","js":"const w=(n)=>new Promise(r=>setTimeout(r,n));await K.storyPreflow();K.go('code');K.openFile('weld-module/weld/preflow.py');K.S.code['weld-cell'].diff='weld-module/weld/preflow.py';await w(1200)"},
+ {"id":"ce-unsaved","js":"const w=(n)=>new Promise(r=>setTimeout(r,n));K.go('code');const f='weld-module/weld/preflow.py';K.openFile(f);await w(300);K.S.dialog={name:'unsaved',files:[f],go(){}}"},
+ {"id":"ce-split-keep","js":"const w=(n)=>new Promise(r=>setTimeout(r,n));await K.storyPreflow();K.go('code');K.openFile('weld-module/weld/preflow.py');K.S.code['weld-cell'].split='weld-module/tests/test_preflow.py';await w(400)"},
+ {"id":"ce-chat","js":"const w=(n)=>new Promise(r=>setTimeout(r,n));await K.storyPreflow();K.go('code');K.openFile('weld-module/weld/preflow.py');await w(300);document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'l',ctrlKey:true,bubbles:true}));await w(500)"}
+]

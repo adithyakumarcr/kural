@@ -1,0 +1,17 @@
+<script setup>
+// Run and Debug: hidden until F5 or the palette, gone again when the session ends. The tool bar stands in the title ("docked" in VS Code). Owner: code-side
+import { S, files, code, repoOf, project, base } from "../../core/store.js";
+import { Act, Co } from "./ci.js"; import Pane from "./Pane.vue"; import { D, startDebug, pick } from "./debug.js"; import DebugBar from "./DebugBar.vue"; import { newFile, openTab, kb, langOf } from "./util.js"; import { ref } from "vue";
+const emit = defineEmits(["menu", "keep", "opened"]), c = code.value, btn = ref(null), can = () => { const l = langOf(c.active || "")[0]; return !!files.value[c.active] && (l === "python" || (/^(javascript|typescript)$/.test(l) && !project.value.own)); };
+c.pane.vars ??= true; c.pane.stack ??= true;
+function launch() { const r = repoOf(c.active || "") || project.value?.repos[0]?.id; if (!r) return; const p = `${r}/.vscode/launch.json`; if (files.value[p]) return openTab(p, true); const py = langOf(c.active || "")[0] === "python"; newFile(p, JSON.stringify({ version: "0.2.0", configurations: [py ? { name: "Python Debugger: Current File", type: "debugpy", request: "launch", program: "${file}", console: "integratedTerminal" } : { type: "node", request: "launch", name: "Launch Program", program: "${file}" }] }, null, 2) + "\n"); emit("opened"); }
+const hide = () => { S.debugViews = false; c.side = "files"; if (/debug|out/.test(c.tab)) c.tab = "term"; }, more = (e) => emit("menu", e, [{ t: "Debug Console", do: () => ((S.termOpen = true), (c.tab = "debug")) }, { line: 1 }, { t: "Hide Run and Debug", off: D.on, do: hide }], "More");
+defineExpose({ focus: () => btn.value?.focus() });
+</script>
+<template>
+  <div class="ttl" data-vs><h2>{{ D.on ? "Debug" : "Run and Debug" }}</h2><DebugBar v-if="D.on" /><Act v-else n="more" t="Views and More Actions..." aria-haspopup="menu" @click="more" /></div>
+  <template v-if="D.on"><Pane id="vars" title="Variables" :grow="2"><p v-if="!D.paused" class="say">{{ D.name }} runs.</p><div v-else class="scroll fillr"><div class="rw"><i class="tw"><Co n="down" /></i><span class="nme">Locals</span></div><div v-for="[n, v] in D.vars" :key="D.at + n" class="rw vr0 mono" :title="v"><span class="vn">{{ n }}:</span><span class="ell">{{ v }}</span></div></div></Pane>
+    <Pane id="stack" title="Call Stack" :desc="D.paused ? 'Paused' : 'Running'"><div v-if="D.paused" class="scroll fillr"><button v-for="(f, i) in D.stack" :key="i" class="rw sk" :class="{ sel: i === D.at }" :aria-current="i === D.at || undefined" :title="`${f.fn}, ${f.path} line ${f.line}`" @click="pick(i)"><span class="nme">{{ f.fn }}</span><span class="sp" /><span class="dsc">{{ base(f.path) }} {{ f.line }}</span></button></div></Pane></template>
+  <div v-else class="wl" data-vs><button ref="btn" class="btn" :title="`Run and Debug (${kb('F5')})`" :disabled="!can()" @click="startDebug">Run and Debug</button><p v-if="!can()">Open a file which can be debugged or run.</p><p>To customize Run and Debug <button class="lnk" @click="launch">create a launch.json file</button>.</p></div>
+</template>
+<style scoped>.wl{padding:0 20px;overflow:auto}.wl .btn{width:100%;max-width:300px;margin:13px 0}.wl p{line-height:18px;margin-bottom:12px}.fillr{flex:1;min-height:0}.vr0{padding-left:30px;gap:.6ch}.vn{color:var(--t2);flex:none}.sk{padding:0 12px 0 20px}.sk .nme{flex:0 1 auto;min-width:40px}.sk .dsc{flex:none;margin-left:8px}</style>

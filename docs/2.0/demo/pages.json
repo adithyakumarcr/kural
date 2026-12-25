@@ -1,0 +1,21 @@
+[
+ {"id":"chat","js":"K.go('chat')","max":28},
+ {"id":"chat-new","js":"K.newChat();K.go('chat')","max":26},
+ {"id":"chat-built","js":"await K.storyPreflow()","max":36},
+ {"id":"chat-preview","js":"await K.storyPreflow();K.show('preview')","max":44},
+ {"id":"chat-changes","js":"await K.storyPreflow();K.show('changes')","max":62},
+ {"id":"review","js":"await K.storyPreflow();K.review()","max":50},
+ {"id":"code","js":"K.go('code')"},
+ {"id":"code-built","js":"await K.storyPreflow();K.go('code')"},
+ {"id":"code-git","js":"await K.storyPreflow();K.go('code');K.S.code['weld-cell'].side='git'"},
+ {"id":"board","js":"K.go('board')","max":16},
+ {"id":"project","js":"K.go('project')","max":24},
+ {"id":"set-look","js":"K.settingsPage('Look')","max":32},
+ {"id":"set-ai","js":"K.settingsPage('AI')","max":24},
+ {"id":"set-conn","js":"K.settingsPage('Connections')","max":30},
+ {"id":"set-voice","js":"K.settingsPage('Voice')","max":18},
+ {"id":"set-general","js":"K.settingsPage('General')","max":24},
+ {"id":"first","js":"K.restart('app','first')","max":20},
+ {"id":"menu-project","js":"K.S.menu='project'"},
+ {"id":"menu-model","js":"K.S.menu='model'"}
+]

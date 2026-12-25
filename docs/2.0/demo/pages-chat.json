@@ -1,0 +1,17 @@
+[
+ {"id":"chat-live","js":"K.FAST.v=1;K.newChat();K.go('chat');K.send(K.store.chat.value,'Let the operator set a gas pre-flow time, 0 to 5 seconds');await new Promise(r=>setTimeout(r,2200));K.send(K.store.chat.value,'make the handles bigger')","max":66},
+ {"id":"chat-long","js":"K.newChat();K.go('chat');await K.send(K.store.chat.value,'Explain the weld cycle')","max":66},
+ {"id":"chat-plan","js":"K.newChat();K.store.chat.value.mode='plan';K.go('chat');await K.send(K.store.chat.value,'Let the operator set a gas pre-flow time, 0 to 5 seconds')","max":66},
+ {"id":"chat-stop","js":"K.FAST.v=1;K.newChat();K.go('chat');K.send(K.store.chat.value,'Let the operator set a gas pre-flow time, 0 to 5 seconds');await new Promise(r=>setTimeout(r,5200));K.stopJob(K.store.chat.value)","max":66},
+ {"id":"chat-context","js":"K.S.projects[0].repos[2].access='context';K.newChat();K.go('chat');await K.send(K.store.chat.value,'Make the handles bigger, for gloves')","max":66},
+ {"id":"chat-ask-all","js":"K.S.projects[0].repos[2].access='ask';K.newChat();K.go('chat');await K.send(K.store.chat.value,'Let the operator set a gas pre-flow time, 0 to 5 seconds')","max":66},
+ {"id":"chat-questions","js":"K.newChat();K.go('chat');await K.send(K.store.chat.value,'Record every weld')","max":66},
+ {"id":"chat-fail","js":"K.newChat();K.go('chat');const p='weld-module/weld/preflow.py';K.setText(p,K.S.files['weld-cell'][p].text.replace(/ *self\\.signals\\.gas_valve\\(open=True\\)\\n/,''));await K.send(K.store.chat.value,'run the tests');await new Promise(r=>setTimeout(r,200))","max":66},
+ {"id":"chat-back","js":"await K.storyPreflow();K.S.right=null;K.backTo(K.store.chat.value,0)","max":66},
+ {"id":"chat-undo","js":"await K.storyPreflow();K.S.right=null;const c=K.store.chat.value;K.undoFiles(c,c.items.filter(i=>i.k==='files'))","max":66},
+ {"id":"chat-arc","js":"K.openChat('arc')","max":66},
+ {"id":"chat-menu","js":"K.openChat('arc');K.S.menu='chat'","max":66},
+ {"id":"chat-row-menu","js":"K.S.list=true;K.S.menu='rowarc'","max":66},
+ {"id":"chat-list-narrow","js":"K.S.list=true","max":66},
+ {"id":"chat-neutral","js":"K.newChat();K.go('chat');await K.send(K.store.chat.value,'Move the emergency stop to the left')","max":66}
+]
