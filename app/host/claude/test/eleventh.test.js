@@ -81,5 +81,5 @@ test("the second look: without the barrier his own program is seen however it is
     for (const c of ["cd $WHERE && ./mine", "PATH=.:$PATH mine", "export PATH=$PWD:$PATH; mine", "cargo run --release", "go run .", "dotnet run --project x", "./gradlew :app:bootRun", "java -cp . Main", "python3 -m unittest discover ut"]) assert.ok(own(c).remote, c);
     for (const c of ["node js.js", "cd $WHERE && node js.js", "cargo build", "cargo test", "go run main.go", "java -version", "./gradlew build", "export PATH=$PWD:$PATH; ls"]) assert.ok(!own(c).remote, `${c}: ${own(c).risky?.why}`); assert.ok(!own("node js.js", { cwd: home }).remote, "his folder is no project");
   } finally { process.env.PATH = was; }
-  assert.match("/Applications/Docker.app/Contents/Resources/bin/docker", require("../policy/far").OWNS);
+  for (const f of ["/Applications/Docker.app/Contents/Resources/bin/docker", "/opt/homebrew/Cellar/jo/1/bin/jo", "/opt/local/bin/jo"]) assert.match(f, require("../policy/far").OWNS);
 });

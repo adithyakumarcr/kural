@@ -1,5 +1,6 @@
 // Kural's page and the workbenches: what hangs or crashes is written down, ended and there again; and none of it for ever. What goes wrong stands in Kural's log without his words.
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), os = require("os"), path = require("path"), start = require("./start"), { clean } = require("../errors"), errors = require("../errors");
+os.loadavg = () => [0, 0, 0];      // how much this computer has to do now is not part of it: a crowded one gives three times as long
 const turn = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); }, clock = (t) => { t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1e6 }); return async (ms, step = 500) => { for (let i = 0; i < ms; i += step) { t.mock.timers.tick(step); await turn(2); } }; };
 const PAGE = /^kural:\/\/app\/(frame\/plain\.html)?$/, rect = { x: 0, y: 0, w: 800, h: 600 };
 /** the frame with projects: open(id) shows Code, code(id) is its workbench. ready: false: it never gets ready */
@@ -9,6 +10,9 @@ async function withCode(more = {}) {
 }
 test("the page hangs: written down, ended after a while, and loaded again", async (t) => {
   const f = await start(), go = clock(t), n = f.page.loads.length; f.page.emit("unresponsive"); await go(6000); assert.ok(!f.page.crashed, "it still has time"); await go(6000); assert.equal(f.page.crashed, 1); await go(1000); assert.equal(f.page.loads.length, n + 1); assert.match(f.page.loads.at(-1), PAGE); assert.ok(f.log.some((l) => /page: doesn't answer/.test(l)) && f.log.some((l) => /page: no answer for .* ended/.test(l))); f.end();
+});
+test("the same on a computer that has far too much to do: three times as long, not for ever", async (t) => {
+  const was = os.loadavg; os.loadavg = () => [1e3, 0, 0]; t.after(() => { os.loadavg = was; }); const f = await start(), go = clock(t); f.page.emit("unresponsive"); await go(28000); assert.ok(!f.page.crashed); await go(6000); assert.equal(f.page.crashed, 1); f.end();
 });
 test("it answers again in time: nothing happens. Nor with the developer tools open (sleep and load: host.test.js)", async (t) => {
   const f = await start(), go = clock(t); f.page.emit("unresponsive"); await go(6000); f.page.emit("responsive"); await go(60000); assert.ok(!f.page.crashed);

@@ -1,7 +1,7 @@
 // More than one Git, and the PATH of his terminal that comes a moment after the start (the eleventh round: a Mac started from the Dock).
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), os = require("os"), path = require("path"), { execFileSync, execFile } = require("child_process"), makeGuard = require("../guard"), { bash } = require("../find");
 const GIT = execFileSync("sh", ["-c", "command -v git"]).toString().trim(), base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-gits-"))), brew = path.join(base, "brew/bin"), conda = path.join(base, "conda/bin"), p = path.join(base, "api"), srv = path.join(base, "srv.git"); test.after(() => fs.rmSync(base, { recursive: true, force: true }));
-for (const d of [brew, conda, p]) fs.mkdirSync(d, { recursive: true }); for (const [d, x] of [[brew, "one"], [conda, "two"]]) { fs.copyFileSync(fs.realpathSync(GIT), `${d}/git`); fs.appendFileSync(`${d}/git`, x); fs.chmodSync(`${d}/git`, 0o755); }
+for (const d of [brew, conda, p]) fs.mkdirSync(d, { recursive: true }); for (const [d, x] of [[brew, "one"], [conda, "two"]]) { if (process.platform === "darwin") { fs.writeFileSync(`${d}/git`, `#!/bin/sh\nexec ${GIT} "$@" # ${x}\n`, { mode: 0o755 }); continue; /* a changed copy has no signature that macOS takes */ } fs.copyFileSync(fs.realpathSync(GIT), `${d}/git`); fs.chmodSync(`${d}/git`, 0o755); fs.appendFileSync(`${d}/git`, x); }
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_EXEC_PATH: execFileSync(GIT, ["--exec-path"]).toString().trim() }, G = (d, ...a) => execFileSync(GIT, ["-c", "user.name=T", "-c", "user.email=t@example.com", ...a], { cwd: d, stdio: "pipe", env: ENV }).toString().trim();
 G(base, "init", "-q", "--bare", "-b", "main", srv); G(p, "init", "-q", "-b", "main"); fs.writeFileSync(`${p}/a`, "1"); G(p, "add", "."); G(p, "commit", "-qm", "one"); G(p, "remote", "add", "origin", srv); G(p, "push", "-q", "origin", "main"); G(p, "switch", "-qc", "feat/x");
 fs.writeFileSync(`${p}/.git/hooks/post-commit`, "#!/bin/sh\ngit push -q origin HEAD:main\n", { mode: 0o755 });
@@ -16,7 +16,7 @@ test("a hook that pushes to main is stopped with each of his gits, also one that
 });
 test("the guard reads the PATH when it needs it, not when Kural starts", async (t) => {
   const old = process.env.PATH; t.after(() => { process.env.PATH = old; }); process.env.PATH = "/usr/bin:/bin"; const { g } = await guard(t, "late"); const own = path.join(base, "own"); fs.mkdirSync(own); fs.writeFileSync(`${own}/rclone`, "#!/bin/sh\n", { mode: 0o755 }); const has = () => fs.readdirSync(g.bin).includes("rclone"), before = has();
-  process.env.PATH = `${own}:/usr/bin:/bin`; g.ensure(); assert.ok(has()); assert.ok(g.env("c").PATH.includes(`${own}:`)); if (!fs.existsSync("/usr/bin/rclone")) assert.ok(!before);
+  process.env.PATH = `${own}:/usr/bin:/bin`; g.ensure(); assert.ok(has()); assert.ok(g.env("c").PATH.includes(`${own}:`)); if (!["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].some((d) => fs.existsSync(`${d}/rclone`))) assert.ok(!before);
 });
 test("the bash of Git for Windows: for everybody, for him alone, beside the git in PATH, or none", () => {
   const at = (l, env = {}) => bash({ win: true, env: { ProgramFiles: "C:\\Program Files", LOCALAPPDATA: "C:\\Users\\Jo Bär\\AppData\\Local", ...env }, is: (f) => l.includes(f) }), own = "C:\\Users\\Jo Bär\\AppData\\Local\\Programs\\Git\\bin\\bash.exe";

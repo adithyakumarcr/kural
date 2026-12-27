@@ -1,6 +1,8 @@
 // Review 21: a full disk. "ulimit -f" is one for files over so many KB: the write that crosses it is cut short and says so only in its result.
 const test = require("node:test"), assert = require("node:assert/strict"), { start, tmp, why, spawnSync, fs, path } = require("./kit"), here = path.join(__dirname, "..");
 const small = (kb, script, ...a) => { const r = spawnSync("bash", ["-c", `ulimit -S -f ${kb}; exec "$0" -e "$@"`, process.execPath, script, ...a], { encoding: "utf8", cwd: here }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
+// A Mac doesn't hold a file that is only appended to against that limit: there the same write is cut by hand.
+const APPENDS = process.platform === "darwin" ? `{ const fs = require("fs"), w = fs.writeFileSync; fs.writeFileSync = (f, t, ...a) => { const room = typeof f === "number" ? Math.max(0, 20480 - fs.fstatSync(f).size) : Infinity, b = Buffer.from(t); if (b.length <= room) return w(f, t, ...a); fs.writeSync(f, b.subarray(0, room)); throw Object.assign(new Error("EFBIG"), { code: "EFBIG" }); }; } ` : "";
 const big = (n) => Array.from({ length: n }, (_, i) => `line ${i} of a long file\n`).join("");
 
 test("21: a copy that doesn't fit is an error, not a copy, and leaves nothing behind", () => {
@@ -12,7 +14,7 @@ test("21: a damaged copy is not used again, and undo doesn't write it over his f
   assert.equal((await why(w.undo(c))).why, "copy"); assert.deepEqual([w.read("api/a.js"), w.read("api/b.js")], [null, "2\n"]); s.put(Buffer.from(was)); await w.undo(c); assert.deepEqual([w.read("api/a.js"), w.read("api/b.js")], [was, "1\n"]); await w.close();
 });
 test("21: the book of a chat keeps whole lines, and what it could not write it doesn't believe", () => {
-  const d = tmp(); fs.mkdirSync(path.join(d, "chats/c1"), { recursive: true }); const r = small(20, `const B = require("./book")({ data: process.argv[1], S: { chats: { c1: {} } }, log() {}, no: (a, b) => new Error(b) }), k = B.book("c1"); let bad = 0; for (let i = 0; i < 300; i++) try { B.line(k, { k: "v", p: "api/" + "x".repeat(200) + i, on: true, n: i + 1 }); } catch { bad++; } console.log(JSON.stringify({ bad, n: Object.keys(k.viewed).length }));`, d);
+  const d = tmp(); fs.mkdirSync(path.join(d, "chats/c1"), { recursive: true }); const r = small(20, `${APPENDS}const B = require("./book")({ data: process.argv[1], S: { chats: { c1: {} } }, log() {}, no: (a, b) => new Error(b) }), k = B.book("c1"); let bad = 0; for (let i = 0; i < 300; i++) try { B.line(k, { k: "v", p: "api/" + "x".repeat(200) + i, on: true, n: i + 1 }); } catch { bad++; } console.log(JSON.stringify({ bad, n: Object.keys(k.viewed).length }));`, d);
   const t = fs.readFileSync(path.join(d, "chats/c1/changes.jsonl"), "utf8"); assert.ok(r.bad > 100, `${r.bad} errors`); assert.ok(t.endsWith("\n")); assert.equal(t.trim().split("\n").map((l) => JSON.parse(l)).length, r.n);
 });
 test("21: his hard-linked file stays whole when the disk is full during an undo", () => {

@@ -109,7 +109,8 @@ class Ssh {
    *  is watched, because a program that prints nothing would never notice that nobody listens (a robot would go on). */
   limited(dev, command, secs, o) {
     const c = q(command), sh = '"${SHELL:-/bin/sh}"', plain = `if command -v timeout >/dev/null 2>&1; then exec timeout -k 5 ${secs} ${sh} -c ${c}; else exec ${sh} -c ${c}; fi`;
-    const watched = (own) => `${own ? "" : "set -m; "}exec 3<&0; ${own}sh -c ${q(plain)} </dev/null 3<&- & p=$!; { cat <&3 >/dev/null; kill -TERM -$p; sleep 2; kill -KILL -$p; } >/dev/null 2>&1 & w=$!; exec 3<&-; wait $p; r=$?; kill $w 2>/dev/null; exit $r`;
+    // (what the shell in between says itself is no output of the command: a Mac's writes "[1]-  Done …" of every job)
+    const watched = (own) => `${own ? "" : "set -m; "}exec 3<&0 4>&1 5>&2 >/dev/null 2>&1; ${own}sh -c ${q(plain)} </dev/null >&4 2>&5 3<&- 4>&- 5>&- & p=$!; { cat <&3; kill -TERM -$p; sleep 2; kill -KILL -$p; } 4>&- 5>&- & w=$!; exec 3<&- 4>&- 5>&-; wait $p; r=$?; kill $w; exit $r`;
     return this.run(dev, `if command -v setsid >/dev/null 2>&1; then sh -c ${q(watched("setsid "))}; elif [ "$(uname)" = Darwin ]; then sh -c ${q(watched(""))}; else ${plain}; fi`, { hold: true, timeout: (secs + 8) * 1000, ...o });
   }
 }

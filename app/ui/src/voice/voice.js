@@ -142,7 +142,7 @@ export function press(e) {
   }
   if (e.key === "Escape") return (now || (!S.menu && !S.dialog)) && esc() ? used() : false;
   if (T.list.length && /^[1-5]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !S.dialog) return pick(+e.key) && used();
-  if (letter(e) !== "k") return false; if (k) { if (e.repeat) again(e); return used(); }
+  if (letter(e) !== "k") return false; if (k && e.repeat) { again(e); return used(); }      // (pressed anew: the key-up before was lost, as macOS does while Cmd is down)
   if (!S.voice.on || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
   k = true; if (!e.repeat) down("key"); return used();
 }

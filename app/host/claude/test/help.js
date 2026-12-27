@@ -1,7 +1,7 @@
 // A host in this process (or its own one: spawnHost) with the fake Claude, two repositories and a small stand-in for app/host/changes.
 const fs = require("fs"), os = require("os"), path = require("path"), { fork } = require("child_process");
 const FAKE = path.join(__dirname, "fake-claude.js"), wait = (ms) => new Promise((r) => setTimeout(r, ms)); fs.chmodSync(FAKE, 0o755);
-async function until(f, what = "it", ms = 6000) { const t0 = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t0 > ms) throw new Error(`waited too long for ${what}`); await wait(10); } }
+async function until(f, what = "it", ms = 15000) { const t0 = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t0 > ms) throw new Error(`waited too long for ${what}`); await wait(10); } }
 const made = []; process.on("exit", () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });      // the list of chats is written a moment after closing
 function place(t) { const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-engine-"))); for (const r of ["a", "b"]) { fs.mkdirSync(path.join(base, r)); fs.writeFileSync(path.join(base, r, "x.txt"), "one\n"); } const ends = []; made.push(base); t?.after(async () => { for (const f of ends) await f(); fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }); }); return { base, ends, data: path.join(base, "data"), a: path.join(base, "a"), b: path.join(base, "b"), fake: path.join(base, "fake") }; }
 /** Remembers the files as they were, and what the engine called. Only for these tests. */

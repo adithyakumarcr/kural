@@ -135,3 +135,16 @@ Written out in [eleventh-round.md](eleventh-round.md); it wins over older pages.
 | Agents | Kural's own tool for Claude and ChatGPT, every agent a chat inside the leading chat, all in his files |
 | Tab model | `qwen2.5-coder:1.5b-base` stays the first choice. Measured on his computer with real typing (811 keys, Python, C++, JavaScript, YAML): 1.5b median 64 ms, 97 % within 150 ms, next word right 85 %, whole line right 57 %. 3b: 102 ms, 79 %, 87 %, 61 % |
 | Release | He merges the pull request to `main`; then a pre-release v2.0.0-alpha, later the beta |
+
+## Rounds 12 to 14 (26 and 27 Dec 2026, security, stability and optimisation)
+No new features. What was decided while repairing:
+| Topic | Decision |
+|---|---|
+| A file changed on disk while he has unsaved text | "Save my text" keeps what changed on disk in other lines; his text wins only where both changed the same ones. The question goes away by itself when it is over |
+| Closing | Asks also when a part of a chat can't be saved. A command that doesn't listen is ended before Kural goes. A server or a browser a chat started on purpose goes on |
+| A host that hangs | The page keeps what he typed and sent in its own store until the host has it |
+| A push that was cut off | "doesn't know if this was pushed"; Kural looks at the server's branch by itself for 10 minutes |
+| A file of Kural that can't be opened | An important one: Kural doesn't start with an empty copy, says which file, and starts by itself once it can be read. A small one (usage, limits, models, the updater's note) counts as not there |
+| A folder that is away | Undo looks once more before it says so. The end of a write is recorded all the same |
+| Installed by MacPorts, and sqlite3 | Known programs: no robot card |
+| `release-2.*` branches | GitHub builds and tests them on all systems, and never releases from them |

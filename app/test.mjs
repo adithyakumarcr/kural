@@ -15,7 +15,7 @@ const r = spawnSync(process.execPath, ["--test", ...twice, `--test-concurrency=$
 if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* somebody still holds a file: the system empties its temp folder */ }
 if (tmp && tap.startsWith(tmp)) { /* gone with it */ } else if (tap) {
   let t = ""; try { t = fs.readFileSync(tap, "utf8"); } catch { /* nothing was written */ }
-  const bad = [...t.matchAll(/^( *)not ok \d+ - (.*)\n\1  ---\n([^]*?)\n\1  \.\.\./gm)].filter((m) => !/subtestsFailed/.test(m[3])).map((m) => `${m[2]}\n${m[3].replace(/^ +/gm, "").replace(/^(duration_ms|type|code|name|severity):.*\n?/gm, "").slice(0, 700)}`);
-  for (let i = 0; i < bad.length && i < 36; i += 4) console.log(`::error title=${bad.length} tests failed::${bad.slice(i, i + 4).join("\n\n").replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A")}`);
+  const bad = [...t.matchAll(/^( *)not ok \d+ - (.*)\n\1  ---\n([^]*?)\n\1  \.\.\./gm)].filter((m) => !/subtestsFailed/.test(m[3])).map((m) => `${m[2]}\n${m[3].replace(/^ +/gm, "").replace(/^(duration_ms|type|code|name|severity):.*\n?/gm, "").slice(0, 440)}`);
+  for (let i = 0; i < bad.length && i < 80; i += 8) console.log(`::error title=${bad.length} tests failed::${bad.slice(i, i + 8).join("\n\n").replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A")}`);
 }
 process.exit(r.status ?? 1);

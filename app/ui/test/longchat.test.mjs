@@ -60,8 +60,12 @@ test("Changes says that it reads, but only when that takes longer than a moment"
 
 // ---------- the talk with its scrolling
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), box = (d) => d.el.all(".sbox")[0], blocks = (d) => d.el.all(".items")[0].children;
-const find = async (d, t) => { S.page = "chat"; for (const f of heard.keydown) f({ key: "f", ctrlKey: true, preventDefault() {}, stopPropagation() {} }); await nextTick(); const i = d.el.all("input")[0]; i.value = t; i.fire("input"); await nextTick(); };
+const find = async (d, t) => { S.page = "chat"; for (const f of heard.keydown) f({ key: "f", ctrlKey: S.os !== "mac", metaKey: S.os === "mac", preventDefault() {}, stopPropagation() {} }); await nextTick(); const i = d.el.all("input")[0]; i.value = t; i.fire("input"); await nextTick(); };
 
+test("Ctrl F, on a Mac Cmd F: one opens it, the other is not Kural's", async () => {
+  const was = S.os, d = draw(Stream, { c: chat(1) }), n = () => d.el.all("input").length; await nextTick(); for (const [os, mine, other] of [["mac", "metaKey", "ctrlKey"], ["ubuntu", "ctrlKey", "altKey"]]) { S.os = os; S.page = "chat"; const press = async (o) => { for (const f of heard.keydown) f({ key: "f", [o]: true, preventDefault() {}, stopPropagation() {} }); await nextTick(); }; await press(other); assert.equal(n(), 0, os); await press(mine); assert.equal(n(), 1, os); d.el.all("button").find((b) => b.attrs.title === "Close").click(); await nextTick(); }
+  S.os = was; d.end();
+});
 test("Ctrl F draws the whole chat, but only as long as it is open: closed, or with another chat, nothing is drawn any more", async () => {
   const p = reactive({ c: chat(600) }), d = draw({ render: () => h(Stream, { c: p.c }) }, {}); await nextTick(); await find(d, "nowhere"); assert.ok(blocks(d).length > LAST); d.el.all("button").find((b) => b.attrs.title === "Close").click(); await wait(80); const n = blocks(d).length; assert.ok(n < 3000, "it stops on the way"); await wait(80); assert.equal(blocks(d).length, n);
   await find(d, "nowhere"); p.c = chat(600, { id: "c2" }); await wait(120); assert.equal(blocks(d).length, LAST, "the other chat shows its end"); d.end();
@@ -86,8 +90,8 @@ test("what he unfolded far up is still unfolded when it is drawn again, and fold
 test("Home and End are the page's own in every long chat, as Cmd and an arrow on a Mac: on a slow way down far blocks would go, and the end with them", async () => {
   const d = draw(Stream, { c: chat(50) }), few = draw(Stream, { c: chat(3, { id: "c2" }) }); await nextTick(); let own = 0; const press = (at, o) => { own = 0; box(at).fire("keydown", { preventDefault: () => own++, ...o }); return own; };
   await find(d, "nowhere"); await wait(40); assert.equal(blocks(d).length, 250, "all of it is drawn"); for (const x of [d, few]) x.el.all("button").find((b) => b.attrs.title === "Close")?.click(); await nextTick();
-  assert.equal(press(d, { key: "End" }), 1); assert.equal(press(d, { key: "Home" }), 1); assert.equal(press(d, { key: "End", shiftKey: true }), 0); assert.equal(press(few, { key: "End" }), 0); assert.equal(press(d, { key: "ArrowUp", metaKey: true }), 0);
-  const os = S.os; S.os = "mac"; assert.equal(press(d, { key: "ArrowUp", metaKey: true }), 1); assert.equal(press(d, { key: "ArrowDown", metaKey: true }), 1); assert.equal(press(d, { key: "ArrowUp" }), 0); S.os = os; d.end(); few.end();
+  const os = S.os; S.os = "ubuntu"; assert.equal(press(d, { key: "End" }), 1); assert.equal(press(d, { key: "Home" }), 1); assert.equal(press(d, { key: "End", shiftKey: true }), 0); assert.equal(press(few, { key: "End" }), 0); assert.equal(press(d, { key: "ArrowUp", metaKey: true }), 0);
+  S.os = "mac"; assert.equal(press(d, { key: "End" }), 1); assert.equal(press(d, { key: "Home" }), 1); assert.equal(press(d, { key: "ArrowUp", metaKey: true }), 1); assert.equal(press(d, { key: "ArrowDown", metaKey: true }), 1); assert.equal(press(d, { key: "ArrowUp" }), 0); S.os = os; d.end(); few.end();
 });
 test("an answer undone in part keeps a Redo; a message that waits for Claude itself doesn't speak of Continue", async () => {
   const c = chat(1); Object.assign(c.items.find((i) => i.k === "files"), { part: true, can: false }); const d = draw(Items, { c }), has = (t) => new RegExp(t).test(d.el.textContent); await nextTick(); assert.ok(has("Redo")); assert.ok(!has("Undo"));

@@ -281,7 +281,7 @@ module.exports = async (ctx) => {
 
   return {
     handlers,
-    get: model.get, abs: files.abs, rel: files.rel, repo: files.repo, secret: files.secret, find: files.find, index: files.index, recent: files.recent, refresh, bridge, stale: files.stale,
+    get: model.get, look, abs: files.abs, rel: files.rel, repo: files.repo, secret: files.secret, find: files.find, index: files.index, recent: files.recent, refresh, bridge, stale: files.stale,
     // for others: may anything of this folder run; and, before Git in one that may not, the arguments (null: run none)
     trust: (dir) => trust.of(dir), quietGit: git.quiet,
     // the words of the chip "open": the lines he has marked, only while they are still the ones the chip names

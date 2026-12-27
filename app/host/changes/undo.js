@@ -30,6 +30,7 @@ module.exports = (ctx, store, L) => {
   /** Holds the files, saves what is open and unsaved in the editor, and tries again when somebody writes in between. */
   async function work(id, paths, f, click = {}) {
     const project = L.projectOf(id); if (!project) throw ctx.no("gone", "The project of this chat is not there any more.");
+    if ((await Promise.all(paths.map((p) => L.away(id, p)))).some(Boolean)) await ctx.areas.projects.look?.();      // it may be back since the last look
     for (const p of paths) if (await L.away(id, p)) throw ctx.no("away", `${L.nameOf(id, p.split("/")[0])} isn’t where it was.`);
     click.at = 0; return L.alone(`files ${project.id}`, async () => {
       click.at = Date.now(); const abs = paths.map((p) => L.at(id, p)?.abs).filter(Boolean), me = { id: `undo ${id}` }; const saved = abs.length ? await ctx.areas.projects.bridge?.save(project.id, abs).catch(() => true) : true; if (typeof saved === "string") throw ctx.no("unsaved", saved); await Promise.all(abs.map((a) => L.free(a, me.id))); const go = abs.map((a) => L.hold(a, me));

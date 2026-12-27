@@ -22,8 +22,8 @@ test("staged changes only when something is staged; else everything, new files t
 test("a secret file renamed to another name is not read; a link is not followed", async () => {
   const { dir, git, put } = repo(); put(".env", "KEY=hunter2\n"); git("add", "-A"); git("commit", "-qm", "x"); git("mv", ".env", "notes.txt");
   assert.ok(!/hunter2/.test(await C.changes(dir)));
-  git("commit", "-qm", "y"); fs.symlinkSync("/etc/hostname", path.join(dir, "link")); const t = await C.changes(dir);
-  assert.match(t, /file link \(new\)/); assert.ok(!t.includes(fs.readFileSync("/etc/hostname", "utf8").trim()));
+  git("commit", "-qm", "y"); const far = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kural-c-")), "far.txt"); fs.writeFileSync(far, "words of far away\n"); fs.symlinkSync(far, path.join(dir, "link")); const t = await C.changes(dir);
+  assert.match(t, /file link \(new\)/); assert.ok(!t.includes("words of far away"));
 });
 
 test("a long diff is cut, every file is still named; a repository without a commit works", async () => {

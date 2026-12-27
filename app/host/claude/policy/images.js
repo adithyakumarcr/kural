@@ -13,7 +13,7 @@ const named = (t, next) => [...t.matchAll(HOSTS)].every((m) => /^(true|false|on|
 const env = (k, v, next) => /^\w+$/.test(k) && typeof v === "string" && !/[$`]/.test(v) && mute(v, next) && named(`${k}=${v}`, next) && !CALLS.test(k) && !/^(LD_|.*(ARGS|OPTS|OPTIONS)$)/.test(k);
 /** What is mounted: a volume of docker, a folder with data, a config or .sql file in which nothing calls anybody. */
 function mount(src, dst, at, next) {
-  if (!dst || !/^\//.test(dst) || /[$`*]/.test(src + dst)) return false; if (!src || /^[\w][\w.-]*$/.test(src)) return true; if (!/^[.~/]/.test(src)) return false; const f = path.resolve(at, expand(src)); let s = null; try { s = fs.statSync(f); } catch { return DATA.test(dst); }
+  if (!dst || !/^\//.test(dst) || /[$`*]/.test(src + dst)) return false; if (!src || /^[\w][\w.-]*$/.test(src)) return true; if (!/^[.~/]/.test(src)) return false; const f = path.resolve(at, expand(src)); let s = null; try { s = fs.statSync(f); } catch { return DATA.test(dst) && !/\.sock$/.test(f); /* (Docker on a Mac gives its own, also where the Mac shows none) */ }
   if (s.isDirectory()) return DATA.test(dst); if (!s.isFile() || !/\.(sql|conf|cnf|ini)$/.test(f) || !/\.(sql|conf|cnf|ini)$/.test(dst) || s.size > 1 << 20) return false; const t = F.text(f); return typeof t === "string" && (t !== "" || !s.size) && !CALLS.test(t) && mute(t, next) && named(t.replace(/^\s*(#|--|;).*$/gm, "").replace(/\blisten\s+[^;]*;|\bserver_name\s+[^;]*;/g, ""), next);
 }
 /** docker run. opts: its options, image: the last word. */

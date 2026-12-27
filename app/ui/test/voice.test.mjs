@@ -10,6 +10,7 @@ globalThis.matchMedia = () => ({ matches: false, addEventListener: noop });
 globalThis.document = { createElement: () => ({}), documentElement: { dataset: {}, style: { setProperty: noop }, classList: { toggle: noop } }, visibilityState: "visible", activeElement: null };
 
 const { S, chat } = await import("../src/core/store.js");
+S.os = "ubuntu";      // the same on every computer. What is different on a Mac says so itself
 const A = await import("../src/core/actions.js");
 const V = await import("../src/voice/voice.js");
 const { DOES } = await import("../src/voice/does.js");
@@ -29,7 +30,7 @@ const P = { got: [], quiet: 0 }, fakePlayer = { piece: (a) => { P.got.push(a); S
 const calls = (n) => h.log.filter(([x]) => x === n).map(([, a]) => a), key = (o) => { const e = { key: "k", code: "KeyK", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, stopped: false, preventDefault() { this.stopped = true; }, stopPropagation: noop, ...o }; return e; };
 let h = talkingHost({ speed: 200, fast: true, voice: { on: true, have: true, state: "ready" } });
 V.use(fakeMic, fakePlayer); A.boot(); V.startVoice(); await until(() => S.ready); A.call.use(h.wire); await until(() => S.linked && S.voice.on);
-const clean = async () => { V.esc(); S.note = null; S.quick = null; S.dialog = null; S.toast = null; S.voice.how = "hold"; h.state.how = "hold"; S.page = "chat"; S.narrow = false; S.hid = false; M.why = ""; M.loud = 0.4; M.level = 0.5; h.log.length = 0; h.sounds.length = 0; if (chat.value) A.setDraft(chat.value, "", []); await wait(5); };
+const clean = async () => { S.os = "ubuntu"; V.esc(); S.note = null; S.quick = null; S.dialog = null; S.toast = null; S.voice.how = "hold"; h.state.how = "hold"; S.page = "chat"; S.narrow = false; S.hid = false; M.why = ""; M.loud = 0.4; M.level = 0.5; h.log.length = 0; h.sounds.length = 0; if (chat.value) A.setDraft(chat.value, "", []); await wait(5); };
 const say = async (ms = 560) => { V.down(); await wait(ms); V.up(); };
 
 test("held, let go: the words appear, go out as his message and say they were spoken", async () => {
@@ -101,12 +102,16 @@ test("he holds the key while the editor takes the keyboard: it goes on, and lett
   await clean(); h.heard({ t: "why is it slow", what: "chat" }); V.press(key({ altKey: true })); await wait(300); V.away(); await wait(40); V.down(); await wait(1000); assert.ok(S.talk.on); assert.equal(calls("voice.start").length, 1); V.up(); await until(() => calls("chat.send").length); assert.equal(calls("chat.send")[0].text, "why is it slow");
 });
 test("while he holds the key any other key takes it back, types nothing and deletes nothing", async () => {
-  for (const o of [{ key: "Backspace", code: "Backspace" }, { key: " ", code: "Space" }, { key: "x", code: "KeyX" }, { key: "Shift", code: "ShiftLeft", shiftKey: true }, { key: "Escape", code: "Escape" }]) {
-    await clean(); h.heard({ t: "one two three", what: "chat" }); V.press(key({ altKey: true })); assert.equal(V.takeBack.value, "Backspace takes it back"); await until(() => S.talk.t); assert.ok(!V.press(key({ key: "F24", code: "F24", altKey: true }))); assert.ok(S.talk.on);
+  for (const mac of [false, true]) for (const o of [{ key: "Backspace", code: "Backspace" }, { key: " ", code: "Space" }, { key: "x", code: "KeyX" }, { key: "Shift", code: "ShiftLeft", shiftKey: true }, { key: "Escape", code: "Escape" }]) {
+    await clean(); const K = mac ? { key: "˚" } : {}; if (mac) S.os = "mac"; h.heard({ t: "one two three", what: "chat" }); V.press(key({ altKey: true, ...K })); assert.equal(V.takeBack.value, mac ? "Delete takes it back" : "Backspace takes it back"); await until(() => S.talk.t); assert.ok(!V.press(key({ key: "F24", code: "F24", altKey: true }))); assert.ok(S.talk.on);
     const e = key({ altKey: true, ...o }); assert.ok(V.press(e) && e.stopped, o.key); assert.ok(!S.talk.on); const again = key({ altKey: true, repeat: true, ...o }); assert.ok(V.press(again) && again.stopped, "its repeats"); V.release(key({})); V.release(key({ key: "Alt", code: "AltLeft" }));
     await until(() => M.open === 0); await wait(200); assert.equal(calls("chat.send").length, 0, o.key); assert.ok("one two three".startsWith(chat.value.draft.text) && chat.value.draft.text); assert.ok(!V.press(key({ key: "x", code: "KeyX" })), "then the keys are his again");
   }
   await clean(); V.down("click"); assert.equal(V.takeBack.value, "Esc stops listening"); assert.ok(!V.press(key({ key: "Backspace", code: "Backspace" }))); assert.ok(S.talk.on); V.esc(); assert.equal(V.takeBack.value, "");
+});
+test("macOS never tells that K came up while Cmd was down: the next Alt K talks, and a k is a letter", async () => {
+  const K = { key: "˚", code: "KeyK", altKey: true }; await clean(); S.os = "mac"; for (const again of [true, false]) { V.press(key(K)); assert.ok(S.talk.on); V.press(key({ key: "Meta", code: "MetaLeft", altKey: true, metaKey: true })); assert.ok(!S.talk.on); V.release(key({ key: "Alt", code: "AltLeft" })); await until(() => M.open === 0); if (again) continue; const e = key({}); assert.ok(!V.press(e) && !e.stopped); }
+  V.release(key({})); await clean();
 });
 test("the desktop kept the other key (Alt Esc): the repeats end, so that is no letting go", async () => {
   const hold = async (ms) => { let t = 1000; V.press(key({ altKey: true, timeStamp: t })); await until(() => S.talk.t); for (let i = 0; i < 12; i++) V.press(key({ altKey: true, repeat: true, timeStamp: (t += 33) })); await wait(520); V.release(key({ timeStamp: t + ms })); };

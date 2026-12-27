@@ -53,12 +53,12 @@ module.exports = (ctx, store) => {
   /** No copy, no tool: without what stood there before, nothing can be undone. The engine refuses the tool with this sentence. */
   function noCopy(e, what) { if (e.why) return e; ctx.log(`changes: no copy of ${what}: ${e.stack}`); return ctx.no("copy", `Kural can’t keep a copy of ${what}: ${/^(ENOSPC|EDQUOT|EFBIG)$/.test(e.code) ? "the disk is full" : /^(EACCES|EPERM|EROFS)$/.test(e.code) ? "it has no permission for that" : e.code || e.message}. So nothing was changed.`); }
   async function before({ chat, turn, who = "", paths, tool = "" }) {
-    const id = idOf(chat), project = projectOf(id); if (!project) return; const l = [...new Map((paths || []).map((f) => P().rel(f, project.id)).filter((r) => r?.project === project.id && r.sub && !/^\.git(\/|$)/.test(r.sub)).map((r) => [r.path, place(project, r.path)])).entries()]; if (!l.length) return;
+    const id = idOf(chat), project = projectOf(id); if (!project) return; const l = [...new Map((paths || []).map((f) => [f, P().rel(f, project.id)]).filter(([, r]) => r?.project === project.id && r.sub && !/^\.git(\/|$)/.test(r.sub)).map(([f, r]) => [r.path, { ...place(project, r.path), said: f }])).entries()]; if (!l.length) return;
     // his unsaved text goes to disk first; when it can't, the tool is refused: it would change the file under him
     let saved; try { saved = await P().bridge?.save(project.id, l.map(([, x]) => x.abs)); } catch (e) { ctx.log(`changes: his open text is not saved: ${e.message}`); }
     if (typeof saved === "string") throw ctx.no("unsaved", saved);
-    const begun = []; for (const [p, { abs, dir }] of l) {
-      await free(abs, who || id); const k = B.book(id), r = B.next(), w = { id, who, rec: null, file: true }, let_go = hold(abs, w);
+    const begun = []; for (const [p, { abs, dir, said }] of l) {
+      await free(abs, who || id); const k = B.book(id), r = B.next(), w = { id, who, said, rec: null, file: true }, let_go = hold(abs, w);
       try { let mk, up = path.dirname(abs); while (up !== dir && !fs.existsSync(up)) { mk = path.relative(dir, up); up = path.dirname(up); } B.line(k, { k: "b", r, at: Date.now(), turn, tool, p, b: await snap(abs, { safe: true }), ...(mk ? { mk } : {}), ...(who ? { by: who } : {}) }, true); w.rec = k.recs.find((x) => x.r === r); w.abs = abs; w.let_go = let_go; if (w.late && !same(w.rec.b, w.late.now)) B.line(k, { k: "rb", r, b: w.late.now }); begun.push(w); } catch (e) { for (const x of [...begun, w]) { (x === w ? let_go : x.let_go)(); if (x.rec) try { B.over(k, { k: "x", r: x.rec.r }); /* also on a full disk: what he writes there now is his */ } catch { B.drop(k, x.rec); } } throw noCopy(e, base(p)); }
     }
   }
@@ -71,7 +71,7 @@ module.exports = (ctx, store) => {
   async function after({ chat, turn, who = "", paths, again }) {
     const id = idOf(chat), project = projectOf(id), hit = []; if (!project) return;
     if (again) { for (const f of new Set(paths || [])) { const p = P().rel(f, project.id)?.path, x = p && at(id, p), w = x && fresh.get(x.abs), rec = w?.rec; if (!rec || (rec.by || "") !== who || rec.p !== p || String(rec.turn) !== String(turn) || !openRecs(B.book(id)).includes(rec)) continue; const a = await snap(x.abs).catch(() => undefined); if (fresh.get(x.abs) !== w || a === undefined || a?.d || same(a, rec.a)) continue; const n = B.next(), k = B.book(id); B.over(k, { k: "r", n, at: Date.now(), turn, tool: rec.tool, p, b: rec.a, a, u: Date.now() - w.at > QUICK ? "cmd" : "", hd: rec.hd, ...(who ? { by: who } : {}) }); foreign(x.abs, a, null); hit.push(p); } if (hit.length) await touched(id, hit); return; }
-    for (const f of new Set(paths || [])) { const r = P().rel(f, project.id), w = r && waiting(id).filter((y) => (y.who || "") === who && y.rec.p === r.path && String(y.rec.turn) === String(turn)).sort((a, b) => a.rec.r - b.rec.r)[0]; if (w) { const rec = await finish(w); if (rec) hit.push(rec.p); } } if (hit.length) await touched(id, hit); return hit;
+    for (const f of new Set(paths || [])) { const r = P().rel(f, project.id), w = waiting(id).filter((y) => (y.who || "") === who && (y.said === f /* its folder may count as missing for a moment */ || (r && y.rec.p === r.path)) && String(y.rec.turn) === String(turn)).sort((a, b) => a.rec.r - b.rec.r)[0]; if (w) { const rec = await finish(w); if (rec) hit.push(rec.p); } } if (hit.length) await touched(id, hit); return hit;
   }
   /** Tools of an answer that is over and never said "after". What changed right after the start was the tool. */
   async function closeOpen(id, cut, who) { const hit = [], end = (w, u) => finish(w, u).then((r) => { if (r) hit.push(r.p); }, (e) => ctx.log(`changes: ${w.rec.p}: ${e.message}`)); for (const w of waiting(id)) { if (who && w.who !== who) continue; let u = cut; if (!u) try { const st = await fs.promises.stat(w.abs); if (st.mtimeMs - w.rec.at > QUICK) u = "cut"; } catch { /* the file is gone */ } await end(w, u); }
