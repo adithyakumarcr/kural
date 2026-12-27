@@ -1,6 +1,7 @@
 # Builds, tries and releases Kural 2 from source on three systems. (build.yml is Kural 1.x: its v1.* tags only.)
 #
 #   Pull request, or by hand:    everything but the release. The programs and pictures of them are in the run's "Artifacts".
+#   A branch release-2.*:        the same as for a pull request.
 #   A tag like v2.0.0-alpha.5:   the same, then ONE GitHub release (with "-": a pre-release) with
 #       kural_<ver>+<vs code>_amd64.deb       Ubuntu 22.04 and 24.04 (x64)     installed and tried on both
 #       Kural-<ver>-macos-arm64.zip / .dmg    a Mac with Apple Silicon         tried from the .dmg
@@ -15,6 +16,7 @@ name: Build Kural 2
 on:
   push:
     tags: ["v2.*"]
+    branches: ["release-2.*"]      # builds and tries it before the pull request; it never releases
   pull_request:
   workflow_dispatch:
 
@@ -107,13 +109,13 @@ jobs:
       - name: What VS Code's native parts are built with
         run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential pkg-config libx11-dev libxkbfile-dev libsecret-1-dev libkrb5-dev python3-pil      # (python3-pil: make-deb.sh makes the icon in eight sizes)
       - name: VS Code's source with Kural's patches
-        run: scripts/vscode/fetch.sh
+        run: scripts/app/told.sh scripts/vscode/fetch.sh
       - name: Build
-        run: scripts/app/build.sh
+        run: scripts/app/told.sh scripts/app/build.sh
         env:
           GITHUB_TOKEN: ${{ github.token }}   # VS Code's npm ci asks GitHub for ripgrep; without a token GitHub often says 403. It can only read
       - name: Pack
-        run: scripts/app/make-deb.sh
+        run: scripts/app/told.sh scripts/app/make-deb.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
@@ -143,7 +145,7 @@ jobs:
           kural --version
           ELECTRON_RUN_AS_NODE=1 /usr/share/kural/kural -e 'const assert=require("assert"),r=require("/usr/share/kural/resources/app/package.json").kuralRuntime;assert.equal(process.versions.electron,r.version);assert.equal(process.versions.modules,r.abi);console.log(r)'
       - name: Try it, with its sandbox
-        run: xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- node scripts/app/start-check.js /usr/share/kural/kural-2 "$RUNNER_TEMP/k"
+        run: xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- scripts/app/told.sh node scripts/app/start-check.js /usr/share/kural/kural-2 "$RUNNER_TEMP/k"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "picture-${{ matrix.os }}", path: "${{ runner.temp }}/k/*.png", if-no-files-found: ignore }
@@ -167,7 +169,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}   # (as on Ubuntu)
       - name: Pack
-        run: /bin/bash scripts/app/make-mac.sh
+        run: scripts/app/told.sh /bin/bash scripts/app/make-mac.sh
       - name: Try the app out of the .dmg
         run: |
           MP=/tmp/kural-dmg; APP="$RUNNER_TEMP/Kural.app"
@@ -177,7 +179,7 @@ jobs:
           codesign --verify --deep --strict "$APP"
           "$APP/Contents/Resources/app/bin/kural" --version
           APP="$APP" ELECTRON_RUN_AS_NODE=1 "$APP/Contents/MacOS/Kural" -e 'const assert=require("assert"),r=require(process.env.APP+"/Contents/Resources/app/package.json").kuralRuntime;assert.equal(process.versions.electron,r.version);assert.equal(process.versions.modules,r.abi);console.log(r)'
-          node scripts/app/start-check.js "$APP/Contents/MacOS/Kural" /tmp/k || { ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null; exit 1; }
+          scripts/app/told.sh node scripts/app/start-check.js "$APP/Contents/MacOS/Kural" /tmp/k || { ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null; exit 1; }
       - name: The zip, which the updaters take, holds the same whole app
         run: |
           mkdir "$RUNNER_TEMP/z" && ditto -xk build/packages/*.zip "$RUNNER_TEMP/z"
@@ -210,15 +212,15 @@ jobs:
       - name: NSIS, which makes the setup
         run: if ! command -v makensis && [ ! -x "/c/Program Files (x86)/NSIS/makensis.exe" ]; then choco install nsis -y --no-progress; fi
       - name: VS Code's source with Kural's patches
-        run: scripts/vscode/fetch.sh
+        run: scripts/app/told.sh scripts/vscode/fetch.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: build/vscode-src/.nvmrc }
       - name: Build
-        run: scripts/app/build.sh
+        run: scripts/app/told.sh scripts/app/build.sh
         env:
           GITHUB_TOKEN: ${{ github.token }}   # (as on Ubuntu)
       - name: Pack
-        run: scripts/app/make-win.sh
+        run: scripts/app/told.sh scripts/app/make-win.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
@@ -269,7 +271,7 @@ jobs:
           $p = Start-Process -FilePath "$dir\Kural.exe" -ArgumentList ('"' + $probe + '"') -Wait -PassThru
           if ($p.ExitCode -ne 7) { throw "not the pinned Electron ($($p.ExitCode))" }
       - name: Try it
-        run: node scripts/app/start-check.js "$LOCALAPPDATA\\Programs\\Kural\\Kural.exe" "$RUNNER_TEMP\\k"
+        run: scripts/app/told.sh node scripts/app/start-check.js "$LOCALAPPDATA\\Programs\\Kural\\Kural.exe" "$RUNNER_TEMP\\k"
       - name: While it runs nothing is replaced or removed; then the program goes and the data stays, unless asked
         shell: pwsh
         run: |

@@ -9,6 +9,13 @@ const scripted = (f, seen = new Set()) => { if (seen.has(f)) return false; seen.
 let files = named.length ? named : all;
 if (process.platform === "win32" && !named.length) { const l = all.flatMap((g) => fs.globSync(g, { cwd: here })), out = l.filter((f) => scripted(path.join(here, f))); files = l.filter((f) => !out.includes(f)); console.log(`Not on Windows, their stand-ins are scripts: ${out.length} of ${l.length} files\n  ${out.join("\n  ")}`); }
 const many = Math.max(2, Math.min(8, Math.floor(os.availableParallelism() / 2)));
-const r = spawnSync(process.execPath, ["--test", `--test-concurrency=${many}`, "--test-timeout=180000", "--test-force-exit", ...files], { cwd: named.length ? process.cwd() : here, stdio: "inherit", env });
+// on GitHub what failed also stands on the page of the run, not only in its log
+const tap = process.env.GITHUB_ACTIONS ? path.join(os.tmpdir(), `kural-tap-${process.pid}.txt`) : "", twice = tap ? ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=tap", `--test-reporter-destination=${tap}`] : [];
+const r = spawnSync(process.execPath, ["--test", ...twice, `--test-concurrency=${many}`, "--test-timeout=180000", "--test-force-exit", ...files], { cwd: named.length ? process.cwd() : here, stdio: "inherit", env });
 if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* somebody still holds a file: the system empties its temp folder */ }
+if (tmp && tap.startsWith(tmp)) { /* gone with it */ } else if (tap) {
+  let t = ""; try { t = fs.readFileSync(tap, "utf8"); } catch { /* nothing was written */ }
+  const bad = [...t.matchAll(/^( *)not ok \d+ - (.*)\n\1  ---\n([^]*?)\n\1  \.\.\./gm)].filter((m) => !/subtestsFailed/.test(m[3])).map((m) => `${m[2]}\n${m[3].replace(/^ +/gm, "").replace(/^(duration_ms|type|code|name|severity):.*\n?/gm, "").slice(0, 700)}`);
+  for (let i = 0; i < bad.length && i < 36; i += 4) console.log(`::error title=${bad.length} tests failed::${bad.slice(i, i + 4).join("\n\n").replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A")}`);
+}
 process.exit(r.status ?? 1);
