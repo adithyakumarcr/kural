@@ -16,11 +16,12 @@ the old. At the first start it offers to bring your projects, chats and settings
 everything is there as before.
 
 **Who gets it.** A test version of Kural 1.x (1.2.1-beta or 1.3.0-beta) offers it by itself, within a day. If you have a
-final version, download it below. From then on Kural 2 looks once a day for a newer one, tells you, and installs it when
+final version, or one of the first tries of Kural 2 (alpha.1 to alpha.4), download it below. From then on Kural 2 looks once a day for a newer one, tells you, and installs it when
 you click in Settings, under General.
 
-**Tested so far:** used on Ubuntu 24.04. On a Mac, on Windows and on Ubuntu 22.04 only GitHub's test machines have started
-it, opened a project and got an answer; nobody has worked with it there yet. Please expect faults.
+**Tested so far:** used on Ubuntu 24.04. On a Mac (Apple Silicon), on Windows and on Ubuntu 22.04 GitHub's
+machines install it, open a project, get an answer, open the editor and close it, with a stand-in for the AI. Nobody has
+worked with it there yet, so please expect faults.
 
 **Known gaps**
 - On Linux Kural stands between the programs an AI starts and your other machines. A Mac and Windows don't have that yet, so
@@ -29,6 +30,7 @@ it, opened a project and got an answer; nobody has worked with it there yet. Ple
 - Nothing is signed with a paid certificate. The first start needs one more step (below), and a Mac asks for the microphone
   again after every new version.
 - Voice was never tried on Windows with a real microphone, nor notifications there.
+- While Kural is open, Windows does not let you rename or move the folder of a repository. Close the project first.
 - Chats run on Claude and ChatGPT. Gemini only makes pictures and answers questions for them, and models on your own
   computer are for Tab completion only: chats with either, as in 1.x, are not in Kural 2 yet.
 

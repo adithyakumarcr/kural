@@ -72,6 +72,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
     if (!st.isDirectory()) throw ctx.no("path", `${path.basename(f)} is a file, not a folder.`);
     const r = real(f);
     if (inside(r, real(os.homedir())) !== null) throw ctx.no("home", "That is your home folder or above it. Choose the folder of one project.");
+    if (/^[a-z]:\\$/i.test(r) && !fs.existsSync(path.join(r, ".git"))) throw ctx.no("home", "That is a whole drive. Choose the folder of one project.");      // (Windows: his home is on another one)
     return written(f, r);
   }
   /** A path by one spelling: Windows takes c:\WORK for C:\Work, and what stands in the lists is compared letter by letter. A link or a mapped drive stays as he named it. */
@@ -96,7 +97,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
       if (seen.has(real(dir))) continue; seen.add(real(dir));
       const base = path.basename(dir).replace(/[\\/]/g, "") || "folder"; let id = base;
       for (let n = 2; out.some((r) => r.id.toLowerCase() === id.toLowerCase()); n++) id = `${base}-${n}`;
-      out.push({ id, dir, kind: kindOf(dir), access: trust.of(dir) === "no" ? "context" : "edit", git: fs.existsSync(path.join(dir, ".git")), branch: "", ahead: 0, behind: 0, remote: "", changed: 0, missing: false, trust: trust.of(dir) });
+      out.push({ id, dir, kind: kindOf(dir), access: trust.of(dir) === "no" ? "context" : "edit", git: fs.existsSync(path.join(dir, ".git")), branch: "", ahead: 0, behind: 0, remote: "", changed: 0, missing: false, trust: trust.of(dir), ...(trust.of(dir) === "no" ? { was: "edit" } : {}) });
     }
     return named(out);
   }
@@ -105,9 +106,11 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
   const change = (id, f) => { need(id); save(ctx.S.projects.map((p) => (p.id === id ? { ...p, ...f(p) } : p))); return need(id); };
   const color = () => { const n = (c) => ctx.S.projects.filter((p) => p.color === c).length; return [1, 2, 3, 4, 5, 6, 7, 8].reduce((a, b) => (n(b) < n(a) ? b : a)); };
 
-  /** Every repository shows the answer kept for its folder. One he doesn't trust is context only, also after he trusts it later. */
+  /** Every repository shows the answer kept for its folder. One he doesn't trust is context only;
+   *  was: what it had before, and gets again when he trusts it. What he chose himself stays. */
+  const answer = ({ was, ...r }, t) => (t === "no" ? { ...r, trust: t, access: "context", was: was || r.access } : { ...r, trust: t, ...(was ? (t === "yes" ? { access: was } : { was }) : {}) });
   function trusted() {
-    const next = ctx.S.projects.map((p) => ({ ...p, repos: p.repos.map((r) => (r.missing || ((r.trust || "") === trust.of(r.dir) && (r.trust !== "no" || r.access === "context")) ? r : { ...r, trust: trust.of(r.dir), ...(trust.of(r.dir) === "no" ? { access: "context" } : {}) })) }));
+    const next = ctx.S.projects.map((p) => ({ ...p, repos: p.repos.map((r) => (r.missing || ((r.trust || "") === trust.of(r.dir) && (r.trust !== "no" || r.access === "context")) ? r : answer(r, trust.of(r.dir)))) }));
     const answered = next.filter((p, i) => p.repos.some((r, j) => r !== ctx.S.projects[i].repos[j]));
     if (!answered.length) return;
     save(next);
@@ -168,7 +171,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
       if (typeof set.off === "boolean") next.off = set.off;
       if (typeof set.about === "string") next.about = set.about.slice(0, 20000);
       if (typeof set.lastPage === "string") next.lastPage = set.lastPage;
-      if (Array.isArray(set.repos)) next.repos = p.repos.map((r) => { const x = set.repos.find((y) => y?.id === r.id); return x && ACCESS.includes(x.access) ? { ...r, access: x.access } : r; });
+      if (Array.isArray(set.repos)) next.repos = p.repos.map((r) => { const x = set.repos.find((y) => y?.id === r.id); return x && ACCESS.includes(x.access) ? { ...r, access: x.access, was: undefined } : r; });
       if (next.name && !p.opened) { const q = { ...p, ...next }; place(q); next.workspace = q.workspace; }
       const q = change(id, () => next); if (q.workspace && ((next.tint !== undefined && next.tint !== p.tint) || (next.name && next.name !== p.name) || next.repos?.some((r, i) => r.access !== p.repos[i].access))) writeWorkspace(q); return q;
     },

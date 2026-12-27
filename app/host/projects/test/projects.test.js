@@ -8,6 +8,8 @@ const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "
 const put = (dir, f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { stdio: "pipe" }).toString();
 const repo = (dir, files) => { fs.mkdirSync(dir, { recursive: true }); git(dir, "init", "-q", "-b", "main"); for (const [f, t] of Object.entries(files)) put(dir, f, t); git(dir, "add", "-A"); git(dir, "commit", "-qm", "first"); };
+/** Windows lets nobody rename a folder in which Kural watches a repository: there it is copied and deleted. */
+const move = (a, b) => { if (!WIN) return fs.renameSync(a, b); fs.cpSync(a, b, { recursive: true }); fs.rmSync(a, { recursive: true, maxRetries: 9 }); };
 const until = async (f, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) { const v = await f(); if (v) return v; } throw new Error("never happened: " + f); };
 const SERVER = `require("http").createServer((q,a)=>a.end("hello")).listen(0,"127.0.0.1",function(){console.log("Local: \\u001b[36mhttp://localhost:"+this.address().port+"/\\u001b[0m")})`;
 
@@ -91,7 +93,7 @@ test("files are found fast, ignored ones are left out", async () => {
 
 test("the address of a server", () => {
   assert.equal(addressIn("  Local:   http://localhost:5173/"), "http://localhost:5173/"); assert.equal(addressIn("Running on http://0.0.0.0:8000."), "http://localhost:8000"); assert.equal(addressIn("see https://example.com"), "");
-  assert.equal(portIn("cell-api on 8080"), 8080); assert.equal(portIn("Listening on port 3000"), 3000); assert.equal(portIn("ready in 1234 ms"), 0);
+  assert.equal(portIn("cell-api on 8080"), 8080); assert.equal(portIn("Listening on port 3000"), 3000); assert.equal(portIn("ready in 1234 ms"), 0); assert.equal(portIn("Port 5173 is in use, trying another one..."), 0);
   assert.equal(localUrl("3000"), "http://localhost:3000/"); assert.equal(localUrl("http://example.com"), ""); assert.equal(localUrl("file:///etc"), "");
 });
 
@@ -163,7 +165,7 @@ test("an app left behind by a killed host is stopped at the next start, and only
   const script = `require(${JSON.stringify(require.resolve("../../host"))}).createHost({data:${JSON.stringify(data)},areas:["projects"]}).then(async(h)=>{const {id}=await h.handlers["project.add"]({folders:[${JSON.stringify(r)}]});await h.handlers["project.trust"]({id,yes:true});await h.handlers["app.set"]({project:id,app:"web",set:{cmd:"node server.js"}});await h.handlers["app.start"]({project:id,app:"web"});setInterval(()=>{const a=h.ctx.S.apps[id]?.[0];if(a?.state==="run")console.log(a.url)},200)})`;
   const { spawn } = require("child_process"), host = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"] });
   const url = await new Promise((done) => host.stdout.once("data", (d) => done(String(d).split("\n")[0])));
-  const ledger = path.join(data, "apps-running.json"); await until(() => { try { return Object.values(JSON.parse(fs.readFileSync(ledger))).some((x) => x.command.includes("server.js")); } catch { return false; } });
+  const ledger = path.join(data, "apps-running.json"); await until(() => { try { return Object.values(JSON.parse(fs.readFileSync(ledger))).some((x) => x.command.includes("server.js") && !/cmd\.exe/i.test(x.command)); } catch { return false; } }, 30000);      // (on Windows the cmd.exe of an app ends with the host: what it started has to be in the list)
   await new Promise((done) => { host.once("exit", done); host.kill("SIGKILL"); });
   // somebody else's process under a number in the list stays
   const other = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { detached: true, stdio: "ignore" }), list = JSON.parse(fs.readFileSync(ledger)); list[other.pid] = { started: "another", command: "node" }; fs.writeFileSync(ledger, JSON.stringify(list));
@@ -231,7 +233,7 @@ test("a repository made later, and one that was made anew, are followed again", 
   git(r, "checkout", "-qb", "one"); await until(() => x().branch === "one");
   const copy = path.join(top, "copy"); fs.cpSync(r, copy, { recursive: true }); fs.rmSync(r, { recursive: true }); fs.renameSync(copy, r);      // cloned again, faster than a round
   await new Promise((d) => setTimeout(d, 1000)); git(r, "checkout", "-qb", "two"); await until(() => x().branch === "two");
-  fs.renameSync(r, copy); await until(() => x().missing); fs.cpSync(copy, r, { recursive: true }); await until(() => !x().missing); await new Promise((d) => setTimeout(d, 500));
+  move(r, copy); await until(() => x().missing); fs.cpSync(copy, r, { recursive: true }); await until(() => !x().missing); await new Promise((d) => setTimeout(d, 500));
   git(r, "checkout", "-qb", "three"); await until(() => x().branch === "three"); await t.h.close();
 });
 
@@ -293,13 +295,14 @@ test("a taken port: the app moves to the next one when its command can, else one
   delete process.env.PORT;
   const taken = require("http").createServer(); await new Promise((r) => taken.listen(0, "127.0.0.1", r)); const port = taken.address().port;
   const server = (p) => `require("http").createServer().listen(${p},"127.0.0.1",function(){console.log("on http://localhost:"+this.address().port+"/")})`;
-  const top = tmp(), can = path.join(top, "can"), cannot = path.join(top, "cannot");
+  const top = tmp(), can = path.join(top, "can"), cannot = path.join(top, "cannot"), slow = path.join(top, "slow");
   repo(can, { "s.js": server(`process.env.PORT||${port}`), "package.json": '{"scripts":{"start":"node s.js"}}' }); repo(cannot, { "s.js": server(port), "package.json": '{"scripts":{"start":"node s.js"}}' });
-  const t = await start(), { id } = await t.call("project.add", { folders: [can, cannot] }); await t.call("project.trust", { id, yes: true });
+  // (it says so and ends only a second later, as npm on Windows does: what answers there meanwhile is the other program)
+  repo(slow, { "s.js": server(`process.env.PORT||${port}`).replace(".listen(", '.on("error",(e)=>{console.error(e);setTimeout(()=>process.exit(1),1500)}).listen('), "package.json": '{"scripts":{"start":"node s.js"}}' });
+  const t = await start(), { id } = await t.call("project.add", { folders: [can, cannot, slow] }); await t.call("project.trust", { id, yes: true });
   test_.after(async () => { taken.close(); await t.h.close(); });      // also after a failure: nothing may stay running
   const app = (n) => (t.S.apps[id] || []).find((a) => a.id === n);
-  await t.call("app.start", { project: id, app: "can" }); await until(() => app("can")?.state === "run", 15000);
-  assert.match(app("can").note, new RegExp(`^Port ${port} was taken, so it runs on \\d+\\.$`)); assert.ok(!app("can").url.includes(`:${port}/`));
+  for (const n of ["can", "slow"]) { await t.call("app.start", { project: id, app: n }); await until(() => app(n)?.state === "run", 15000); assert.match(app(n).note, new RegExp(`^Port ${port} was taken, so it runs on \\d+\\.$`), n); assert.ok(!app(n).url.includes(`:${port}/`)); await t.call("app.stop", { project: id, app: n }); }
   await t.call("app.start", { project: id, app: "cannot" }); await until(() => app("cannot")?.state === "crash", 15000);
   assert.equal(app("cannot").note, `Port ${port} is already used by another program. Stop that program, then start again.`); assert.ok(app("cannot").out.length === 2);
 });
@@ -315,8 +318,7 @@ test("2D10: a folder that was moved is found again, only the same repository, an
   const top = tmp(), was = path.join(top, "work"), now = path.join(top, "moved"), [a, b, c] = ["api", "panel", "docs"].map((n) => path.join(was, n)); repo(a, { x: "1" }); repo(b, { y: "1" }); fs.mkdirSync(c, { recursive: true }); put(c, "z", "1"); git(b, "remote", "add", "origin", "https://mira@example.com/cell/panel.git");
   const t = await start(tmp(), { round: 100 }), { id } = await t.call("project.add", { folders: [a, b, c] }), of = (n) => t.P.get(id).repos.find((r) => r.id === n), find = (n, dir) => t.call("repo.find", { id, repo: n, dir }); await t.call("project.trust", { id, yes: true }); await t.call("project.set", { id, set: { repos: [{ id: "api", access: "ask" }] } }); await until(() => of("api").head && of("panel").home);
   assert.deepEqual((({ why, t: s }) => [why, s])(await find("api", a)), ["there", "api is where it was."]); assert.equal((await find("api", b)).why, "in");
-  // (Windows lets nobody move a folder in which Kural watches a repository: there it is copied and deleted)
-  if (WIN) { fs.cpSync(was, now, { recursive: true }); fs.rmSync(was, { recursive: true, maxRetries: 9 }); } else fs.renameSync(was, now); await until(() => ["api", "panel", "docs"].every((n) => of(n).missing)); const other = path.join(top, "other"), clone = path.join(top, "clone"); repo(other, { x: "1", q: "other" });
+  move(was, now); await until(() => ["api", "panel", "docs"].every((n) => of(n).missing)); const other = path.join(top, "other"), clone = path.join(top, "clone"); repo(other, { x: "1", q: "other" });
   assert.deepEqual((({ why, t: s }) => [why, s])(await find("api", other)), ["other", "other is not the same repository as api."]); assert.equal((await find("api", path.join(top, "nowhere"))).why, "missing"); assert.equal((await find("docs", other)).why, "other"); assert.equal(of("api").missing, true);
   assert.equal((await find("api", path.join(now, "api"))).ok, true); assert.deepEqual(["api", "panel", "docs"].map((n) => [of(n).dir, of(n).missing]), ["api", "panel", "docs"].map((n) => [path.join(now, n), false])); assert.equal(of("api").access, "ask"); assert.equal(of("api").trust, "", "a new place: he is asked again"); await until(() => of("api").branch === "main");
   const ws = JSON.parse(fs.readFileSync(t.P.get(id).workspace)); assert.deepEqual(ws.folders.map((f) => f.path), ["api", "panel", "docs"].map((n) => path.join(now, n))); assert.equal((await t.call("files.read", { project: id, path: "api/x" })).text, "1"); put(path.join(now, "api"), "x", "2"); git(path.join(now, "api"), "commit", "-qam", "two"); await until(() => of("api").head === git(path.join(now, "api"), "rev-parse", "HEAD").trim());
@@ -406,6 +408,11 @@ test("the folder dialog's .git means the repository it belongs to", async () => 
   await t.h.close();
 });
 
+test("a folder he said no to and trusts later may be changed again; context only that he chose himself stays", async () => {
+  const dir = path.join(tmp(), "r"); repo(dir, { x: "1" }); const t = await start(), { id } = await t.call("project.add", { folders: [dir] }), of = () => t.P.get(id).repos[0], say = (yes) => t.call("project.trust", { id, yes, repo: "r" });
+  await say(false); await say(false); assert.equal(of().access, "context"); await say(true); assert.deepEqual([of().trust, of().access, of().was], ["yes", "edit", undefined]);
+  await t.call("project.set", { id, set: { repos: [{ id: "r", access: "context" }] } }); await say(false); await say(true); assert.equal(of().access, "context"); await t.h.close();
+});
 test("Access from the Explorer: the folders' signs go to Code, a trusted folder changes at once, another asks on the page", async () => {
   const top = tmp(), a = path.join(top, "c", "a"), b = path.join(top, "c", "b"); repo(a, { x: "1" }); repo(b, { x: "1" });
   const t = await start(), { id } = await t.call("project.add", { folders: [a, b] }), of = (n) => t.P.get(id).repos.find((r) => r.id === n);

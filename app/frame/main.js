@@ -12,6 +12,7 @@ async function start(vs) {
   let pageUp = false, stopped = false;                                                 // stopped: the small page that stands there when Kural's own stops again and again
   // What went wrong here and in the page goes into Kural's log. VS Code has listeners of its own for the same, this only writes down what is Kural's
   const wrong = require("./errors")({ data: vs.data, log }), mine = (e) => { if (String(e?.stack).includes(vs.app)) wrong("frame", e.stack); }; for (const n of ["uncaughtException", "unhandledRejection"]) process.on(n, mine);
+  if (vs.packed && require("./fresh")({ user: eapp.getPath("userData"), data: vs.data, app: vs.app })) log("another build than last time: the built-in extensions are read anew");
   require("./shortcut")({ shell, packed: vs.packed, app: vs.app, log });      // Windows
 
   // ---------- the window, where it was

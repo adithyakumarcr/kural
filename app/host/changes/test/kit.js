@@ -25,4 +25,6 @@ async function start(repos, { options, data = tmp(), top = tmp(), log, trust = t
 const why = (p) => p.then(() => { throw new Error("it went through"); }, (e) => { if (!e.why) throw e; return { why: e.why, t: e.message, ...e.more }; });
 /** For a script of sh: a path in it, and how it is started as a program (Windows starts none by itself). */
 const posix = (p) => p.split(path.sep).join("/"), script = (f) => (WIN ? ["sh", posix(f)] : f);
-module.exports = { WIN, posix, script, start, git, tmp, T, put, repo, why, spawnSync, fs, path };
+/** Moves a folder. Windows lets nobody rename one in which Kural watches a repository: there it is copied and deleted. */
+const move = (a, b) => { if (process.platform !== "win32") return fs.renameSync(a, b); fs.cpSync(a, b, { recursive: true }); fs.rmSync(a, { recursive: true, maxRetries: 9 }); };
+module.exports = { move, WIN, posix, script, start, git, tmp, T, put, repo, why, spawnSync, fs, path };

@@ -1,6 +1,6 @@
 // The app of a project that can run beside the chat (the preview). Started only by the user's click, in the repository's
 // folder, in its own process group, and stopped with the host. Kural binds nothing to another address than this computer.
-const fs = require("fs"), path = require("path"), net = require("net"), { spawn, execFile } = require("child_process");
+const fs = require("fs"), path = require("path"), net = require("net"), { spawn, spawnSync, execFile } = require("child_process");
 const files = require("../core/files"), { hisPath } = require("../core/path"), { serveFolder } = require("./static");
 
 const LINES = 200, WIN = process.platform === "win32";
@@ -14,7 +14,8 @@ function addressIn(line) {
 }
 /** A Mac listens on these two itself. */
 const airplay = (port, platform = process.platform) => (platform === "darwin" && [5000, 7000].includes(+port) ? " On a Mac this is often AirPlay Receiver: System Settings, General, AirDrop & Handoff." : "");
-const portIn = (line) => +(line.match(/(?:\bport\b|listening|running (?:on|at)|serving|\bon)\D{0,12}?\b([1-9]\d{3,4})\b/i)?.[1] || 0);
+/** (Vite and Next say which one is in use before they take another) */
+const portIn = (line) => +(!/\b(in use|already used|taken|occupied)\b/i.test(line) && line.match(/(?:\bport\b|listening|running (?:on|at)|serving|\bon)\D{0,12}?\b([1-9]\d{3,4})\b/i)?.[1] || 0);
 /** The port a server could not have because another program holds it, 0 when that is not what happened. */
 function takenPort(out) {
   const t = out.join("\n"), why = /EADDRINUSE|address already in use/i; if (!why.test(t)) return 0;
@@ -39,6 +40,10 @@ async function identity(pid, { win = WIN, run = execFile } = {}) {
   return new Promise((done) => execFile("/bin/ps", ["-o", "lstart=", "-o", "command=", "-p", String(pid)], (e, out) => { const m = String(out || "").trim().match(/^(.{24})\s+(.*)$/); done(e || !m ? null : { started: m[1], command: m[2] }); }));
 }
 
+/** Windows: this process and all that came from it, {pid: as identity() says it}. When a host is killed the system ends what it started itself, the cmd.exe of
+ *  an app, and not what that one started: afterwards nobody finds the server by its parent. */
+const tree = (pid, { run = execFile } = {}) => new Promise((done) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$l = @(Get-CimInstance Win32_Process); function t($p) { $p; foreach ($c in $l) { if ($c.ParentProcessId -eq $p.ProcessId -and $c.ProcessId -ne $p.ProcessId -and $c.CreationDate -ge $p.CreationDate) { t $c } } }; foreach ($p in $l) { if ($p.ProcessId -eq ${+pid}) { t $p | ForEach-Object { [string][char]1 + $_.ProcessId; $_.CreationDate.ToUniversalTime().ToString('o'); $_.CommandLine } } }`], { windowsHide: true, timeout: 15000, maxBuffer: 8 << 20 }, (e, out) => done(e ? {} : Object.fromEntries(String(out).split("\x01").map((x) => x.trim().split(/\r?\n/)).filter((x) => /^\d+$/.test(x[0]) && x.length > 2).map(([n, started, ...command]) => [n, { started, command: command.join("\n") }])))));
+
 /** What can be started in a repository, from its files. */
 function detect(dir) {
   try {
@@ -61,8 +66,8 @@ module.exports = (ctx, model) => {
   // what runs, on disk: a host that is killed cannot stop its apps, the next one does
   const ledger = path.join(ctx.data, "apps-running.json"), running = {};
   let unread = 0, again = null; const writeLedger = () => { if (!unread) files.writeJson(ledger, running); };
-  const forget = (pid) => { if (running[pid]) { delete running[pid]; writeLedger(); } };
-  async function note(child) { const id = child.pid && await identity(child.pid); if (id && child.exitCode === null && child.signalCode === null) { running[child.pid] = id; writeLedger(); } }
+  const forget = (pid) => { const l = Object.keys(running).filter((n) => +n === pid || running[n].of === pid); for (const n of l) delete running[n]; if (l.length) writeLedger(); };
+  async function note(child) { if (!child.pid) return; const l = WIN ? await tree(child.pid) : { [child.pid]: await identity(child.pid) }; if (l[child.pid] && child.exitCode === null && child.signalCode === null) { for (const [n, id] of Object.entries(l)) running[n] = +n === child.pid ? id : { ...id, of: child.pid }; writeLedger(); } }
   async function killLeftovers() {
     // It can't be opened now (a virus scanner holds it): it is asked for again, and until then nothing is written over it. After a minute nobody will: it is kept beside its place.
     let old = {}; const mineNow = [], late = unread; try { old = files.readJson(ledger) || {}; } catch (e) {
@@ -70,10 +75,10 @@ module.exports = (ctx, model) => {
       try { fs.renameSync(ledger, `${ledger}.unread`); } catch { /* it stays */ }
     }
     unread = 0;
-    for (const [pid, was] of Object.entries(old)) {
+    await Promise.all(Object.entries(old).map(async ([pid, was]) => {
       const now = +pid > 1 && await identity(+pid);
       if (now && now.started === was.started && now.command === was.command) mineNow.push({ pid: +pid });
-    }
+    }));
     for (const c of mineNow) killGroup(c, "SIGTERM");
     for (let i = 0; i < 20 && mineNow.some(groupAlive); i++) await new Promise((r) => setTimeout(r, 100));
     for (const c of mineNow) if (groupAlive(c)) killGroup(c, "SIGKILL");
@@ -93,12 +98,12 @@ module.exports = (ctx, model) => {
   const publishNow = () => { timer = null; const all = {}; for (const p of ctx.S.projects) { const l = p.closed ? [] : listOf(p); if (l.length) all[p.id] = l; } if (JSON.stringify(all) !== JSON.stringify(ctx.S.apps)) ctx.set("apps", all); };
   const publish = () => { if (!timer && !stopped) timer = setTimeout(publishNow, 150); };
 
-  const killGroup = (child, sig) => { if (!child?.pid) return; try { if (WIN) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); else process.kill(-child.pid, sig); } catch { /* gone */ } };
+  const killGroup = (child, sig, go = spawn) => { if (!child?.pid) return; try { if (WIN) go("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 5000 }).on?.("error", () => {}); else process.kill(-child.pid, sig); } catch { /* gone */ } };
   const groupAlive = (child) => { if (WIN && child.exitCode !== undefined) return child.exitCode === null; try { process.kill(WIN ? child.pid : -child.pid, 0); return true; } catch { return false; } };
   // a program that left its group can hold the pipes open for ever: Kural stops listening to it
   const letGo = (c) => { c.stdout?.destroy(); c.stderr?.destroy(); };
-  // if the host ends in a hurry, its apps must not stay behind
-  const onExit = () => { for (const l of live.values()) if (l.child) killGroup(l.child, "SIGKILL"); }; process.on("exit", onExit);
+  // if the host ends in a hurry, its apps must not stay behind (Windows ends taskkill together with the host, so there it is waited for)
+  const onExit = () => { for (const l of live.values()) if (l.child) killGroup(l.child, "SIGKILL", spawnSync); }; process.on("exit", onExit);
 
   async function halt(k) {
     const l = live.get(k); if (!l) return; l.run++; l.state = "off"; l.note = ""; l.out = []; l.url = "";
@@ -150,7 +155,7 @@ module.exports = (ctx, model) => {
         for (const line of lines) {
           add(line);
           const a = addressIn(line);
-          if (a && !url && l.state === "start") { l.url = a; run(); } else if (!url && !guess) guess = portIn(line);
+          if (a && !url && l.state === "start") { l.url = a; run(); } else if (!url && (!guess || guess === takenPort(l.out))) guess = portIn(line) || guess;
         }
         if (!url && l.state === "start" && addressIn(rest)) { l.url = addressIn(rest); run(); }
       });
@@ -159,8 +164,8 @@ module.exports = (ctx, model) => {
     const t0 = Date.now();
     l.poll = setInterval(async () => {
       if (!mineStill() || l.state !== "start") return clearInterval(l.poll);
-      const at = port || guess;
-      if (at && await listening(at) && mineStill() && l.state === "start") { if (!url) l.url = `http://localhost:${at}/`; run(); }
+      const at = port || guess;      // (what answers on a port his app could not have is another program)
+      if (at && at !== takenPort(l.out) && await listening(at) && mineStill() && l.state === "start") { if (!url) l.url = `http://localhost:${at}/`; run(); }
       else if (Date.now() - t0 > 60000 && !l.note) { l.note = "No address yet. Set it for this app."; publish(); }
     }, 300);
     const gone = async (why) => {
@@ -210,4 +215,4 @@ module.exports = (ctx, model) => {
     async stopAll() { stopped = true; clearTimeout(timer); clearTimeout(again); await Promise.all([...live.keys()].map(halt)); process.off("exit", onExit); },
   };
 };
-Object.assign(module.exports, { detect, identity, unknown, takenPort, addressIn, portIn, localUrl, airplay });
+Object.assign(module.exports, { detect, identity, tree, unknown, takenPort, addressIn, portIn, localUrl, airplay });

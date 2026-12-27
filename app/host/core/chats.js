@@ -65,7 +65,8 @@ module.exports = (ctx) => {
   empty(); setInterval(empty, 216e5).unref();
   return {
     get gen() { return gen; }, broken, get unwritten() { return [...open.values()].some((x) => x.wait.length > 0); }, uid, get, need, ev, add, create, told, remove, restore, all: () => Object.values(S.chats), set: (c, set, many) => ev(c, { k: "chat", set }, false, many),
-    flush() { for (const [id, x] of open) try { flushOne(id, x); } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } if (stale) saveList(); try { saveList.now(); } catch (e) { ctx.log(`chats: ${e.message}`); /* the next start makes it again */ } },
+    /** Kural closes. (Windows replaces no file that is still open.) */
+    flush() { for (const [id, x] of open) try { flushOne(id, x); if (x.h !== null) { fs.closeSync(x.h); x.h = null; } } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } if (stale) saveList(); try { saveList.now(); } catch (e) { ctx.log(`chats: ${e.message}`); /* the next start makes it again */ } },
     handlers: { "chat.open": ({ id }) => { need(id); const x = load(id); return { chat: x.chat, n: x.n }; } },   // the others are the engine's (claude/)
   };
 };

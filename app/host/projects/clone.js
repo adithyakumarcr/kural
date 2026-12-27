@@ -28,8 +28,8 @@ function why(err, url) {
     return /Host key verification/i.test(e) ? "SSH doesn't know this server yet. Connect to it once in a terminal, then try again." : /^https:/.test(url) ? "No access. For a private repository use its SSH address (git@...)." : "No access: your SSH key is not accepted there.";
   if (/not found|does not exist|does not appear to be a git repository|returned error: 404/i.test(e)) return "There is no repository at that address, or you have no access to it.";
   if (/Could not resolve host|unable to access|Connection (refused|timed out)|Network is unreachable/i.test(e)) return "The server can't be reached. Check the address and your network.";
-  const last = e.split("\n").map((l) => l.replace(/^(fatal|error|remote):\s*/, "").trim()).filter(Boolean).pop();
-  return last ? `Git couldn't clone it: ${last.slice(0, 200)}` : "Git couldn't clone it.";
+  const l = e.split("\n").map((x) => x.trim()).filter(Boolean), what = (l.find((x) => /^(fatal|error):/.test(x)) || l.pop() || "").replace(/^(fatal|error|remote):\s*/, "");      // the first is the cause, the last often "and the repository exists."
+  return what ? `Git couldn't clone it: ${what.slice(0, 200)}` : "Git couldn't clone it.";
 }
 
 function cloner(ctx) {

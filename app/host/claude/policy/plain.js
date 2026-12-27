@@ -12,6 +12,7 @@ const SUM = O("b"), PAGE = O("qv", { n: NUM, c: NUM }, "quiet", { lines: NUM, by
 // names: only names are printed, so a secret file's name may stand there. most: so many words at most. own: a rule of its own.
 const P = {
   ls: { o: O("laAhtrRSs1FdGipnoUXc", {}, "all almost-all human-readable recursive reverse directory size color group-directories-first full-time", { ...COLOR, sort: TEXT, "time-style": /^[\w+%: -]*$/ }), names: true },
+  where: { o: O(), files: "text", own: (w) => process.platform === "win32" && w.slice(1).every((x) => /^[\w.+-]+$/.test(x.t)) }, type: { o: O("atpPf"), files: "text" },
   cat: { o: O("nbAestvTEu", {}, "number number-nonblank show-all squeeze-blank") }, nl: { o: O("", { b: TEXT, w: NUM, s: TEXT, n: TEXT, v: NUM }) }, head: { o: PAGE, num: true }, tail: { o: PAGE, num: true }, wc: { o: O("lwcmL", {}, "lines words bytes chars") },
   stat: { o: O("Lt", { c: TEXT }, "terse", { format: TEXT }), names: true }, du: { o: O("hsackm", { d: NUM }, "human-readable summarize all total", { "max-depth": NUM }), names: true }, df: { o: O("hTk"), names: true }, realpath: { o: O("esm"), names: true }, readlink: { o: O("fem"), names: true },
   ...Object.fromEntries(Object.entries({ pwd: "LP", true: "", sleep: "", whoami: "", uname: "asrvmno", which: "a", printf: "", dirname: "", basename: "a", tr: "cds" }).map(([k, f]) => [k, { o: O(f), files: "text" }])), echo: { any: true }, test: { own: test },
@@ -33,6 +34,7 @@ const G = {
   stash: { word: "list" }, worktree: { word: "list" }, grep: { o: O("nilcowvEFPhHI", { A: NUM, B: NUM, C: NUM, e: TEXT }, "ignore-case line-number files-with-matches count word-regexp fixed-strings extended-regexp"), pattern: true },
 };
 
+P.dir = P.ls;      // (GNU's, also in Git Bash)
 /** The words after the program: {opts, args, e: -e was given}, or null when an option is not on the list. In the way getopt reads them. */
 function options(w, o, num) {
   const opts = [], args = []; let e = false;

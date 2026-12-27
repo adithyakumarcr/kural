@@ -1,5 +1,5 @@
 // Kural stays fast after weeks of use, and says the same as when it asked for everything each time. Work is counted here, never time.
-const test = require("node:test"), assert = require("node:assert/strict"), cp = require("child_process"), { start, git, why, repo, T, put, tmp, fs, path } = require("./kit"), { real } = require("../../projects/paths");
+const test = require("node:test"), assert = require("node:assert/strict"), cp = require("child_process"), { start, git, why, repo, T, put, tmp, move, fs, path } = require("./kit"), { real } = require("../../projects/paths");
 let gits = 0, reals = 0; const spawn = cp.ChildProcess.prototype.spawn, native = fs.realpathSync.native; cp.ChildProcess.prototype.spawn = function (o) { if (/git/.test(o.file)) gits++; return spawn.apply(this, arguments); }; fs.realpathSync.native = (...a) => { reals++; return native(...a); };
 /** How many git programs and realpath calls f needs. */
 /** Until everything that comes by itself is over. */
@@ -36,7 +36,7 @@ test("a link that is swapped, between two writes: each write is copied from wher
 /** A write in one/a.txt whose repository goes away (a drive, a share) before it ends. */
 async function gone(x, files = { "a.txt": T("1", "2"), "b.txt": T("x") }) {
   const w = await open(x, { one: files }), chat = w.chat("Gone"), dir = w.dir("one"), f = w.abs("one/a.txt"), off = `${dir}-off`, step = { chat, turn: "t1", paths: [f], tool: "Write" }, look = () => w.h.ctx.areas.projects.look(), rec = () => w.C.ledger.B.book(chat).recs.find((r) => r.p === "one/a.txt");
-  return { w, chat, step, rec, look, go: async () => { fs.renameSync(dir, off); await look(); }, back: () => fs.renameSync(off, dir), until: async (g) => { for (let i = 0; i < 300; i++) { const v = g(); if (v) return v; await new Promise((r) => setTimeout(r, 20)); } throw new Error(`never: ${g}`); } };
+  return { w, chat, step, rec, look, go: async () => { move(dir, off); await look(); }, back: () => move(off, dir), until: async (g) => { for (let i = 0; i < 300; i++) { const v = g(); if (v) return v; await new Promise((r) => setTimeout(r, 20)); } throw new Error(`never: ${g}`); } };
 }
 test("a repository that is away as a write ends: the chat did not delete the file, and the write is ended with the answer", async (x) => {
   const { w, chat, step, rec, go, back } = await gone(x); await w.C.before(step); w.write("one/a.txt", T("1", "K")); await go(); assert.deepEqual(await w.C.after(step), []); assert.equal(rec().st, "wait"); back();
@@ -71,7 +71,7 @@ test("another branch, a commit, a branch moved and packed by a program outside: 
   const a = git(d, "rev-parse", "main"), b = git(d, "rev-parse", "HEAD"); assert.equal(await G.inside(d, b, a), true); assert.equal(await G.inside(d, a, b), false); assert.equal((await count(async () => { await G.inside(d, b, a); await G.inside(d, a, b); })).git, 0);
 });
 test("the folder of a repository is moved and another one put in its place: nothing of the old one is taken for the new one", async (x) => {
-  const w = await open(x, { api: files(2) }), d = w.dir("api"), G = require("../git"), was = await G.head(d); assert.equal((await G.where(d)).top, d); fs.renameSync(d, `${d}-old`); assert.equal(await G.where(d), null); assert.equal(await G.head(d), ""); fs.mkdirSync(d); git(d, "init", "-q"); put(d, "f0.txt", T("new")); git(d, "add", "-A"); git(d, "commit", "-qm", "other"); assert.equal(await G.head(d), git(d, "rev-parse", "HEAD")); assert.notEqual(await G.head(d), was); assert.equal(await G.tip(d, was), "");
+  const w = await open(x, { api: files(2) }), d = w.dir("api"), G = require("../git"), was = await G.head(d); assert.equal((await G.where(d)).top, d); move(d, `${d}-old`); assert.equal(await G.where(d), null); assert.equal(await G.head(d), ""); fs.mkdirSync(d); git(d, "init", "-q"); put(d, "f0.txt", T("new")); git(d, "add", "-A"); git(d, "commit", "-qm", "other"); assert.equal(await G.head(d), git(d, "rev-parse", "HEAD")); assert.notEqual(await G.head(d), was); assert.equal(await G.tip(d, was), "");
   fs.rmSync(path.join(d, ".git"), { recursive: true }); assert.equal(await G.where(d), null);
 });
 test("what many files are in a commit, asked at once, is what Git says of each: with line ends turned round, a name with spaces, a program file, an empty file and one that is not there", async (x) => {

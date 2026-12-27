@@ -1,8 +1,8 @@
 <script setup>
 // Bringing over what Kural 1.3 left on this computer: what is there, four switches, one button. 1.3's own data is only read,
 // and the page says so. How far it is comes with state.import.
-import { computed, reactive, ref, watch } from "vue"; import { S } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Sw } from "../../parts/index.js";
-const found = ref(null), look = async () => { const r = await A.act("import.look"); found.value = r.ok === false ? { have: false, failed: r.t || "Kural 1.3’s data couldn’t be read." } : r; };
+import { computed, nextTick, reactive, ref, watch } from "vue"; import { S } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Sw } from "../../parts/index.js";
+const res = ref(null), found = ref(null), look = async () => { const r = await A.act("import.look"); found.value = r.ok === false ? { have: false, failed: r.t || "Kural 1.3’s data couldn’t be read." } : r; };
 look();
 const many = (n, one, more) => (n === 1 ? one : more.replace("#", n)), join = (l) => (l.length > 3 ? `${l.slice(0, 3).join(", ")} and ${l.length - 3} more` : l.join(", "));
 // what is there but can't be read is said: "0 settings" would be wrong
@@ -18,7 +18,7 @@ const run = computed(() => S.import?.state === "run"), over = computed(() => (S.
 const WHAT = { chats: "Chats", settings: "Settings", extensions: "Extensions", devices: "Computers" };
 const came = computed(() => { const d = over.value?.done; if (!d) return []; return [d.chats && many(d.chats, "1 chat", "# chats"), d.settings && many(d.settings, "1 setting or shortcut", "# settings and shortcuts"), d.extensions && many(d.extensions, "1 extension", "# extensions"), d.devices && many(d.devices, "1 computer", "# computers")].filter(Boolean); });
 async function bring() { starting.value = true; await A.act("import.run", { what: picked.value }); starting.value = false; }
-watch(() => S.import?.state, (s) => s === "done" && look());
+watch(() => S.import?.state, (s) => { if (s !== "done") return; look(); nextTick(() => (document.activeElement || document.body) === document.body && res.value?.focus()); });      // the button was off meanwhile: the keyboard stands on what came
 const fresh = computed(() => { const f = found.value?.fresh || {}; return [f.chats && many(f.chats, "1 chat", "# chats"), f.settings && "settings", f.extensions && many(f.extensions, "1 extension", "# extensions"), f.devices && "computers"].filter(Boolean).join(", "); });
 const when = computed(() => (found.value?.done ? new Date(found.value.done).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : ""));
 </script>
@@ -34,11 +34,11 @@ const when = computed(() => (found.value?.done ? new Date(found.value.done).toLo
       <div v-if="run" class="prog" role="status"><span class="s3">{{ WHAT[S.import.what] || "Starting" }}<template v-if="S.import.of">, {{ S.import.n }} of {{ S.import.of }}</template></span><span class="meter"><i :style="{ width: (S.import.of ? (100 * S.import.n) / S.import.of : 0) + '%' }" /></span></div>
     </template>
     <p v-if="S.import?.state === 'bad'" class="bad" role="alert">It stopped: {{ S.import.t }} Nothing in Kural 1.3 was changed.</p>
-    <div v-if="over" class="res" role="status">
-      <h2 class="h2">{{ came.length ? "Came along" : "Nothing new to bring over" }}</h2>
+    <div v-if="over" ref="res" class="res" role="status" tabindex="-1">
+      <h2 class="h2">{{ came.length ? "Came along" : over.left.length ? "Nothing new came along" : "Nothing new to bring over" }}</h2>
       <ul v-if="came.length"><li v-for="c in came" :key="c">{{ c }}</li></ul>
       <template v-if="over.left.length"><h2 class="h2">For you</h2><ul><li v-for="t in over.left" :key="t">{{ t }}</li></ul></template>
-      <p class="s3">Nothing in Kural 1.3 was changed.<template v-if="over.done.chats"> Its projects are closed: you find them under Closed.</template></p>
+      <p class="s3">Nothing in Kural 1.3 was changed.<template v-if="over.done.chats"> Projects that are new here are closed: you find them under Closed.</template></p>
     </div>
   </section>
 </template>
@@ -46,5 +46,5 @@ const when = computed(() => (found.value?.done ? new Date(found.value.done).toLo
 .lead{margin:0 0 4px}.set small{overflow-wrap:anywhere}.set :deep(.sw:disabled){opacity:.4}
 .go{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
 .prog{display:grid;gap:6px;margin-top:16px}.prog .meter{width:100%}
-.res{margin-top:24px}.res .h2{margin:16px 0 4px}.res li{overflow-wrap:anywhere}.res ul{margin:0;padding-left:18px;display:grid;gap:4px}.res p{margin:16px 0 0}
+.res{margin-top:24px;outline:none}.res .h2{margin:16px 0 4px}.res li{overflow-wrap:anywhere}.res ul{margin:0;padding-left:18px;display:grid;gap:4px}.res p{margin:16px 0 0}
 </style>
