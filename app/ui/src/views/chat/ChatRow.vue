@@ -10,7 +10,7 @@ const key = (e) => { if (e.key === "F2") { e.preventDefault(); naming.value = tr
 </script>
 <template>
   <div ref="root" class="row act cr" :class="{ on: c.id === S.chatId, deep, open: S.menu === menu }" :draggable="!naming" @dragstart="$event.dataTransfer.setData('text/kural-chat', c.id); carried.id = c.id" @dragend="carried.id = ''" @contextmenu.prevent="S.menu = menu"><Rename v-if="naming" :value="c.title" label="Name of the chat" @done="named" />
-    <template v-else><button class="grow ell n" :title="c.title" :aria-current="c.id === S.chatId ? 'true' : undefined" @click="A.openChat(c.id, 'chat')" @dblclick="naming = true" @keydown="key">{{ c.title }}</button>
+    <template v-else><button class="grow ell n" :title="c.title" :aria-current="c.id === S.chatId ? 'true' : undefined" @click="A.openChat(c.id, 'chat'); S.focusBox++" @dblclick="naming = true" @keydown="key">{{ c.title }}</button>
       <span class="end"><span v-if="draft" class="t12 rest">Draft</span><span v-if="mark" class="rest slot"><i class="slash" :class="mark[0]" role="img" :title="mark[1]" :aria-label="mark[1]" /></span><span class="hid"><span v-if="c.at" class="t12">{{ when(c.at) }}</span><ChatMenu :c="c" :name="menu" title="More" right cls="ib sm" @rename="naming = true"><Ic n="more" /></ChatMenu></span></span></template></div>
 </template>
 <style scoped>

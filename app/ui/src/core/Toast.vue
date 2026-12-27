@@ -4,7 +4,7 @@
 // when a native view takes the page, else at the foot.
 import { computed } from "vue"; import { Ic } from "../parts/index.js"; import { S, front, chat, project } from "./store.js"; import { card } from "./tabcard.js"; import TabCard from "./TabCard.vue";
 const p = defineProps({ box: Boolean, bar: Boolean });
-const boxed = computed(() => S.page !== "settings" && !project.value.none && !!chat.value && ((S.page === "code" && !S.hid) || (S.page === "chat" && !(S.narrow && S.right))));
+const boxed = computed(() => S.page !== "settings" && !project.value.none && !!chat.value && ((S.page === "code" && !S.hid && S.codeTab === "chat") || (S.page === "chat" && !(S.narrow && S.right))));
 const top = computed(() => !boxed.value && S.page !== "settings" && (front.value === "code" || (front.value === "chat" && !!S.right)));
 // The offer of the faster Tab completion and its download stand in the same place, and stay until he answers. In the title
 // bar there is no room to read it: a button there opens the whole offer. Settings shows it at its own row.

@@ -3,7 +3,7 @@
 import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import { S, front, floats, project, asked } from "./core/store.js";
 import { press, esc } from "./core/keys.js"; import { intoBox } from "./core/asks.js";
-import { nativeShown, floating } from "./core/native.js"; import { release, away } from "./voice/voice.js";
+import { nativeShown, floating, pressed } from "./core/native.js"; import { release, away } from "./voice/voice.js";
 import FromEditor from "./core/FromEditor.vue"; import Bell from "./core/Bell.vue"; import WinButtons from "./core/WinButtons.vue"; import Tip from "./core/Tip.vue";
 import TitleBar from "./core/TitleBar.vue"; import QuickBox from "./core/QuickBox.vue"; import Toast from "./core/Toast.vue";
 import Chat from "./views/Chat.vue"; import Code from "./views/Code.vue"; import Board from "./views/Board.vue"; import Project from "./views/Project.vue"; import Settings from "./views/Settings.vue"; import Dialogs from "./views/Dialogs.vue"; import Asked from "./views/Asked.vue"; import Welcome from "./views/Welcome.vue";
@@ -27,7 +27,7 @@ watch(() => project.value.none ? "" : project.value.name, (n) => { document.titl
 watch(() => S.tight, (on) => { if (on) { if (!S.hid) { S.gave = true; S.hid = true; } } else if (S.gave) { S.gave = false; S.hid = false; } });
 // a menu, a box or a floating window closes: if that left the keyboard on nothing, or on the button it came from, it goes into the chat box (asks.js)
 const over = () => !!(S.menu || S.dialog || asked.value || S.quick || floats(S.page)); let from = null;
-const before = (e) => { if (!over()) from = e.type === "pointerdown" && document.activeElement?.matches("[data-box] textarea") ? e.target.closest?.("button") : null; }; for (const n of ["pointerdown", "keydown"]) { onMounted(() => addEventListener(n, before, true)); onUnmounted(() => removeEventListener(n, before, true)); }
+const before = (e) => { pressed(e, over()); if (e.type !== "focus" && !over()) from = e.type === "pointerdown" && document.activeElement?.matches("[data-box] textarea") ? e.target.closest?.("button") : null; }; for (const [n, all] of [["pointerdown", true], ["keydown", true], ["focus"]]) { onMounted(() => addEventListener(n, before, all)); onUnmounted(() => removeEventListener(n, before, all)); }
 watch(over, (open, was) => { if (was && !open) setTimeout(() => { if (!over() && intoBox(document.activeElement, from)) S.focusBox++; }); });
 // The middle button closes tabs. On Linux it would also paste the marked text into the chat box, wherever on the page he pressed it.
 const mid = (e) => { if (e.button === 1 && !e.target.closest?.("input, textarea, [contenteditable]")) e.preventDefault(); }; onMounted(() => addEventListener("mouseup", mid, true)); onUnmounted(() => removeEventListener("mouseup", mid, true));

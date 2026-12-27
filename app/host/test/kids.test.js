@@ -30,7 +30,7 @@ test("a crash: the next start ends what the last one had started, and nobody els
 });
 test("an installer and Claude's own sign-in end when Kural closes; the browser it opened stays", LINUX, async (t) => {
   const o = own(t); Object.assign(process.env, o.env, { KURAL_TEST_AGY_INSTALL: `echo $$ >> '${o.at("pids")}'; sleep 60` });
-  const claude = sh(o.at("claude"), `case "$1" in --version) echo 2.1.326;; auth) [ "$2" = login ] || { echo '{"loggedIn": false}'; exit 1; }; bash -c "echo \\$\\$ > '${o.at("browser")}'; while :; do sleep 1; done" x https://claude.ai/oauth & echo $$ >> '${o.at("pids")}'; sleep 60;; esac`);
+  const claude = sh(o.at("claude"), `case "$1" in --version) echo 2.1.326;; auth) [ "$2" = login ] || { echo '{"loggedIn": false}'; exit 1; }; bash -c "echo \\$\\$ > '${o.at("browser")}'; sleep 30; :" x https://claude.ai/oauth & echo $$ >> '${o.at("pids")}'; sleep 60;; esac`);
   const m = await make(t, { w: o.w, claude: { bin: claude } }); await until(() => m.ctx.S.faults.some((f) => f.id === "login")); await m.call("ai.add", { ai: "agy" }); await m.call("ai.signIn", { ai: "claude" }); await until(() => o.pids().length > 1 && o.pids("browser").length, "all three");
   await m.h.close(); assert.deepEqual(o.pids().filter(up), []); assert.ok(up(o.pids("browser")[0]), "his browser");
 });

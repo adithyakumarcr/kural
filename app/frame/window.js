@@ -22,20 +22,20 @@ class FrameWindow extends EE {
     this.win.setMenuBarVisibility(false);
     this.page = new electron.WebContentsView({ webPreferences: { transparent: true, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, ...pagePreferences } });
     this.page.setBackgroundColor("#00000000"); this.win.contentView.addChildView(this.page);
-    this.views = new Map(); this.zoom = 1; this.lifted = false; this.before = null; this.focused = null;   // focused: the view that has, or had last, the keyboard
+    this.views = new Map(); this.zoom = 1; this.lifted = false; this.before = null; this.focused = this.from = null;   // focused: the view that has, or had last, the keyboard. from: the one his press into the page took it from
     this._track(this.page); this._fit(); this.bar = 40; this._lights();
     // The window's "resize" comes before its contents are laid out: with maximise and full screen on Linux it still tells the size from before.
     // The contents say it themselves when they have the new one. And once more a moment later, for a system that says it another way
     let later = 0; const fit = () => { this._fit(); clearTimeout(later); later = setTimeout(() => this._fit(), 250); }; this.win.contentView.on("bounds-changed", fit);
     for (const e of ["resize", "maximize", "unmaximize", "restore", "enter-full-screen", "leave-full-screen"]) this.win.on(e, fit);
     // The window gets the keyboard back: to the view that had it, not to the empty page of the window.
-    this.win.on("focus", () => this._giveFocus());
+    this.win.on("focus", () => { if (this.focused === this.page) this.from = null; this._giveFocus(); });
   }
   get wc() { return this.page.webContents; }
   _track(view) { const wc = view.webContents; wc.on("focus", () => {
     // VS Code may focus a page that is hidden, or lies under the lifted page: the keyboard goes back to where it belongs
     if (view !== this.page && (this.lifted || !this.views.get(view)?.shown)) return void setImmediate(() => !this.win.isDestroyed() && this.win.isFocused() && this._giveFocus());
-    if (this.focused !== view) { this.focused = view; this.emit("view-focus", view); } }); }
+    if (this.focused !== view) { this.from = view === this.page ? this.focused : null; this.focused = view; this.emit("view-focus", view); } }); }
   _fit() { if (this.win.isDestroyed()) return; const [width, height] = this.win.getContentSize(); if (this.size?.[0] === width && this.size[1] === height) return; this.size = [width, height]; this.page.setBounds({ x: 0, y: 0, width, height }); this.emit("size"); }
   _giveFocus() { const v = this.lifted ? this.page : this._usable(this.focused) || this.page; if (!v.webContents.isDestroyed()) v.webContents.focus(); }
   _usable(v) { return v && !v.webContents.isDestroyed() && (v === this.page || this.views.get(v)?.shown) ? v : null; }
@@ -72,14 +72,15 @@ class FrameWindow extends EE {
   /** Puts the views into their order. Adding a view that is there already only moves it. */
   _raise(top) { const l = [...this.views].filter(([, s]) => s.shown).sort((a, b) => a[1].level - b[1].level || (a[0] === top) - (b[0] === top)).map(([v]) => v); if (this.lifted) l.push(this.page); for (const v of l) this.win.contentView.addChildView(v); }
 
-  lift(on) {
+  /** back: Esc closed what a press had opened, and that press took the keyboard out of the editor (native.js of the page): it goes back there. */
+  lift(on, back) {
     if (on === this.lifted) return; this.lifted = on;
-    if (on) { this.before = this._usable(this.focused); this._raise(); this.focused = this.page; if (this.win.isFocused()) this.wc.focus(); }
-    else { this._raise(); this.win.contentView.addChildView(this.page, 0); const v = this._usable(this.before) || this.page; this.before = null; this.focused = v; if (this.win.isFocused()) v.webContents.focus(); }
+    if (on) { this.before = this._usable(this.focused); if (this.before !== this.page) this.from = null; this._raise(); this.focused = this.page; if (this.win.isFocused()) this.wc.focus(); }
+    else { this._raise(); this.win.contentView.addChildView(this.page, 0); const v = (back && this._usable(this.from)) || this._usable(this.before) || this.page; this.before = this.from = null; this.focused = v; if (this.win.isFocused()) v.webContents.focus(); }
     this.emit("lift", on);
   }
   /** The keyboard to a view (the page without one). It stays there when a list that is open now closes. */
-  keyboard(view = this.page) { if (!this._usable(view)) return; if (this.lifted) this.before = view; else this.focused = view; if (!this.win.isFocused()) return; if (!this.lifted || view === this.page) view.webContents.focus(); }
+  keyboard(view = this.page) { if (!this._usable(view)) return; this.from = null; if (this.lifted) this.before = view; else this.focused = view; if (!this.win.isFocused()) return; if (!this.lifted || view === this.page) view.webContents.focus(); }
   front() { const w = this.win; if (w.isMinimized()) w.restore(); if (!w.isVisible()) w.show(); w.focus(); w.moveTop(); }
 }
 module.exports = { FrameWindow, lights };

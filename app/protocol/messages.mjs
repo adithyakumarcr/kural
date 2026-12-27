@@ -192,7 +192,7 @@ export const FRAME = {
   "win.mic": { on: "b", busy: "b?" },                                   // -> {mic: "granted|denied|restricted|not-determined"} when on: what macOS says, which is asked here the first time. Voice is on: Kural's own page may use the microphone (never the preview, never the workbench). Off: nobody may
   "ui.focus": {},                                           // the keyboard comes from the workbench or the preview to the page: before the page puts the cursor into its box ("Add to chat", an element he picked). A focus() in the page alone doesn't move it
   "ui.typed": {},                                           // -> {ms}: how long ago he pressed a key in an editor, a terminal or the preview. A question that comes by itself waits until he doesn't type
-  "ui.lift": { on: "b" },                                   // the page lies above everything while a menu, a list or Settings is open
+  "ui.lift": { on: "b", back: "b?" },                      // the page lies above everything while a menu, a list or Settings is open. back: closed with Esc, and the press that opened it took the keyboard from the editor: it goes back there
   "preview.show": { url: "s", rect: "o", device: "o?" },       // device: {w, h} of a tablet or a phone, made small enough to fit
   "preview.place": { rect: "o" },
   "preview.hide": {},

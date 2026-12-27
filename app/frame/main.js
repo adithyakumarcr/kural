@@ -179,7 +179,7 @@ async function start(vs) {
     "code.bell": ({ what, id, n }) => { const p = projects.get(onScreen); if (p?.f && !p.f.dead) p.f.wc.send("vscode:kuralBellDo", what, id, n); },
     "code.asked": ({ id }) => asks.has(id), "code.answer": (a) => asks.answer(a), "code.link": (a) => asks.link(a),
     "win.mic": async ({ on, busy }) => { talk.set(on, busy); return on ? { mic: await talk.may() } : {}; },
-    "ui.typed": () => ({ ms: Math.min(1e9, Math.round(performance.now() - pressed)) }), "ui.lift": ({ on }) => frame.lift(on), "ui.focus": () => frame.keyboard(),
+    "ui.typed": () => ({ ms: Math.min(1e9, Math.round(performance.now() - pressed)) }), "ui.lift": ({ on, back }) => frame.lift(on, back), "ui.focus": () => frame.keyboard(),
     "preview.show": (a) => preview.show(a), "preview.place": (a) => preview.place(a), "preview.hide": () => preview.hide(), "preview.do": ({ what }) => preview.do(what),
     "ask.folder": async ({ title, many }) => {
       // a test names the folders in a file, a line each: the system's dialog shows his private folders

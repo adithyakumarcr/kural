@@ -66,3 +66,12 @@ test("he closes the window while something of the chats is not written because t
   let quitting = false, quit = 0; const f = await start(() => ({ quitting: () => quitting })); f.electron.app.quit = () => quit++; f.page.executeJavaScript = async () => 1; f.page.ipc.emit("kural:page"); f.host.working = { run: [], ask: [], unsaved: true }; quitting = true; const asked = () => f.page.sent.filter(([, n]) => n === "close.ask").map(([, , a]) => a);
   f.win.close(); await turn(); assert.deepEqual(asked(), [{ chats: [], unsaved: true }]); await f.call("win.close", { how: "keep" }); await turn(); assert.equal(quit, 0); f.win.close(); await turn(); assert.equal(asked().length, 2); await f.call("win.close", { how: "stop" }); await turn(12); assert.equal(quit, 1); f.end();
 });
+test("sizes that go on changing on the page are no error for his log, a real one is", () => {
+  const said = [], say = require("../errors")({ data: require("fs").mkdtempSync(path.join(require("os").tmpdir(), "kural-log-")), log: (t) => said.push(t) });
+  say("page", "ResizeObserver loop completed with undelivered notifications.", "kural://app/:0"); assert.deepEqual(said, []); say("page", "Uncaught Error: x", "kural://app/:0"); assert.equal(said.length, 1);
+});
+test("a press on the page took the keyboard out of the editor and opened a menu: after Escape it is in the editor again, else in the page", () => {
+  const e = require("./electron")(), { FrameWindow } = require("../window"), w = new FrameWindow(e, {}), code = new e.WebContentsView(), at = () => (w.focused === code ? "code" : "page"); w.add(code, 1); w.views.get(code).shown = true; const menu = (back) => { w.lift(true); w.lift(false, back); return at(); };
+  code.webContents.focus(); w.wc.focus(); assert.equal(menu(true), "code"); w.wc.focus(); assert.equal(menu(false), "page", "he pressed elsewhere"); assert.equal(menu(true), "page", "that was another press");
+  code.webContents.focus(); assert.equal(menu(false), "code", "opened with keys"); w.wc.focus(); w.win.emit("focus"); assert.equal(menu(true), "page", "he was in another program meanwhile"); code.webContents.focus(); w.keyboard(); assert.equal(menu(true), "page", "the page asked for it");
+});
