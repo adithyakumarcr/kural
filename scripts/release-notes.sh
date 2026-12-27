@@ -14,4 +14,7 @@ case "$VER" in *-*)   # a test version also lists what its final version brings 
   if [ -n "$new" ] && [ -n "$base" ]; then new="$new"$'\n\n'"**Also in ${VER%%-*}:**"$'\n'"$base"; else new="${new:-$base}"; fi ;;
 esac
 if [ -n "$new" ]; then printf "## What's new\n%s\n\n" "$new"; fi
-awk '/^## Downloads/ { on = 1 } on' RELEASE_NOTES.md
+case "$VER" in
+  2.*) awk '/^## / { on = 0 } /^## Kural 2: downloads/ { on = 1; print "## Downloads"; next } on' RELEASE_NOTES.md ;;
+  *) awk '/^## Downloads/ { on = 1 } on' RELEASE_NOTES.md ;;
+esac

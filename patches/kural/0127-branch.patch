@@ -1,0 +1,243 @@
+diff --git a/src/vs/workbench/contrib/scm/browser/activity.ts b/src/vs/workbench/contrib/scm/browser/activity.ts
+--- a/src/vs/workbench/contrib/scm/browser/activity.ts
++++ b/src/vs/workbench/contrib/scm/browser/activity.ts
+@@ -61,7 +61,7 @@ export class SCMActiveRepositoryController extends Disposable implements IWorkbe
+ 
+ 		this._visibleRepositories = observableFromEvent(this,
+ 			Event.any(this.scmViewService.onDidChangeVisibleRepositories, this.scmService.onDidAddRepository, this.scmService.onDidRemoveRepository),
+-			() => this.scmViewService.visibleRepositories);
++			() => this.scmViewService.repositories); // Kural: the number at the icon counts all, also one he has hidden
+ 
+ 		this._activeRepositoryHistoryItemRefName = derived(reader => {
+ 			const activeRepository = this.scmViewService.activeRepository.read(reader);
+diff --git a/src/vs/workbench/contrib/scm/browser/scmViewPane.ts b/src/vs/workbench/contrib/scm/browser/scmViewPane.ts
+--- a/src/vs/workbench/contrib/scm/browser/scmViewPane.ts
++++ b/src/vs/workbench/contrib/scm/browser/scmViewPane.ts
+@@ -5,7 +5,7 @@
+ 
+ import './media/scm.css';
+ import { Event, Emitter } from '../../../../base/common/event.js';
+-import { basename, dirname } from '../../../../base/common/resources.js';
++import { basename, dirname, relativePath /* Kural */ } from '../../../../base/common/resources.js';
+ import { IDisposable, Disposable, DisposableStore, combinedDisposable, dispose, toDisposable, MutableDisposable, DisposableMap } from '../../../../base/common/lifecycle.js';
+ import { ViewPane, IViewPaneOptions, ViewAction } from '../../../browser/parts/views/viewPane.js';
+ import { append, $, clearNode, isPointerEvent, isActiveElement } from '../../../../base/browser/dom.js';
+@@ -24,7 +24,7 @@ import { MenuItemAction, IMenuService, registerAction2, MenuId, IAction2Options,
+ import { IAction, ActionRunner, Separator, IActionRunner, toAction } from '../../../../base/common/actions.js';
+ import { IActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
+ import { IThemeService, IFileIconTheme } from '../../../../platform/theme/common/themeService.js';
+-import { isSCMResource, isSCMResourceGroup, isSCMRepository, isSCMInput, collectContextMenuActions, getActionViewItemProvider, isSCMActionButton, isSCMViewService, isSCMResourceNode, connectPrimaryMenu } from './util.js';
++import { isSCMResource, isSCMResourceGroup, isSCMRepository, isSCMInput, collectContextMenuActions, getActionViewItemProvider, isSCMActionButton, isSCMViewService, isSCMResourceNode, connectPrimaryMenu, getRepositoryResourceCount /* Kural */ } from './util.js';
+ import { WorkbenchCompressibleAsyncDataTree, IOpenEvent } from '../../../../platform/list/browser/listService.js';
+ import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+ import { disposableTimeout, Sequencer, Throttler } from '../../../../base/common/async.js';
+@@ -459,6 +459,7 @@ interface RenderedResourceData {
+ 	readonly uri: URI;
+ 	readonly fileLabelOptions: Partial<IFileLabelOptions>;
+ 	readonly iconResource: ISCMResource | undefined;
++	readonly kuralFolder: string | undefined; // Kural: the folder of the file, seen from its repository
+ }
+ 
+ class RepositoryPaneActionRunner extends ActionRunner {
+@@ -560,8 +561,10 @@ class ResourceRenderer implements ICompressibleTreeRenderer<ISCMResource | IReso
+ 			strikethrough = resourceOrFolder.decorations.strikeThrough;
+ 		}
+ 
++		const kuralRoot = ResourceTree.isResourceNode(resourceOrFolder) ? undefined : resourceOrFolder.resourceGroup.provider.rootUri; // Kural: see renderIcon
++		const kuralWay = kuralRoot && relativePath(kuralRoot, uri), kuralFolder = kuralWay && !kuralWay.startsWith('..') ? kuralWay.slice(0, Math.max(0, kuralWay.lastIndexOf('/'))) : undefined;
+ 		const renderedData: RenderedResourceData = {
+-			tooltip, uri, fileLabelOptions: { hidePath, fileKind, matches, descriptionMatches, strikethrough }, iconResource
++			tooltip, uri, fileLabelOptions: { hidePath, fileKind, matches, descriptionMatches, strikethrough }, iconResource, kuralFolder
+ 		};
+ 
+ 		this.renderIcon(template, renderedData);
+@@ -632,10 +635,15 @@ class ResourceRenderer implements ICompressibleTreeRenderer<ISCMResource | IReso
+ 		const theme = this.themeService.getColorTheme();
+ 		const icon = isDark(theme.type) ? data.iconResource?.decorations.iconDark : data.iconResource?.decorations.icon;
+ 
+-		template.fileLabel.setFile(data.uri, {
+-			...data.fileLabelOptions,
+-			fileDecorations: { colors: false, badges: !icon },
+-		});
++		// Kural: under its repository a file needs the way inside it, not the repository's name again
++		if (data.kuralFolder !== undefined && !data.fileLabelOptions.hidePath) {
++			template.fileLabel.setResource({ resource: data.uri, name: basename(data.uri), description: data.kuralFolder }, { ...data.fileLabelOptions, descriptionMatches: undefined, fileDecorations: { colors: false, badges: !icon } });
++		} else {
++			template.fileLabel.setFile(data.uri, {
++				...data.fileLabelOptions,
++				fileDecorations: { colors: false, badges: !icon },
++			});
++		}
+ 
+ 		if (icon) {
+ 			if (ThemeIcon.isThemeIcon(icon)) {
+@@ -1430,6 +1438,34 @@ export class SCMViewPane extends ViewPane {
+ 
+ 	private readonly disposables = new DisposableStore();
+ 
++	// Kural: a repository with changes is open, one without is one line, until he folds or unfolds it himself: then it stays as he left it
++	private readonly kuralFolded = new Map<string, boolean>(); // his: repository -> folded
++	private readonly kuralFolding = new Set<ISCMRepository>(); // folded or unfolded by Kural just now, not by him
++	private kuralKey({ provider }: ISCMRepository): string { return `${provider.providerId} ${provider.rootUri?.toString() ?? provider.label}`; }
++	private kuralWants(repository: ISCMRepository): boolean { return this.kuralFolded.get(this.kuralKey(repository)) ?? getRepositoryResourceCount(repository.provider) === 0; }
++	private async kuralFold(): Promise<void> {
++		this.treeContainer.classList.toggle('kural-many', this.items.size > 1 || this.configurationService.getValue<boolean>('scm.alwaysShowRepositories')); // kural.css: one edge for all
++		for (const repository of this.scmViewService.visibleRepositories) {
++			if (!this.tree.hasNode(repository) || !this.tree.isCollapsible(repository)) { continue; }
++			const folded = this.kuralWants(repository);
++			if (this.tree.isCollapsed(repository) === folded) { continue; }
++			this.kuralFolding.add(repository);
++			try {
++				if (folded) {
++					const typed = this.inputRenderer.getFocusedInput()?.repository === repository;
++					this.tree.collapse(repository);
++					if (typed) { this.tree.domFocus(); }
++				} else { await this.tree.expand(repository); }
++			} finally { this.kuralFolding.delete(repository); }
++		}
++	}
++	private kuralDidFold(repository: ISCMRepository, folded: boolean): void {
++		if (this.kuralFolding.has(repository)) { return; }
++		const key = this.kuralKey(repository);
++		if (folded === (getRepositoryResourceCount(repository.provider) === 0)) { this.kuralFolded.delete(key); } else { this.kuralFolded.set(key, folded); }
++		this.storageService.store('kural.scm.folded', JSON.stringify([...this.kuralFolded]), StorageScope.WORKSPACE, StorageTarget.MACHINE);
++	}
++
+ 	constructor(
+ 		options: IViewPaneOptions,
+ 		@ICommandService private readonly commandService: ICommandService,
+@@ -1469,6 +1505,8 @@ export class SCMViewPane extends ViewPane {
+ 		this._onDidLayout = this._register(new Emitter<void>());
+ 		this.layoutCache = { height: undefined, width: undefined, onDidChange: this._onDidLayout.event };
+ 
++		try { for (const [key, folded] of JSON.parse(this.storageService.get('kural.scm.folded', StorageScope.WORKSPACE, '[]'))) { this.kuralFolded.set(key, folded); } } catch { /* Kural: nothing kept */ }
++
+ 		this.storageService.onDidChangeValue(StorageScope.WORKSPACE, undefined, this.disposables)(e => {
+ 			switch (e.key) {
+ 				case 'scm.viewMode':
+@@ -1636,6 +1674,7 @@ export class SCMViewPane extends ViewPane {
+ 				compressionEnabled: compressionEnabled.get(),
+ 				collapseByDefault: (e: unknown) => {
+ 					// Repository, Resource Group, Resource Folder (Tree) are not collapsed by default
++					if (isSCMRepository(e)) { return this.kuralWants(e); } // Kural
+ 					return !(isSCMRepository(e) || isSCMResourceGroup(e) || isSCMResourceNode(e));
+ 				},
+ 				accessibilityProvider: this.instantiationService.createInstance(SCMAccessibilityProvider),
+@@ -1654,6 +1693,7 @@ export class SCMViewPane extends ViewPane {
+ 		this.tree.onContextMenu(this.onListContextMenu, this, this.disposables);
+ 		this.tree.onDidScroll(this.inputRenderer.clearValidation, this.inputRenderer, this.disposables);
+ 		Event.filter(this.tree.onDidChangeCollapseState, e => isSCMRepository(e.node.element?.element), this.disposables)(this.updateRepositoryCollapseAllContextKeys, this, this.disposables);
++		this.tree.onDidChangeCollapseState(e => { const element = e.node.element?.element; if (isSCMRepository(element)) { this.kuralDidFold(element, e.node.collapsed); } }, this, this.disposables); // Kural: he did it
+ 
+ 		this.disposables.add(autorun(reader => {
+ 			this.tree.updateOptions({
+@@ -1771,7 +1811,7 @@ export class SCMViewPane extends ViewPane {
+ 					for (const repository of this.scmViewService.visibleRepositories) {
+ 						const item = this.items.get(repository);
+ 
+-						if (!item) {
++						if (!item || this.kuralFolded.get(this.kuralKey(repository))) { // Kural: one he folded stays folded
+ 							continue;
+ 						}
+ 
+@@ -1783,7 +1823,8 @@ export class SCMViewPane extends ViewPane {
+ 								: groupItem.resources.find(r => this.uriIdentityService.extUri.isEqual(r.sourceUri, uri));
+ 
+ 							if (resource) {
+-								await this.tree.expandTo(resource);
++								this.kuralFolding.add(repository); // Kural: not he
++								await this.tree.expandTo(resource).finally(() => this.kuralFolding.delete(repository));
+ 								this.tree.reveal(resource);
+ 
+ 								this.tree.setSelection([resource]);
+@@ -1987,6 +2028,7 @@ export class SCMViewPane extends ViewPane {
+ 						// Refresh the entire tree
+ 						await this.tree.updateChildren(undefined);
+ 					}
++					await this.kuralFold();
+ 
+ 					if (focusedInput) {
+ 						this.inputRenderer.getRenderedInputWidget(focusedInput)?.focus();
+diff --git a/src/vs/workbench/contrib/scm/browser/scmViewService.ts b/src/vs/workbench/contrib/scm/browser/scmViewService.ts
+--- a/src/vs/workbench/contrib/scm/browser/scmViewService.ts
++++ b/src/vs/workbench/contrib/scm/browser/scmViewService.ts
+@@ -18,7 +18,7 @@ import { binarySearch } from '../../../../base/common/arrays.js';
+ import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+ import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+ import { IExtensionService } from '../../../services/extensions/common/extensions.js';
+-import { autorun, derived, derivedObservableWithCache, derivedOpts, IObservable, ISettableObservable, latestChangedValue, observableFromEventOpts, observableValue, runOnChange } from '../../../../base/common/observable.js';
++import { autorun, derived, derivedObservableWithCache, derivedOpts, IObservable, ISettableObservable, observableFromEventOpts, observableValue, runOnChange } from '../../../../base/common/observable.js'; // Kural: without latestChangedValue
+ import { IEditorService } from '../../../services/editor/common/editorService.js';
+ import { EditorResourceAccessor } from '../../../common/editor.js';
+ import { EditorInput } from '../../../common/editor/editorInput.js';
+@@ -104,6 +104,7 @@ export interface ISCMViewServiceState {
+ 	readonly all: string[];
+ 	readonly visible: number[];
+ 	readonly sortKey: ISCMRepositorySortKey;
++	readonly kuralAll?: boolean; // Kural: written since every repository shows
+ }
+ 
+ export class SCMViewService implements ISCMViewService {
+@@ -263,6 +264,11 @@ export class SCMViewService implements ISCMViewService {
+ 					visible: [this.previousState.visible[0]]
+ 				};
+ 			}
++
++			// Kural: earlier it showed one repository at a time, so the one that is remembered as visible was nobody's choice
++			if (this.previousState && !this.previousState.kuralAll) {
++				this.previousState = undefined;
++			}
+ 		} catch {
+ 			// noop
+ 		}
+@@ -278,8 +284,12 @@ export class SCMViewService implements ISCMViewService {
+ 			equalsFn: () => false
+ 		}, this.editorService.onDidActiveEditorChange, () => this.editorService.activeEditor);
+ 
++		// Kural: Git finds the repositories only after the editor is there
++		const kuralFound = observableFromEventOpts({ owner: this, equalsFn: () => false }, Event.any(this.scmService.onDidAddRepository, this.scmService.onDidRemoveRepository), () => undefined);
++
+ 		this._activeEditorRepositoryObs = derivedObservableWithCache<ISCMRepository | undefined>(this,
+ 			(reader, lastValue) => {
++				kuralFound.read(reader); // Kural: see above
+ 				const activeEditor = this._activeEditorObs.read(reader);
+ 				const activeResource = EditorResourceAccessor.getOriginalUri(activeEditor);
+ 				if (!activeResource) {
+@@ -295,7 +305,7 @@ export class SCMViewService implements ISCMViewService {
+ 			});
+ 
+ 		this._activeRepositoryPinnedObs = observableValue<ISCMRepository | undefined>(this, undefined);
+-		this._activeRepositoryObs = latestChangedValue(this, [this._activeEditorRepositoryObs, this._focusedRepositoryObs]);
++		this._activeRepositoryObs = derived(this, reader => this._activeEditorRepositoryObs.read(reader) ?? this._focusedRepositoryObs.read(reader)); // Kural: the branch of the open file, whatever is clicked in Source Control
+ 
+ 		this.activeRepository = derivedOpts<{ repository: ISCMRepository; pinned: boolean } | undefined>({
+ 			owner: this,
+@@ -336,6 +346,19 @@ export class SCMViewService implements ISCMViewService {
+ 			this.onDidAddRepository(repository);
+ 		}
+ 
++		// Kural: Source Control shows the repository of the open file, so it says the same branch as the status bar. When another file comes to
++		// the front, not when he picks a repository there
++		const kuralShown = derived(this, reader => { this.didFinishLoadingRepositories.read(reader); return this._activeEditorRepositoryObs.read(reader)?.provider.id; });
++		this.disposables.add(autorun(reader => {
++			const id = kuralShown.read(reader); this.didFinishLoadingRepositories.read(reader);
++			if (id && this.selectionModeConfig.get() === ISCMRepositorySelectionMode.Single) {
++				queueMicrotask(() => {
++					const repository = this.repositories.find(r => r.provider.id === id);
++					if (repository && !this.disposables.isDisposed) { this.visibleRepositories = [repository]; }
++				});
++			}
++		}));
++
+ 		storageService.onWillSaveState(this.onWillSaveState, this, this.disposables);
+ 
+ 		// Maintain repository selection when the extension host restarts.
+@@ -573,7 +596,7 @@ export class SCMViewService implements ISCMViewService {
+ 
+ 		const all = this.repositories.map(r => getProviderStorageKey(r.provider));
+ 		const visible = this.visibleRepositories.map(r => all.indexOf(getProviderStorageKey(r.provider)));
+-		this.previousState = { all, visible, sortKey: this._repositoriesSortKey } satisfies ISCMViewServiceState;
++		this.previousState = { all, visible, sortKey: this._repositoriesSortKey, kuralAll: true } satisfies ISCMViewServiceState;
+ 
+ 		this.storageService.store('scm:view:visibleRepositories', JSON.stringify(this.previousState), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+ 	}

@@ -1,0 +1,15 @@
+/* Settings and the page of a project. Text lines up at both edges of the column, the fill of a quiet control hangs over. Everything else is kit.css */
+.page{outline:none}.page .set{min-height:44px;padding:7px 0}.page .set:has(>*>small){min-height:56px}
+.set>.btn.q:last-child,.set>.end>.btn.q:last-child,.set>.mroot:last-child:has(>.btn.q),.set>.end>.mroot:last-child:has(>.btn.q),.h2r>.btn.q:last-child,.h2r>.mroot:last-child:has(>.btn.q){margin-right:-8px}
+.set>.seg:last-child{margin-right:-10px}.set>.end>.ib:last-child,.set>.mroot:last-child:has(>.ib),.set>.end>.mroot:last-child:has(>.ib){margin-right:-6px}
+.set>.end{display:flex;align-items:center;gap:8px;flex:none}
+.set .btn.q,.h2r .btn.q{color:var(--t1)}.set .btn.q .ci,.h2r .btn.q .ci{color:var(--t3)}
+.n1{display:flex;align-items:center;gap:8px;min-width:0}.n1>:first-child{flex:none;max-width:70%}
+.unf{border-bottom:1px solid var(--line)}.unf:last-child{border-bottom-color:transparent}.unf>.set{border-bottom:0}.unf:last-child>.set:only-child{min-height:44px}.unf>.more{padding:4px 0 16px}
+.grp+.grp{margin-top:32px}
+.opn{text-align:left;border-radius:6px;min-height:28px}.opn .ci{color:var(--t3)}
+button.set{width:100%;text-align:left}button.set>.ci:last-child{color:var(--t3);margin-right:2px}button.set:hover>.ci:last-child{color:var(--t1)}
+.h2r{display:flex;align-items:center;gap:8px;margin:40px 0 4px;min-height:28px}.h2r h2.h2{margin:0;flex:1}
+.foot.q0{display:flex;align-items:center;gap:8px;margin:24px 0 0 -8px;flex-wrap:wrap}
+textarea.field.big{line-height:20px;padding:8px 12px;min-height:120px;max-height:460px}
+@media (prefers-reduced-motion:no-preference){.fresh{animation:fresh 2.4s ease-out}@keyframes fresh{0%,50%{background:var(--sel)}}}

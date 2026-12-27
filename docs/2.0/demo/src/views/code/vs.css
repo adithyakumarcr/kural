@@ -1,0 +1,32 @@
+/* The workbench of VS Code on Kural's tokens (kit.css). Sizes, order and spacing are from VS Code's own style sheets (activitybarpart, sidebarpart, paneview, tree,
+   scm, searchview, extension, multieditortabs, breadcrumbs, statusbarpart, panelpart). Everything lives under .vsc. Owner: code-edit. Used by code-side too.
+   Colours: --bg --work --up --line --line2 --t1 --t2 --t3 --hov --sel --fill --wait --good --bad from the kit. Accent only: active line of the activity bar, active tab, caret, focus.
+   Put data-vs on a native part (11 px and capitals are allowed there). Only here: --vr height of a row, --tool pointer on a small button, --badge, --rad corner 4 px. */
+@font-face{font-family:seti;src:url("./seti.woff") format("woff")}
+.vsc{--tool:color-mix(in srgb,var(--text-primary) 11%,transparent);--badge:color-mix(in srgb,var(--text-primary) 16%,var(--bg));--rad:4px;--vr:22px;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;background:var(--bg);font-size:13px;line-height:20px;color:var(--t1)}
+.vsc .seti{font:normal 24px/1 seti;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:visible;user-select:none}
+.vsc :focus-visible{outline:1px solid var(--accent-focus);outline-offset:-1px}
+.vsc .scroll{scrollbar-color:transparent transparent}.vsc .scroll:hover{scrollbar-color:var(--line2) transparent}
+/* the small words of the old kit that the views still use */
+.vsc .mut{color:var(--t3)}.vsc .sec{color:var(--t2)}.vsc .add{color:var(--good)}.vsc .rem{color:var(--bad)}.vsc .warn{color:var(--wait)}
+/* tool buttons: 22 px */
+.vsc .ac{width:22px;height:22px;border-radius:5px;display:inline-grid;place-items:center;color:var(--t2);flex:none}.vsc .ac:hover:not(:disabled){background:var(--tool);color:var(--t1)}.vsc .ac.on,.vsc .ac[aria-expanded="true"]{background:var(--sel);color:var(--t1)}.vsc .ac:disabled{opacity:.4}
+.vsc .acs{display:flex;align-items:center;gap:4px;flex:none}.vsc .sepv{width:1px;height:16px;margin:0 4px;background:var(--line2);flex:none}
+/* title of a part: 35 px, 11 px capitals */
+.vsc .ttl{height:35px;flex:none;display:flex;align-items:center;padding:0 8px}.vsc .ttl h2{font-size:11px;font-weight:400;text-transform:uppercase;padding-left:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t2)}
+/* sections of a side bar */
+.vsc .pn{display:flex;flex-direction:column;min-height:0;flex:none}.vsc .pn+.pn{border-top:1px solid var(--line)}.vsc .pn.open{flex:1 1 0}.vsc .pn.open.fit{flex:0 1 auto}.vsc .pn>.hd{height:22px;flex:none;display:flex;align-items:center;cursor:pointer;font-size:11px;font-weight:700;line-height:22px;padding-right:12px;user-select:none}
+.vsc .pn>.hd .tog1{display:flex;align-items:center;min-width:0;height:22px;font:inherit}.vsc .pn>.hd .tog1>.ci{margin:0 2px}.vsc .pn>.hd h3{font:inherit;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:3ch}.vsc .pn>.hd .ds{font-weight:400;margin-left:10px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vsc .pn>.hd .acs{margin-left:auto;padding-left:6px;display:none}.vsc .pn.open:hover>.hd .acs,.vsc .pn.open>.hd:focus-within .acs,.vsc .pn.open>.hd .acs.stay{display:flex}.vsc .pn>.hd .cnt1{margin-left:auto}.vsc .pn>.bd{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+.vsc .say{padding:2px 20px 10px;color:var(--t2);line-height:18px}
+/* rows of a tree or list */
+.vsc .rw{position:relative;display:flex;align-items:center;height:var(--vr);line-height:var(--vr);white-space:nowrap;cursor:pointer;user-select:none;width:100%;text-align:left;color:var(--t1)}.vsc .rw:hover{background:var(--hov)}.vsc .rw.sel{background:var(--sel)}.vsc .lst:focus .rw.sel,.vsc .lst:focus-within .rw.sel{background:color-mix(in srgb,var(--text-primary) 15%,transparent)}.vsc .lst:focus .rw.cur{box-shadow:inset 0 0 0 1px var(--accent-focus)}.vsc .lst{outline:none}
+.vsc .tw{width:22px;height:100%;flex:none;display:flex;align-items:center;padding-left:3px;color:var(--t2)}.vsc .rw .seti,.vsc .rw>.ic{margin-right:6px}.vsc .rw .nme{overflow:hidden;text-overflow:ellipsis;min-width:0}.vsc .rw .dsc{margin-left:.5em;font-size:.9em;opacity:.7;overflow:hidden;text-overflow:ellipsis;min-width:0}.vsc .rw .ltr{margin:0 16px 0 5px;font-size:90%;font-weight:600;opacity:.75;flex:none}.vsc .rw .bub{margin:0 14px 0 auto;font-size:8px;opacity:.55;flex:none}
+.vsc .M{color:var(--warning-text)}.vsc .A,.vsc .U{color:var(--good)}.vsc .D{color:var(--bad)}.vsc .D .nme{text-decoration:line-through}.vsc .dsc{color:var(--t1)}
+.vsc .bdg{min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:11px;line-height:18px;font-weight:400;text-align:center;background:var(--badge);color:var(--t1);flex:none}
+.vsc .rw .acs{gap:2px;margin-left:auto;display:none}.vsc .rw:hover .acs,.vsc .rw:focus-within .acs,.vsc .rw .acs.stay{display:flex}
+/* input boxes and buttons: 26 px */
+.vsc .fld{display:flex;align-items:center;min-height:26px;background:var(--fill);border:1px solid transparent;border-radius:var(--rad);padding-right:2px;min-width:0}.vsc .fld:focus-within{border-color:var(--edge)}.vsc .fld input,.vsc .fld textarea{flex:1;min-width:0;height:24px;padding:3px 0 3px 6px;line-height:18px}.vsc .fld input:focus-visible,.vsc .fld textarea:focus-visible{outline:none}.vsc .fld.bad{border-color:var(--bad)}
+.vsc .opt1{width:20px;height:20px;border-radius:4px;display:grid;place-items:center;margin-left:2px;color:var(--t2);flex:none}.vsc .opt1:hover{background:var(--tool)}.vsc .opt1.on{background:var(--sel);color:var(--t1)}
+.vsc [data-vs] .btn{height:26px;padding:0 8px;gap:4px;border-radius:var(--rad);font-size:13px;font-weight:500;min-width:0;flex:0 1 auto}
+.vsc .lnk{color:inherit;cursor:pointer;display:inline;line-height:inherit;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}.vsc .lnk:hover{text-decoration-color:currentColor}

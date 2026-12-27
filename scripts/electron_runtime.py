@@ -135,7 +135,7 @@ def install(app_root, platform, archive=None):
     mac = platform == 'darwin-arm64'
     app = app_root / ('Contents/Resources/app' if mac else 'resources/app')
     manifest = app / 'package.json'
-    metadata = json.loads(manifest.read_text())
+    metadata = json.loads(manifest.read_text(encoding='utf-8'))
     vendor_binary = app_root / ('Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework' if mac
                                 else 'codium' if platform == 'linux-x64' else 'VSCodium.exe')
     if vendor_version(metadata, vendor_binary) != pin['replaces']:
@@ -145,15 +145,12 @@ def install(app_root, platform, archive=None):
         archive.parent.mkdir(parents=True, exist_ok=True)
         if not archive.exists():
             url = f'https://github.com/electron/electron/releases/download/v{pin["version"]}/{archive.name}'
-            with urllib.request.urlopen(url, timeout=120) as response, tempfile.NamedTemporaryFile(dir=archive.parent, delete=False) as temp:
-                temp_path = Path(temp.name)
-                try:
-                    shutil.copyfileobj(response, temp)
-                    temp.flush()
-                    verify(temp_path, pin['platforms'][platform])
-                    os.replace(temp_path, archive)
-                finally:
-                    temp_path.unlink(missing_ok=True)
+            with tempfile.TemporaryDirectory(dir=archive.parent) as part:
+                part = Path(part) / archive.name
+                with urllib.request.urlopen(url, timeout=120) as response, part.open('wb') as out:
+                    shutil.copyfileobj(response, out)
+                verify(part, pin['platforms'][platform])
+                os.replace(part, archive)      # closed before: Windows moves no file that is still open
     archive = Path(archive)
     verify(archive, pin['platforms'][platform])
     with tempfile.TemporaryDirectory(prefix='kural-electron-') as staging:
@@ -209,7 +206,7 @@ def install(app_root, platform, archive=None):
         metadata['devDependencies']['electron'] = pin['version']
         metadata['kuralRuntime'] = dict(version=pin['version'], abi=pin.get('abi'), platform=platform,
                                         sha256=pin['platforms'][platform], source='electron/electron')
-        manifest.write_text(json.dumps(metadata, indent=2) + '\n')
+        manifest.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
     check_bundles(app_root, platform, pin)
     print(f'Installed verified Electron {pin["version"]} ({platform}); retained vendor fuses {pin["fuses"]}')
 

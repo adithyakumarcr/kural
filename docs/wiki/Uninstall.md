@@ -1,5 +1,7 @@
 # Uninstall Kural
 
+This page is about Kural 1.x. For versions `2.0.0-…` read [Kural 2](#kural-2) at the end.
+
 Uninstalling removes the program. What Kural keeps for you stays unless you remove it: your chats and History,
 checkpoints (copies of files from before the AI changed them), settings, Kural's SSH key for your devices (and that
 key on each device), the logins of your other profiles, connector keys, and Kural's approval gate in Google Gemini's
@@ -50,3 +52,19 @@ Kural's Get started may have installed these. Remove them only if you don't use 
 
 Also: the entry `kural-gate` in `~/.gemini/config/hooks.json` (and the file `hooks.json.kural-backup` beside it), and
 on each device you linked, the line ending in `kural@…` in `~/.ssh/authorized_keys`.
+
+## Kural 2
+
+1. If you linked computers, use **Take out** for each in **Settings**, **Computers** first: that takes Kural's key off it.
+2. Close Kural and remove the program as in step 2 above. On Windows, tick **Your Kural 2 data** to delete its settings
+   and chats too (off by default).
+3. On a Mac and Ubuntu its data stays until you delete these folders. Your chats are in the first one.
+
+| | Kural 2's folders |
+|---|---|
+| **Mac** | `~/Library/Application Support/Kural 2`, `~/.kural-2`, `~/.kural-2-shared` |
+| **Ubuntu** | `~/.config/Kural 2`, `~/.kural-2`, `~/.kural-2-shared` |
+| **Windows** | `%APPDATA%\Kural 2`, `%USERPROFILE%\.kural-2`, `%USERPROFILE%\.kural-2-shared` |
+
+What 1.x kept is in its own folders (above) and stays. Claude Code and Codex are programs of their own: they and their
+logins stay too.

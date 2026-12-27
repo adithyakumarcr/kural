@@ -1,0 +1,403 @@
+diff --git a/src/mainImpl.ts b/src/mainImpl.ts
+--- a/src/mainImpl.ts
++++ b/src/mainImpl.ts
+@@ -116,6 +116,10 @@ protocol.registerSchemesAsPrivileged([
+ 		scheme: 'vscode-webview',
+ 		privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, allowServiceWorkers: true, codeCache: true }
+ 	},
++	{
++		scheme: 'kural', // Kural's own page
++		privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true }
++	},
+ 	{
+ 		scheme: 'vscode-file',
+ 		privileges: { secure: true, standard: true, supportFetchAPI: true, corsEnabled: true, codeCache: true }
+diff --git a/src/vs/code/electron-main/app.ts b/src/vs/code/electron-main/app.ts
+--- a/src/vs/code/electron-main/app.ts
++++ b/src/vs/code/electron-main/app.ts
+@@ -125,6 +125,7 @@ import { CancellationToken } from '../../base/common/cancellation.js';
+ import { resolveMachineId, resolveSqmId, resolveDevDeviceId, validateDevDeviceId } from '../../platform/telemetry/electron-main/telemetryUtils.js';
+ import { ExtensionsProfileScannerService } from '../../platform/extensionManagement/node/extensionsProfileScannerService.js';
+ import { LoggerChannel } from '../../platform/log/electron-main/logIpc.js';
++import { kuralFrame, startKuralFrame } from '../../platform/kural/electron-main/kural.js';
+ import { ILoggerMainService } from '../../platform/log/electron-main/loggerService.js';
+ import { IInitialProtocolUrls, IProtocolUrl } from '../../platform/url/electron-main/url.js';
+ import { IUtilityProcessWorkerMainService, UtilityProcessWorkerMainService } from '../../platform/utilityProcess/electron-main/utilityProcessWorkerMainService.js';
+@@ -1113,7 +1114,7 @@ export class CodeApplication extends Disposable {
+ 		}
+ 
+ 		// or if no window is open (macOS only)
+-		else if (isMacintosh && windowsMainService.getWindowCount() === 0) {
++		else if (isMacintosh && !kuralFrame() && windowsMainService.getWindowCount() === 0) { // Kural: no window would come, and this would go on for ever
+ 			this.logService.trace(`app#handleProtocolUrl() running on macOS with no window open, setting shouldOpenInNewWindow=true:`, uri.toString(true));
+ 
+ 			shouldOpenInNewWindow = true;
+@@ -1532,6 +1533,16 @@ export class CodeApplication extends Disposable {
+ 		const context = isLaunchedFromCli(process.env) ? OpenContext.CLI : OpenContext.DESKTOP;
+ 		const args = this.environmentMainService.args;
+ 
++		// Kural: its window instead of VS Code's. Folders and files of the command line go to it, and those of a link or of the Finder that started it
++		if (await accessor.get(IInstantiationService).invokeFunction(startKuralFrame, windowsMainService, { context, cli: args })) {
++			const dropped = ((globalThis as { macOpenFiles?: string[] }).macOpenFiles ?? []).map(path => normalizeNFC(path)).map(path => hasWorkspaceFileExtension(path) ? { workspaceUri: URI.file(path) } : { fileUri: URI.file(path) });
++			const urisToOpen: IWindowOpenable[] = [...initialProtocolUrls?.openables ?? [], ...dropped];
++			if (urisToOpen.length) {
++				return windowsMainService.open({ context: dropped.length ? OpenContext.DOCK : context, cli: args, urisToOpen, initialStartup: true, gotoLineMode: !dropped.length }); // Kural's page asks about them
++			}
++			return args._.length || args['folder-uri'] || args['file-uri'] ? windowsMainService.open({ context, cli: args, initialStartup: true, gotoLineMode: args.goto }) : [];
++		}
++
+ 		// Handle agents window first based on context
+ 		if (args['agents']) {
+ 			return windowsMainService.openAgentsWindow({
+diff --git a/src/vs/platform/kural/electron-main/kural.ts b/src/vs/platform/kural/electron-main/kural.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/platform/kural/electron-main/kural.ts
+@@ -0,0 +1,107 @@
++/*---------------------------------------------------------------------------------------------
++ *  Kural: one OS window. Kural's frame (plain JavaScript, app/frame/ in Kural's repository) owns it, and every workbench is a
++ *  view in it. This file is the only link between VS Code's main process and the frame. Without the frame VS Code is as always.
++ *--------------------------------------------------------------------------------------------*/
++
++import type * as electron from 'electron';
++import { existsSync } from 'fs';
++import { createRequire } from 'node:module';
++import { join } from '../../../base/common/path.js';
++import { isLinux } from '../../../base/common/platform.js';
++import { URI, UriComponents } from '../../../base/common/uri.js';
++import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
++import { isParent } from '../../files/common/files.js';
++import { ServicesAccessor } from '../../instantiation/common/instantiation.js';
++import { ILifecycleMainService, type LifecycleMainService } from '../../lifecycle/electron-main/lifecycleMainService.js';
++import { ILogService } from '../../log/common/log.js';
++import { StorageScope, StorageTarget } from '../../storage/common/storage.js';
++import { IProtocolMainService } from '../../protocol/electron-main/protocol.js';
++import { IApplicationStorageMainService, IStorageMainService } from '../../storage/electron-main/storageMainService.js';
++import { UnloadReason } from '../../window/electron-main/window.js';
++import type { IOpenConfiguration, IWindowsMainService } from '../../windows/electron-main/windows.js';
++
++export interface IKuralFrame {
++	/** A view that behaves like a BrowserWindow. Undefined: a window of its own, for an extension under development (dev). */
++	createWindow(options: electron.BrowserWindowConstructorOptions, dev: boolean): electron.BrowserWindow | undefined;
++	/** VS Code wants to open something that is in no open workbench. The frame decides; false: nothing opens. */
++	mayOpen(what: { folders: string[]; workspaces: string[]; files: string[]; dev: boolean; start: boolean }): boolean;
++	/** The menu bar of a Mac: what VS Code would show, and what there is to be instead (app/frame/menu.js). */
++	menu(theirs: electron.Menu | null): electron.Menu | null;
++}
++
++export function kuralFrame(): IKuralFrame | undefined {
++	return (globalThis as { kuralFrame?: IKuralFrame }).kuralFrame;
++}
++
++const TRUST_KEY = 'content.trust.model.key'; // WORKSPACE_TRUST_STORAGE_KEY of the workbench
++const TRUSTED_BY_KURAL = 'kural.trusted'; // which of them come from Kural
++
++/** Starts the frame instead of the first window. False: there is no frame here. */
++export async function startKuralFrame(accessor: ServicesAccessor, windows: IWindowsMainService, open: Omit<IOpenConfiguration, 'urisToOpen'>): Promise<boolean> {
++	const environment = accessor.get(IEnvironmentMainService), lifecycle = accessor.get(ILifecycleMainService), log = accessor.get(ILogService);
++	const storage = accessor.get(IApplicationStorageMainService) as unknown as IApplicationStorageMainService, storageMain = accessor.get(IStorageMainService);
++
++	const packed = join(environment.appRoot, 'kural', 'app'); // KURAL_APP is only for development: a finished app runs its own code
++	const app = existsSync(packed) ? packed : process.env['KURAL_APP'];
++	if (!app || !existsSync(join(app, 'frame', 'main.js'))) {
++		return false;
++	}
++
++	accessor.get(IProtocolMainService).addValidFileRoot(join(app, 'ui')); // its fonts, for the workbenches; in a finished app they are in the app's folder anyway
++
++	storageMain.applicationStorage.init();
++	storageMain.applicationSharedStorage.init();
++	const start = createRequire(import.meta.url)(join(app, 'frame', 'main.js')).start;
++	(globalThis as { kuralFrame?: IKuralFrame }).kuralFrame = await start({
++		app, packed: app === packed,
++		data: join(environment.userDataPath, 'kural'),
++		log: (text: string) => log.info(`[kural] ${text}`),
++		/** Starts the workbench of a project: createWindow is called on the way. Resolves when it is ready. */
++		open: async (workspace: string) => {
++			const window = (await windows.open({ ...open, urisToOpen: [{ workspaceUri: URI.file(workspace) }], forceNewWindow: true, noRecentEntry: true })).at(0);
++			await window?.ready();
++		},
++		isDirty: (id: number) => !!windows.getWindowById(id)?.isDocumentEdited(),
++		/** Closes a workbench the way VS Code does, with its questions about unsaved text and running tasks. False: he said Cancel. */
++		close: async (id: number) => {
++			const window = windows.getWindowById(id);
++			if (!window) {
++				return true;
++			}
++			const closed = new Promise<boolean>(resolve => window.win?.once('closed', () => resolve(true)));
++			window.close();
++			return !await lifecycle.unload(window, UnloadReason.CLOSE) /* the one that runs already */ && closed;
++		},
++		/** Asks a workbench whether it may close, and closes nothing: he answers for all of them first. After a yes: close() or stays(). */
++		ask: async (id: number) => {
++			const window = windows.getWindowById(id);
++			return !window || (lifecycle as LifecycleMainService).kuralAsk(window);
++		},
++		stays: (id: number) => {
++			const window = windows.getWindowById(id);
++			if (window) {
++				(lifecycle as LifecycleMainService).kuralStays(window);
++			}
++		},
++		quit: () => lifecycle.quit(),
++		quitting: () => lifecycle.quitRequested,
++		/** He stays after all: the quit is taken back, as when a workbench says no to it. */
++		stay: () => (lifecycle as unknown as { handleWindowUnloadVeto(veto: boolean): boolean }).handleWindowUnloadVeto(true),
++		/** His answer, the only one: exactly this is in the list VS Code keeps, and an open workbench follows at once. A folder without his trust also loses
++		 *  what covers it from before Kural, but not a folder around it that he trusts in another project: the workspace file decides for the project. */
++		trust: async (yes: string[], no: string[]) => {
++			await storage.whenReady;
++			const read = <T>(key: string, none: T): T => { try { return JSON.parse(storage.get(key, StorageScope.APPLICATION_SHARED, '')); } catch { return none; } };
++			const list = read<{ uriTrustInfo: { uri: UriComponents; trusted: boolean }[] }>(TRUST_KEY, { uriTrustInfo: [] }).uriTrustInfo.filter(i => i.trusted), known = read<string[]>(TRUSTED_BY_KURAL, []);
++			const at = (i: { uri: UriComponents }) => URI.revive(i.uri).fsPath, keep = list.filter(i => !no.some(path => path === at(i) || (!known.includes(at(i)) && isParent(path, at(i), !isLinux))));
++			const fresh = yes.filter(path => !keep.some(i => at(i) === path)), now = [...new Set([...known.filter(path => !no.includes(path)), ...yes])];
++			if (fresh.length || keep.length !== list.length) {
++				storage.store(TRUST_KEY, JSON.stringify({ uriTrustInfo: [...keep, ...fresh.map(path => ({ uri: URI.file(path).toJSON(), trusted: true }))] }), StorageScope.APPLICATION_SHARED, StorageTarget.MACHINE);
++			}
++			if (now.length !== known.length || now.some(path => !known.includes(path))) {
++				storage.store(TRUSTED_BY_KURAL, JSON.stringify(now), StorageScope.APPLICATION_SHARED, StorageTarget.MACHINE);
++			}
++		}
++	});
++	return true;
++}
+diff --git a/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts b/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
+--- a/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
++++ b/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
+@@ -13,6 +13,7 @@ import { cwd } from '../../../base/common/process.js';
+ import { assertReturnsDefined } from '../../../base/common/types.js';
+ import { NativeParsedArgs } from '../../environment/common/argv.js';
+ import { createDecorator } from '../../instantiation/common/instantiation.js';
++import { kuralFrame } from '../../kural/electron-main/kural.js';
+ import { ILogService } from '../../log/common/log.js';
+ import { IStateService } from '../../state/node/state.js';
+ import { ICodeWindow, LoadReason, UnloadReason } from '../../window/electron-main/window.js';
+@@ -291,7 +292,7 @@ export class LifecycleMainService extends Disposable implements ILifecycleMainSe
+ 			// macOS: can run without any window open. in that case we fire
+ 			// the onWillShutdown() event directly because there is no veto
+ 			// to be expected.
+-			if (isMacintosh && this.windowCounter === 0) {
++			if (isMacintosh && !kuralFrame() && this.windowCounter === 0) { // Kural: its window may still say no, while chats work
+ 				this.fireOnWillShutdown(ShutdownReason.QUIT);
+ 			}
+ 		};
+@@ -338,7 +339,7 @@ export class LifecycleMainService extends Disposable implements ILifecycleMainSe
+ 
+ 				this.trace('Lifecycle#app.on(will-quit) - calling app.quit()');
+ 
+-				electron.app.quit();
++				setImmediate(() => electron.app.quit()); // Kural: after this event. With everything written down already we are still inside it, and Electron ignores a quit there
+ 			});
+ 		});
+ 	}
+@@ -469,7 +470,7 @@ export class LifecycleMainService extends Disposable implements ILifecycleMainSe
+ 			// if there are no more code windows opened, fire the onWillShutdown event, unless
+ 			// we are on macOS where it is perfectly fine to close the last window and
+ 			// the application continues running (unless quit was actually requested)
+-			if (this.windowCounter === 0 && (!isMacintosh || this._quitRequested)) {
++			if (this.windowCounter === 0 && ((!isMacintosh && !kuralFrame()) || this._quitRequested)) { // Kural's window stays without a workbench
+ 				this.fireOnWillShutdown(ShutdownReason.QUIT);
+ 			}
+ 		}));
+@@ -531,6 +532,23 @@ export class LifecycleMainService extends Disposable implements ILifecycleMainSe
+ 		return unloadPromise;
+ 	}
+ 
++	/** Kural asks every workbench (unsaved text, tasks) before the first one closes. True: it may close. */
++	async kuralAsk(window: ICodeWindow): Promise<boolean> {
++		if (window.isReady && await this.onBeforeUnloadWindowInRenderer(window, UnloadReason.QUIT)) {
++			return false;
++		}
++		this.kuralAsked.add(window.id);
++		return true;
++	}
++
++	/** It was asked and stays after all. */
++	kuralStays(window: ICodeWindow): void {
++		if (this.kuralAsked.delete(window.id)) {
++			window.send('vscode:kuralStays');
++		}
++	}
++	private readonly kuralAsked = new Set<number>();
++
+ 	private async doUnload(window: ICodeWindow, reason: UnloadReason): Promise<boolean /* veto */> {
+ 
+ 		// Always allow to unload a window that is not yet ready
+@@ -542,7 +560,8 @@ export class LifecycleMainService extends Disposable implements ILifecycleMainSe
+ 
+ 		// first ask the window itself if it vetos the unload
+ 		const windowUnloadReason = this._quitRequested ? UnloadReason.QUIT : reason;
+-		const veto = await this.onBeforeUnloadWindowInRenderer(window, windowUnloadReason);
++		const asked = this.kuralAsked.delete(window.id) && !window.isDocumentEdited(); // Kural: asked already, and nothing was typed since
++		const veto = !asked && await this.onBeforeUnloadWindowInRenderer(window, windowUnloadReason);
+ 		if (veto) {
+ 			this.trace(`Lifecycle#unload() - veto in renderer (window ID ${window.id})`);
+ 
+diff --git a/src/vs/platform/menubar/electron-main/menubar.ts b/src/vs/platform/menubar/electron-main/menubar.ts
+--- a/src/vs/platform/menubar/electron-main/menubar.ts
++++ b/src/vs/platform/menubar/electron-main/menubar.ts
+@@ -14,6 +14,7 @@ import * as nls from '../../../nls.js';
+ import { IAuxiliaryWindowsMainService } from '../../auxiliaryWindow/electron-main/auxiliaryWindows.js';
+ import { IConfigurationService } from '../../configuration/common/configuration.js';
+ import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
++import { kuralFrame } from '../../kural/electron-main/kural.js';
+ import { ILifecycleMainService } from '../../lifecycle/electron-main/lifecycleMainService.js';
+ import { ILogService } from '../../log/common/log.js';
+ import { IMenubarData, IMenubarKeybinding, IMenubarMenu, IMenubarMenuRecentItemAction, isMenubarMenuItemAction, isMenubarMenuItemRecentAction, isMenubarMenuItemSeparator, isMenubarMenuItemSubmenu, MenubarMenuItem } from '../common/menubar.js';
+@@ -288,7 +289,7 @@ export class Menubar extends Disposable {
+ 		}
+ 
+ 		// Mac: Dock
+-		if (isMacintosh && !this.appMenuInstalled) {
++		if (isMacintosh && !this.appMenuInstalled && !kuralFrame()) { // Kural: its only entry is a new window, and there is one
+ 			this.appMenuInstalled = true;
+ 
+ 			const dockMenu = new Menu();
+@@ -396,6 +397,7 @@ export class Menubar extends Disposable {
+ 		// - new windows immediately get the same menu when opening
+ 		//   reducing overall flicker for these
+ 
++		menu = isMacintosh ? kuralFrame()?.menu(menu) ?? menu : menu; // Kural: its own menu bar unless Code is in front, and its entries in this one
+ 		Menu.setApplicationMenu(menu);
+ 
+ 		if (menu) {
+@@ -575,7 +577,7 @@ export class Menubar extends Disposable {
+ 					remoteAuthority: item.remoteAuthority
+ 				})).length > 0;
+ 
+-				if (!success) {
++				if (!success && !kuralFrame()) { // Kural: its page asks about the folder, that is no reason to forget it
+ 					await this.workspacesHistoryMainService.removeRecentlyOpened([revivedUri]);
+ 				}
+ 			}
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -26,6 +26,7 @@ import { IDialogMainService } from '../../dialogs/electron-main/dialogMainServic
+ import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
+ import { createDecorator, IInstantiationService } from '../../instantiation/common/instantiation.js';
+ import { ILifecycleMainService, IRelaunchOptions } from '../../lifecycle/electron-main/lifecycleMainService.js';
++import { kuralFrame } from '../../kural/electron-main/kural.js';
+ import { ILogService } from '../../log/common/log.js';
+ import { FocusMode, IApplicationBadge, ICommonNativeHostService, INativeHostOptions, INativeSystemWideKeybinding, INativeSystemWideKeybindingResult, INativeZipFile, INativeZipOptions, IOpenAgentsWindowOptions, IOSProperties, IOSProxy, IOSProxyConfig, IOSStatistics, IStartTracingOptions, IToastOptions, IToastResult, PowerSaveBlockerType, SystemIdleState, ThermalState } from '../common/native.js';
+ import { IGlobalKeybindingsMainService } from '../../globalKeybindings/electron-main/globalKeybindingsMainService.js';
+@@ -106,7 +107,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 
+ 			this.onDidBlurMainWindow = Event.filter(Event.fromNodeEventEmitter(app, 'browser-window-blur', (event, window: BrowserWindow) => window.id), windowId => !!this.windowsMainService.getWindowById(windowId));
+ 			this.onDidFocusMainWindow = Event.any(
+-				Event.map(Event.filter(Event.map(this.windowsMainService.onDidChangeWindowsCount, () => this.windowsMainService.getLastActiveWindow()), window => !!window), window => window!.id),
++				Event.map(Event.filter(Event.map(this.windowsMainService.onDidChangeWindowsCount, () => this.windowsMainService.getLastActiveWindow()), window => !!window && (!kuralFrame() || !!window.win?.isFocused()) /* Kural: not a hidden project */), window => window!.id),
+ 				Event.filter(Event.fromNodeEventEmitter(app, 'browser-window-focus', (event, window: BrowserWindow) => window.id), windowId => !!this.windowsMainService.getWindowById(windowId))
+ 			);
+ 
+@@ -1117,6 +1118,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 
+ 	async closeWindow(windowId: number | undefined, options?: INativeHostOptions): Promise<void> {
+ 		const window = this.windowById(options?.targetWindowId, windowId);
++		if (kuralFrame() && window && !(window as ICodeWindow).isExtensionDevelopmentHost && this.codeWindowById(window.id)) { return; } // Kural: a project's workbench ends only with Kural or by Kural, after all questions
+ 		return window?.win?.close();
+ 	}
+ 
+diff --git a/src/vs/platform/protocol/electron-main/protocolMainService.ts b/src/vs/platform/protocol/electron-main/protocolMainService.ts
+--- a/src/vs/platform/protocol/electron-main/protocolMainService.ts
++++ b/src/vs/platform/protocol/electron-main/protocolMainService.ts
+@@ -40,6 +40,7 @@ export class ProtocolMainService extends Disposable implements IProtocolMainServ
+ 		// - storage    : all files in global and workspace storage (https://github.com/microsoft/vscode/issues/116735)
+ 		this.addValidFileRoot(environmentService.appRoot);
+ 		this.addValidFileRoot(environmentService.extensionsPath);
++		this.addValidFileRoot(environmentService.builtinExtensionsPath); // Kural, in development: links to them and to bridge/ in a folder of its own
+ 		this.addValidFileRoot(userDataProfilesService.defaultProfile.globalStorageHome.with({ scheme: Schemas.file }).fsPath);
+ 		this.addValidFileRoot(environmentService.workspaceStorageHome.with({ scheme: Schemas.file }).fsPath);
+ 
+diff --git a/src/vs/platform/windows/electron-main/windowImpl.ts b/src/vs/platform/windows/electron-main/windowImpl.ts
+--- a/src/vs/platform/windows/electron-main/windowImpl.ts
++++ b/src/vs/platform/windows/electron-main/windowImpl.ts
+@@ -25,6 +25,7 @@ import { IEnvironmentMainService } from '../../environment/electron-main/environ
+ import { isLaunchedFromCli } from '../../environment/node/argvHelper.js';
+ import { IFileService } from '../../files/common/files.js';
+ import { ILifecycleMainService } from '../../lifecycle/electron-main/lifecycleMainService.js';
++import { kuralFrame } from '../../kural/electron-main/kural.js';
+ import { ILogService } from '../../log/common/log.js';
+ import { IProductService } from '../../product/common/productService.js';
+ import { IIPCObjectUrl, IProtocolMainService } from '../../protocol/electron-main/protocol.js';
+@@ -798,7 +799,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
+ 
+ 			// Create the browser window
+ 			mark('code/willCreateCodeBrowserWindow');
+-			this._win = new electron.BrowserWindow(options);
++			this._win = kuralFrame()?.createWindow(options, !!config.extensionDevelopmentPath) ?? new electron.BrowserWindow(options); // Kural: a view in its one window
+ 			mark('code/didCreateCodeBrowserWindow');
+ 
+ 			this._id = this._win.id;
+diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/vs/platform/windows/electron-main/windowsMainService.ts
+--- a/src/vs/platform/windows/electron-main/windowsMainService.ts
++++ b/src/vs/platform/windows/electron-main/windowsMainService.ts
+@@ -32,6 +32,7 @@ import { IEnvironmentMainService } from '../../environment/electron-main/environ
+ import { FileType, IFileService } from '../../files/common/files.js';
+ import { IInstantiationService } from '../../instantiation/common/instantiation.js';
+ import { ILifecycleMainService } from '../../lifecycle/electron-main/lifecycleMainService.js';
++import { kuralFrame } from '../../kural/electron-main/kural.js';
+ import { ILogService } from '../../log/common/log.js';
+ import product from '../../product/common/product.js';
+ import { IProtocolMainService } from '../../protocol/electron-main/protocol.js';
+@@ -415,6 +416,18 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+ 			emptyWindowsWithBackupsToRestore.length = 0;
+ 		}
+ 
++		// Kural: only its frame opens projects. A folder that isn't open in a workbench, or an empty window, never becomes a window
++		const kural = kuralFrame();
++		if (kural) {
++			const isOpen = (uri: URI) => !!findWindowOnWorkspaceOrFolder(this.getWindows(), uri);
++			const folders = foldersToOpen.map(folder => folder.workspace.uri).filter(uri => !isOpen(uri)), workspaces = workspacesToOpen.map(workspace => workspace.workspace.configPath).filter(uri => !isOpen(uri));
++			const known = folders.length + workspaces.length < foldersToOpen.length + workspacesToOpen.length, files = (filesToOpen?.filesToOpenOrCreate ?? []).flatMap(file => file.fileUri?.fsPath ?? []);
++			if (!(known && !folders.length && !workspaces.length) && !foldersToAdd.length && !foldersToRemove.length && !(filesToOpen && !folders.length && !workspaces.length && this.getWindowCount())
++				&& !kural.mayOpen({ folders: folders.map(uri => uri.fsPath), workspaces: workspaces.map(uri => uri.fsPath), files, dev: !!openConfig.cli.extensionDevelopmentPath, start: !!openConfig.initialStartup })) {
++				return [];
++			}
++		}
++
+ 		// Open based on config
+ 		const { windows: usedWindows, filesOpenedInWindow } = await this.doOpen(openConfig, workspacesToOpen, foldersToOpen, emptyWindowsWithBackupsToRestore, maybeOpenEmptyWindow, filesToOpen, foldersToAdd, foldersToRemove);
+ 
+diff --git a/src/vs/workbench/contrib/terminal/browser/terminalService.ts b/src/vs/workbench/contrib/terminal/browser/terminalService.ts
+--- a/src/vs/workbench/contrib/terminal/browser/terminalService.ts
++++ b/src/vs/workbench/contrib/terminal/browser/terminalService.ts
+@@ -224,6 +224,7 @@ export class TerminalService extends Disposable implements ITerminalService {
+ 		this._terminalHasBeenCreated = TerminalContextKeys.terminalHasBeenCreated.bindTo(this._contextKeyService);
+ 		this._terminalCountContextKey = TerminalContextKeys.count.bindTo(this._contextKeyService);
+ 
++		this._register(_lifecycleService.onShutdownVeto(() => this._isShuttingDown = false)); // Kural: the terminals had said yes already
+ 		this._register(_lifecycleService.onBeforeShutdown(async e => e.veto(this._onBeforeShutdown(e.reason), 'veto.terminal')));
+ 		this._register(_lifecycleService.onWillShutdown(e => this._onWillShutdown(e)));
+ 
+diff --git a/src/vs/workbench/services/host/electron-browser/nativeHostService.ts b/src/vs/workbench/services/host/electron-browser/nativeHostService.ts
+--- a/src/vs/workbench/services/host/electron-browser/nativeHostService.ts
++++ b/src/vs/workbench/services/host/electron-browser/nativeHostService.ts
+@@ -45,9 +45,9 @@ class WorkbenchHostService extends Disposable implements IHostService {
+ 
+ 		this.onDidChangeFocus = Event.latch(
+ 			Event.any(
+-				Event.map(Event.filter(this.nativeHostService.onDidFocusMainOrAuxiliaryWindow, id => hasWindow(id), this._store), () => this.hasFocus, this._store),
++				Event.map(Event.filter(this.nativeHostService.onDidFocusMainOrAuxiliaryWindow, id => hasWindow(id), this._store), () => true, this._store),
+ 				Event.map(Event.filter(this.nativeHostService.onDidBlurMainOrAuxiliaryWindow, id => hasWindow(id), this._store), () => this.hasFocus, this._store),
+-				Event.map(this.onDidChangeActiveWindow, () => this.hasFocus, this._store)
++				Event.map(this.onDidChangeActiveWindow, () => true, this._store) // Kural: also while the keyboard is in the chat beside this view
+ 			), undefined, this._store
+ 		);
+ 
+diff --git a/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts b/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts
+--- a/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts
++++ b/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts
+@@ -60,6 +60,12 @@ export class NativeLifecycleService extends AbstractLifecycleService {
+ 			}
+ 		});
+ 
++		// Kural: we said yes, and stay after all, because somebody else said no
++		ipcRenderer.on('vscode:kuralStays', () => {
++			this.shutdownReason = undefined;
++			this._onShutdownVeto.fire();
++		});
++
+ 		// Main side indicates that we will indeed shutdown
+ 		ipcRenderer.on('vscode:onWillUnload', async (event: unknown, ...args: unknown[]) => {
+ 			const reply = args[0] as { replyChannel: string; reason: ShutdownReason };

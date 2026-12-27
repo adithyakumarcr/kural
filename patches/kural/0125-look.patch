@@ -1,0 +1,231 @@
+diff --git a/src/vs/base/browser/fonts.ts b/src/vs/base/browser/fonts.ts
+--- a/src/vs/base/browser/fonts.ts
++++ b/src/vs/base/browser/fonts.ts
+@@ -15,7 +15,12 @@ import { isElectron, isMacintosh, isWindows } from '../common/platform.js';
+  *
+  * Note: this currently does not adjust for different locales.
+  */
+-export const DEFAULT_FONT_FAMILY = isWindows ? '"Segoe WPC", "Segoe UI", sans-serif' : isMacintosh ? '-apple-system, BlinkMacSystemFont, sans-serif' : 'system-ui, "Ubuntu", "Droid Sans", sans-serif';
++const SYSTEM_FONT_FAMILY = isWindows ? '"Segoe WPC", "Segoe UI", sans-serif' : isMacintosh ? '-apple-system, BlinkMacSystemFont, sans-serif' : 'system-ui, "Ubuntu", "Droid Sans", sans-serif';
++// Kural: text boxes that are small editors (commit message, search in extensions) use the font chosen for the interface, not the system's
++export let DEFAULT_FONT_FAMILY = SYSTEM_FONT_FAMILY;
++export function setKuralFont(family: string | undefined): void {
++	DEFAULT_FONT_FAMILY = family || SYSTEM_FONT_FAMILY;
++}
+ 
+ interface FontData {
+ 	readonly family: string;
+diff --git a/src/vs/base/browser/ui/contextview/contextview.ts b/src/vs/base/browser/ui/contextview/contextview.ts
+--- a/src/vs/base/browser/ui/contextview/contextview.ts
++++ b/src/vs/base/browser/ui/contextview/contextview.ts
+@@ -521,4 +521,7 @@ const SHADOW_ROOT_CSS = /* css */ `
+ 	:host-context(.linux:lang(ja)) { font-family: system-ui, "Ubuntu", "Droid Sans", "Source Han Sans J", "Source Han Sans JP", "Source Han Sans", sans-serif; }
+ 	:host-context(.linux:lang(ko)) { font-family: system-ui, "Ubuntu", "Droid Sans", "Source Han Sans K", "Source Han Sans JR", "Source Han Sans", "UnDotum", "FBaekmuk Gulim", sans-serif; }
+ 	${getContextViewMenuMotionCss(':host-context(.modern-ui.monaco-enable-motion)')}
++
++	/* Kural: the workbench's font, as in every other menu */
++	:host-context(.monaco-workbench) { font-family: var(--vscode-workbench-font-family, var(--monaco-font)); }
+ `;
+diff --git a/src/vs/base/browser/ui/list/listView.ts b/src/vs/base/browser/ui/list/listView.ts
+--- a/src/vs/base/browser/ui/list/listView.ts
++++ b/src/vs/base/browser/ui/list/listView.ts
+@@ -12,6 +12,7 @@ import { SmoothScrollableElement } from '../scrollbar/scrollableElement.js';
+ import { distinct, equals, splice } from '../../../common/arrays.js';
+ import { Delayer, disposableTimeout } from '../../../common/async.js';
+ import { memoize } from '../../../common/decorators.js';
++import { onKuralSize } from '../../../common/font.js';
+ import { Emitter, Event, IValueWithChangeEvent } from '../../../common/event.js';
+ import { Disposable, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
+ import { IRange, Range } from '../../../common/range.js';
+@@ -430,6 +431,7 @@ export class ListView<T> implements IListView<T> {
+ 
+ 		this.disposables.add(Gesture.addTarget(this.rowsContainer));
+ 
++		this.disposables.add(onKuralSize(() => this.length && this.splice(0, this.length, this.items.map(item => item.element)))); // Kural: the rows have a new height
+ 		this.scrollable = this.disposables.add(new Scrollable({
+ 			forceIntegerValues: true,
+ 			smoothScrollDuration: (options.smoothScrolling ?? false) ? 125 : 0,
+diff --git a/src/vs/base/browser/ui/splitview/paneview.ts b/src/vs/base/browser/ui/splitview/paneview.ts
+--- a/src/vs/base/browser/ui/splitview/paneview.ts
++++ b/src/vs/base/browser/ui/splitview/paneview.ts
+@@ -19,7 +19,7 @@ import './paneview.css';
+ import { localize } from '../../../../nls.js';
+ import { IView, Sizing, SplitView } from './splitview.js';
+ import { applyDragImage } from '../dnd/dnd.js';
+-import { FONT } from '../../../common/font.js';
++import { FONT, onKuralSize } from '../../../common/font.js';
+ 
+ export interface IPaneOptions {
+ 	minimumBodySize?: number;
+@@ -161,6 +161,7 @@ export abstract class Pane extends Disposable implements IView {
+ 		this._maximumBodySize = typeof options.maximumBodySize === 'number' ? options.maximumBodySize : Number.POSITIVE_INFINITY;
+ 
+ 		this.element = $('.pane');
++		this._register(onKuralSize(() => { if (this.header) { this.header.style.lineHeight = this.header.style.height = `${this.headerSize}px`; } this._onDidChange.fire(undefined); })); // Kural: its header has a new height
+ 	}
+ 
+ 	isExpanded(): boolean {
+diff --git a/src/vs/base/common/font.ts b/src/vs/base/common/font.ts
+--- a/src/vs/base/common/font.ts
++++ b/src/vs/base/common/font.ts
+@@ -212,4 +212,9 @@ export function updateTabsSize(size: number): void {
+ 	FONT.tabsSize38 = size * TABS_COEFF_38;
+ 	FONT.tabsSize80 = size * TABS_COEFF_80;
+ 	FONT.tabsSize120 = size * TABS_COEFF_120;
+-}
+\ No newline at end of file
++}
++
++// Kural: he changes the size of the text while everything is on screen. VS Code's lists and panes measure their rows only once
++const kuralSized = new Set<() => void>();
++export function onKuralSize(listener: () => void): { dispose(): void } { kuralSized.add(listener); return { dispose: () => kuralSized.delete(listener) }; }
++export function kuralSizeChanged(): void { for (const listener of [...kuralSized]) { listener(); } }
+diff --git a/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts b/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts
+--- a/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts
++++ b/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts
+@@ -344,7 +344,7 @@ export class ActivitybarPart extends Part {
+ 			return;
+ 		}
+ 
+-		const configuredSize = getFontSize(this.configurationService, 'workbench.activityBar.experimental.fontSize', FONT.defaultActivityBarSize);
++		const configuredSize = getFontSize(this.configurationService, 'workbench.activityBar.experimental.fontSize', 16 /* Kural: only icons, they don't grow with the text */);
+ 
+ 		updateActivityBarSize(configuredSize);
+ 
+diff --git a/src/vs/workbench/browser/parts/auxiliarybar/auxiliaryBarPart.ts b/src/vs/workbench/browser/parts/auxiliarybar/auxiliaryBarPart.ts
+--- a/src/vs/workbench/browser/parts/auxiliarybar/auxiliaryBarPart.ts
++++ b/src/vs/workbench/browser/parts/auxiliarybar/auxiliaryBarPart.ts
+@@ -148,7 +148,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
+ 			} else if (e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_AUTO_HIDE)) {
+ 				this.onDidChangeActivityBarLocation();
+ 			}
+-			if (e.affectsConfiguration(SidebarPart.fontSizeSettingsKey)) {
++			if (e.affectsConfiguration(SidebarPart.fontSizeSettingsKey) || e.affectsConfiguration('workbench.experimental.fontSize')) { // Kural: it follows the size of the whole interface at once
+ 				this.applyAuxiliaryBarFontSize();
+ 			}
+ 			if (e.affectsConfiguration('workbench.sideBar.experimental.fontFamily')) {
+diff --git a/src/vs/workbench/browser/parts/editor/editorTabsControl.ts b/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
+--- a/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
++++ b/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
+@@ -176,7 +176,7 @@ export abstract class EditorTabsControl extends Themable implements IEditorTabsC
+ 			if (e.affectsConfiguration('workbench.tabs.experimental.fontFamily')) {
+ 				this.applyTabsFontFamily();
+ 			}
+-			if (e.affectsConfiguration('workbench.tabs.experimental.fontSize')) {
++			if (e.affectsConfiguration('workbench.tabs.experimental.fontSize') || e.affectsConfiguration('workbench.experimental.fontSize')) { // Kural: it follows the size of the whole interface at once
+ 				this.applyTabsFontSize();
+ 				this.updateTabHeight();
+ 				this.groupView.relayout();
+@@ -593,7 +593,10 @@ export abstract class EditorTabsControl extends Themable implements IEditorTabsC
+ 		return this.editorPartsView.createAuxiliaryEditorPart({ bounds });
+ 	}
+ 
++	private readonly kuralOneWindow: boolean = true; // Kural
+ 	protected isNewWindowOperation(e: DragEvent): boolean {
++		if (this.kuralOneWindow) { return false; } // Kural is one window
++
+ 		if (this.groupsView.partOptions.dragToOpenWindow) {
+ 			return !e.altKey;
+ 		}
+diff --git a/src/vs/workbench/browser/parts/panel/panelPart.ts b/src/vs/workbench/browser/parts/panel/panelPart.ts
+--- a/src/vs/workbench/browser/parts/panel/panelPart.ts
++++ b/src/vs/workbench/browser/parts/panel/panelPart.ts
+@@ -119,7 +119,7 @@ export class PanelPart extends AbstractPaneCompositePart {
+ 			if (e.affectsConfiguration('workbench.bottomPane.experimental.fontFamily')) {
+ 				this.applyPanelFontFamily();
+ 			}
+-			if (e.affectsConfiguration('workbench.bottomPane.experimental.fontSize')) {
++			if (e.affectsConfiguration('workbench.bottomPane.experimental.fontSize') || e.affectsConfiguration('workbench.experimental.fontSize')) { // Kural: it follows the size of the whole interface at once
+ 				this.applyPanelFontSize();
+ 			}
+ 		}));
+diff --git a/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts b/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts
+--- a/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts
++++ b/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts
+@@ -131,7 +131,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
+ 			if (e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_AUTO_HIDE)) {
+ 				this.onDidChangeActivityBarLocation();
+ 			}
+-			if (e.affectsConfiguration(SidebarPart.fontSizeSettingsKey)) {
++			if (e.affectsConfiguration(SidebarPart.fontSizeSettingsKey) || e.affectsConfiguration('workbench.experimental.fontSize')) { // Kural: it follows the size of the whole interface at once
+ 				this.applySidebarFontSize();
+ 			}
+ 			if (e.affectsConfiguration('workbench.sideBar.experimental.fontFamily')) {
+diff --git a/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts b/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts
+--- a/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts
++++ b/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts
+@@ -190,7 +190,7 @@ class StatusbarPart extends Part implements IStatusbarEntryContainer {
+ 			if (e.affectsConfiguration('workbench.statusBar.experimental.fontFamily')) {
+ 				this.applyStatusBarFontFamily();
+ 			}
+-			if (e.affectsConfiguration('workbench.statusBar.experimental.fontSize')) {
++			if (e.affectsConfiguration('workbench.statusBar.experimental.fontSize') || e.affectsConfiguration('workbench.experimental.fontSize')) { // Kural: it follows the size of the whole interface at once
+ 				this.applyStatusBarFontSize();
+ 			}
+ 		}));
+diff --git a/src/vs/workbench/browser/workbench.ts b/src/vs/workbench/browser/workbench.ts
+--- a/src/vs/workbench/browser/workbench.ts
++++ b/src/vs/workbench/browser/workbench.ts
+@@ -3,11 +3,12 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
++import { setKuralFont } from '../../base/browser/fonts.js'; // Kural
+ import './style.js';
+ import { runWhenWindowIdle } from '../../base/browser/dom.js';
+ import { Event, Emitter, setGlobalLeakWarningThreshold } from '../../base/common/event.js';
+ import { RunOnceScheduler, timeout } from '../../base/common/async.js';
+-import { getFontSize, updateDefaultSize } from '../../base/common/font.js';
++import { getFontSize, updateDefaultSize, kuralSizeChanged } from '../../base/common/font.js';
+ import { isFirefox, isSafari, isChrome } from '../../base/browser/browser.js';
+ import { mark } from '../../base/common/performance.js';
+ import { onUnexpectedError, setUnexpectedErrorHandler } from '../../base/common/errors.js';
+@@ -136,6 +137,11 @@ export class Workbench extends Layout {
+ 				setHoverDelegateFactory((placement, enableInstantHover) => instantiationService.createInstance(WorkbenchHoverDelegate, placement, { instantHover: enableInstantHover }, {}));
+ 				setBaseLayerHoverDelegate(hoverService);
+ 
++				// Kural: the size of the interface changes before the parts ask for it, and their rows follow when all of them have
++				this._register(configurationService.onDidChangeConfiguration(e => {
++					if (e.affectsConfiguration('workbench.experimental.fontSize')) { this.updateFontSize(configurationService); queueMicrotask(kuralSizeChanged); }
++				}));
++
+ 				// Layout
+ 				this.initLayout(accessor);
+ 
+@@ -290,6 +296,7 @@ export class Workbench extends Layout {
+ 		}
+ 
+ 		this.fontFamily = family;
++		setKuralFont(family); // Kural: also in text boxes that are small editors
+ 
+ 		if (family) {
+ 			this.mainContainer.style.setProperty('--vscode-workbench-font-family', family);
+diff --git a/src/vs/workbench/contrib/scm/browser/scmInput.ts b/src/vs/workbench/contrib/scm/browser/scmInput.ts
+--- a/src/vs/workbench/contrib/scm/browser/scmInput.ts
++++ b/src/vs/workbench/contrib/scm/browser/scmInput.ts
+@@ -244,7 +244,7 @@ class SCMInputWidgetEditorOptions {
+ 	private readonly _onDidChange = new Emitter<void>();
+ 	readonly onDidChange = this._onDidChange.event;
+ 
+-	private readonly defaultInputFontFamily = DEFAULT_FONT_FAMILY;
++	// Kural: no copy of the default font here, it can change
+ 
+ 	private readonly _disposables = new DisposableStore();
+ 
+@@ -265,6 +265,7 @@ class SCMInputWidgetEditorOptions {
+ 					e.affectsConfiguration('editor.rulers') ||
+ 					e.affectsConfiguration('editor.wordWrap') ||
+ 					e.affectsConfiguration('editor.wordSegmenterLocales') ||
++					e.affectsConfiguration('workbench.experimental.fontFamily') || // Kural
+ 					e.affectsConfiguration('scm.inputFontFamily') ||
+ 					e.affectsConfiguration('scm.inputFontSize');
+ 			},
+@@ -321,7 +322,7 @@ class SCMInputWidgetEditorOptions {
+ 			return inputFontFamily;
+ 		}
+ 
+-		return this.defaultInputFontFamily;
++		return DEFAULT_FONT_FAMILY; // Kural: it changes with the interface's font
+ 	}
+ 
+ 	private _getEditorFontSize(): number {

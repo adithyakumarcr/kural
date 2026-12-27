@@ -1,5 +1,7 @@
 # Getting Started
 
+This page is about Kural 1.x. For versions `2.0.0-…` read [Kural 2](#kural-2) at the end.
+
 ## 1. Install Kural
 
 Two ways: if you're comfortable with a terminal, install with `./install.sh` from the repository (Mac with Apple Silicon
@@ -75,3 +77,26 @@ If Claude stops working later (Claude Code removed, logged out), Kural notices a
 Open a project folder (**File → Open Folder…**). In the chat on the right (**Ctrl+L**, **Cmd+L** on a Mac), ask for a
 change in plain words: "add a function that returns the items low on stock, with a test". Kural reads your project,
 edits the files and shows each change; keep it or undo it. See [[Chat]].
+
+## Kural 2
+
+Kural 2 is a new program that takes the place of 1.x. Install it like 1.x (the table above; close Kural first).
+
+1. **Your AI.** Kural 2 works with Claude Code and your login. If it is missing, a line above the chat box offers
+   **Install**, then **Sign in**. ChatGPT is added under **Settings**, **AI**. On Windows install
+   [Git for Windows](https://git-scm.com/download/win) first: Claude Code runs its commands in its bash.
+2. **From 1.x.** The first page offers **Bring over from Kural 1.3**: chats, settings, extensions and computers. It is
+   copied, and nothing in 1.x is changed. You can do it later too, in **Settings**.
+3. **Your project.** **Open folder...** on the first page. Each project is a tab: **Chat** to say what should change,
+   **Code** for the editor, **Board** for everything that works or waits for you.
+
+Kural 2 keeps its data in folders of its own:
+
+| | Settings and chats | Extensions |
+|---|---|---|
+| **Mac** | `~/Library/Application Support/Kural 2` | `~/.kural-2` |
+| **Ubuntu** | `~/.config/Kural 2` | `~/.kural-2` |
+| **Windows** | `%APPDATA%\Kural 2` | `%USERPROFILE%\.kural-2` |
+
+**Settings**, **General** shows which version you have (on Ubuntu also `kural --version`). To go back to 1.x, see the end of the
+[release notes](https://github.com/adithyakumarcr/kural/releases).

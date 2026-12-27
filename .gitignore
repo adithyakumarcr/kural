@@ -30,3 +30,9 @@ extension/build.json
 # Notes and research made here, not part of Kural
 /reports/
 /research_notes/
+
+# Kural 2.0: its own page
+!/app/ui/*.html
+/app/ui/dist/
+# built by app/host/claude/barrier.sh
+/app/host/claude/barrier.so*

@@ -1,0 +1,4 @@
+# The voice helper's packages. ../fetch.js installs requirements.lock (made from this file, with hashes) into a Python of its own.
+faster-whisper==1.2.1
+onnxruntime==1.32.0
+numpy==2.5.5

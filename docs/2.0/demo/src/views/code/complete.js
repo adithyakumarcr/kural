@@ -1,0 +1,13 @@
+// Tab in the terminal: commands, branches, scripts, devices, files. Owner: code-side
+import { S, files } from "../../core/store.js"; import { COMMANDS, scriptsOf } from "../../core/shell.js"; import { deviceWords } from "../../core/device.js"; import { branchesOf } from "../../core/git.js";
+const GIT = ["add", "branch", "checkout", "commit -m \"", "diff", "fetch", "log --oneline", "merge", "revert", "worktree list", "pull", "push", "restore", "show", "stash", "status", "switch"];
+/** -> {text: the longer line, list: what else fits} or null */
+export function complete(t) {
+  const v = t.draft, a = v.split(/\s+/), last = a[a.length - 1] || "", c = a[0], from = (l, part) => { const k = l.filter((x) => x.toLowerCase().startsWith(part.toLowerCase())); return k.length ? finish(v, part, k) : null; };
+  if (t.ai) return null; if (t.dev) return from(deviceWords(S.devices.find((d) => d.id === t.dev)), v); if (a.length < 2) return from([...COMMANDS], v); const repo = t.dir.split("/")[0], n = a.length;
+  if (c === "git" && n === 2) return from(GIT, last); if (c === "git" && /^(checkout|switch|merge|branch|push|log|diff|show)$/.test(a[1]) && last[0] !== "-") { const r = from(branchesOf(repo), last); if (r) return r; }
+  if (/^(npm|pnpm)$/.test(c) && n === 2) return from(["install", "run", "test", "start", "ls"], last); if (/^(npm|pnpm)$/.test(c) && a[1] === "run" && n === 3) return from(Object.keys(scriptsOf(repo) || {}), last); if (c === "ssh" && n === 2) return from(S.devices.map((d) => d.id), last); if (c === "docker" && n === 2) return from(["compose", "ps", "images"], last); if (c === "docker" && n === 3) return from(["ps", "logs", "up -d", "down", "restart", "pull"], last); if (c === "pytest" && last[0] === "-") return from(["-q", "-v", "-k"], last);
+  const dir = last.includes("/") ? last.slice(0, last.lastIndexOf("/") + 1) : "", at = []; for (const x of ((last[0] === "~" ? "" : t.dir + "/") + dir.replace(/^~\//, "")).split("/")) x === ".." ? at.pop() : x && x !== "." && at.push(x); const root = at.length ? at.join("/") + "/" : "";
+  const kids = [...new Set(Object.keys(files.value).filter((p) => p.startsWith(root)).map((p) => p.slice(root.length).split("/")).map((x) => x[0] + (x.length > 1 ? "/" : "")))].filter((x) => c !== "cd" || x.endsWith("/")).sort(); return from(kids, last.slice(dir.length));
+}
+function finish(v, part, l) { let k = l[0]; for (const x of l) while (!x.toLowerCase().startsWith(k.toLowerCase())) k = k.slice(0, -1); return { text: k.length >= part.length ? v.slice(0, v.length - part.length) + k + (l.length === 1 && !/[/"]$/.test(k) ? " " : "") : v, list: l.length > 1 ? l.slice(0, 60) : [] }; }

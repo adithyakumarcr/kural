@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# fetch.sh [--dry-run] [--pristine] [dest]: VS Code's source, ready to build, in dest (default build/vscode-src).
+# fetch.sh [--dry-run] [--pristine] [--force] [dest]: VS Code's source, ready to build, in dest (default build/vscode-src).
 #   1. VS Code at exactly vscode_commit (vscode.lock), 2. VSCodium's repository at vscodium_tag,
-#   3. Kural's patches (patches/kural/*.patch, made against pristine VS Code, so first),
-#   4. VSCodium's changes the way its prepare_vscode.sh makes a stable build (read at that tag, not run),
+#   3. VSCodium's changes the way its prepare_vscode.sh makes a stable build (read at that tag, not run),
+#   4. Kural's patches (patches/kural/*.patch), made against exactly that state (scripts/app/patches.sh writes them),
 #   5. product.json "kuralSource", 6. a stamp: an unchanged lock + patches + script do nothing the next time.
-# --dry-run prints the steps and touches nothing. --pristine only does step 1 (default build/vscode-pristine):
-# the tree to make a new patch in (see patches/kural/README.md).
+# --dry-run prints the steps and touches nothing. --pristine only does step 1 (default build/vscode-pristine).
+# A source that was changed by hand since is never thrown away: this stops there. --force goes on, and keeps the old state
+# in that repository as refs/kural/before-<date> first. --base-for <source> only notes there what patches are compared with.
 # Also runs under Git Bash on Windows (the Windows build, KURAL_SOURCE=1 ./build-win.sh): both checkouts are made with LF line
 # ends (core.autocrlf false, core.eol lf: VS Code's .gitattributes has `* text=auto`, which would give CRLF there and no patch
 # would apply) and long paths on.
@@ -15,12 +16,15 @@ cd "$(dirname "$0")/../.."
 # python3 on Windows is python (actions/setup-python has no python3; the Microsoft Store's python3 is a stub that fails)
 python3 -c '' >/dev/null 2>&1 || python3() { python "$@"; }
 
-DRY=0 PRISTINE=0 DEST=""
+DRY=0 PRISTINE=0 FORCE=0 BASE_FOR="" DEST=""
 for a in "$@"; do
+  if [ "$BASE_FOR" = next ]; then BASE_FOR="$a"; continue; fi
   case "$a" in
     --dry-run) DRY=1 ;;
+    --force) FORCE=1 ;;
+    --base-for) BASE_FOR=next ;;
     --pristine) PRISTINE=1 ;;
-    -h|--help) sed -n 2,11p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
     -*) echo "Unknown option: $a (try --help)" >&2; exit 1 ;;
     *) DEST="$a" ;;
   esac
@@ -56,6 +60,25 @@ own_repo() {   # own_repo <dir>: true when <dir> is the top of its own git repos
   # Git for Windows says C:/a/b, Git Bash's pwd says /c/a/b: compare the same spelling
   if command -v cygpath >/dev/null 2>&1; then top="$(cygpath -u "$top")"; fi
   [ -d "$1/.git" ] && [ "$top" = "$(cd "$1" && pwd -P)" ]
+}
+
+# The files as they stand (new ones too, ignored ones not) as a git tree; his own index stays as it is.
+tree_of() {   # tree_of <dir>
+  local i; i="$(mktemp -u)"
+  GIT_INDEX_FILE="$i" git -C "$1" add -A . 2>/dev/null; GIT_INDEX_FILE="$i" git -C "$1" write-tree; rm -f "$i"
+}
+
+# Changes made in the source since the last run are somebody's work, and perhaps in no patch yet.
+keep_work() {
+  [ "$DRY" = 1 ] || [ ! -f "$DEST/.kural-source-stamp" ] || [ ! -d "$DEST/.git" ] && return 0
+  local now made; now="$(tree_of "$DEST")"; made="$(cat "$DEST/.git/kural-made" 2>/dev/null || true)"
+  # (scripts/vscode/build.sh turns Microsoft's telemetry addresses into 0.0.0.0 after npm ci: that is nobody's work)
+  if [ -n "$made" ] && [ "$(git -C "$DEST" diff -I'data\.microsoft\.com|0\.0\.0\.0' "$made" "$now" -- . ':!.kural-source-stamp' | wc -c | tr -d ' ')" = 0 ]; then return 0; fi
+  [ "$FORCE" = 1 ] || die "$DEST was changed by hand since it was made. Write the changes into patches first (scripts/app/patches.sh),
+  or give another folder, or --force: that keeps the old state there as refs/kural/before-<date>."
+  local ref; ref="refs/kural/before-$(date +%Y%m%d-%H%M%S)"
+  git -C "$DEST" update-ref "$ref" "$(git -C "$DEST" -c user.name=Kural -c user.email=kural@localhost commit-tree "$now" -m "before fetch.sh")"
+  say "   the old state is kept: git -C $DEST show --stat $ref"
 }
 
 step1() {
@@ -101,8 +124,8 @@ step2() {
     clone -q --depth 1 --branch "$TAG" https://github.com/VSCodium/vscodium "$VSCODIUM_DIR"
 }
 
-step3() {
-  say "3. Kural's patches (${#kural_patches[@]}), on pristine VS Code, in name order"
+step4() {
+  say "4. Kural's patches (${#kural_patches[@]}), on VS Code with VSCodium's changes, in name order"
   for p in ${kural_patches[@]+"${kural_patches[@]}"}; do
     say "   kural patch: $(basename "$p" .patch)"
     [ "$DRY" = 1 ] && continue
@@ -157,7 +180,7 @@ def merge(a, b):
         a[k] = merge(a[k], v) if isinstance(a.get(k), dict) and isinstance(v, dict) else v
     return a
 merge(product, extra)
-with open(f"{src}/product.json", "w", encoding="utf-8") as f:
+with open(f"{src}/product.json", "w", encoding="utf-8", newline="\n") as f:
     json.dump(product, f, indent=2, ensure_ascii=False); f.write("\n")
 print(f"   product.json: {n} VSCodium values + its product.json merged")
 PYEOF
@@ -186,7 +209,7 @@ def edit(rel, fn):
     p = os.path.join(src, rel)
     if not os.path.exists(p): print(f"   warning: {rel} not found"); return
     old = open(p, encoding="utf-8").read(); new = fn(old)
-    if new != old: open(p, "w", encoding="utf-8").write(new)
+    if new != old: open(p, "w", encoding="utf-8", newline="\n").write(new)
 lines = lambda rx, to: lambda t: "".join(re.sub(rx, to, l, count=1) for l in t.splitlines(True))
 edit("package.json", lambda t: lines(r"Microsoft Corporation", "VSCodium")(
     re.sub(r'("version"\s*:\s*)"[^"]*"', lambda m: f'{m.group(1)}"{tag}"', t, count=1)))
@@ -197,8 +220,8 @@ edit("src/vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted.ts",
 PYEOF
 }
 
-step4() {
-  say "4. VSCodium's changes ($OS_NAME), as prepare_vscode.sh does for a stable build"
+step3() {
+  say "3. VSCodium's changes ($OS_NAME), as prepare_vscode.sh does for a stable build"
   say "   overlay src/stable, product.json, patches/*.json, patches/*.patch, patches/$OS_NAME/*.patch, patches/user/*.patch"
   if [ "$DRY" = 1 ]; then
     [ -d "$VSCODIUM_DIR/patches" ] && for p in "$VSCODIUM_DIR"/patches/*.patch "$VSCODIUM_DIR/patches/$OS_NAME/"*.patch; do
@@ -216,9 +239,12 @@ step4() {
     [ -f "$f" ] || continue
     say "   vscodium patch: $(basename "$f" .patch)"
     subst "$f" "$tmp/p.patch"
-    git -C "$DEST" apply --ignore-whitespace --whitespace=nowarn "$tmp/p.patch" 2>&1 || die "VSCodium patch $(basename "$f") does not apply (after Kural's patches?)"
+    git -C "$DEST" apply --ignore-whitespace --whitespace=nowarn "$tmp/p.patch" 2>&1 || die "VSCodium patch $(basename "$f") does not apply"
   done
 }
+
+# What Kural's patches are made against: VS Code with VSCodium's changes, as a git tree. scripts/app/patches.sh compares with it.
+base() { [ "$DRY" = 1 ] || tree_of "$DEST" > "$DEST/.git/kural-base"; }
 
 step5() {
   say "5. product.json kuralSource: commit and ${#kural_patches[@]} patch name(s)"
@@ -231,13 +257,14 @@ import json, sys
 f, commit, names = sys.argv[1:4]
 p = json.load(open(f, encoding="utf-8"))
 p["kuralSource"] = {"commit": commit, "patches": [n for n in names.split("\n") if n]}
-with open(f, "w", encoding="utf-8") as o: json.dump(p, o, indent=2, ensure_ascii=False); o.write("\n")
+with open(f, "w", encoding="utf-8", newline="\n") as o: json.dump(p, o, indent=2, ensure_ascii=False); o.write("\n")
 PYEOF
 }
 
 step6() {
   say "6. stamp $STAMP"
   [ "$DRY" = 1 ] && return 0
+  tree_of "$DEST" > "$DEST/.git/kural-made"
   want_stamp > "$STAMP"
 }
 
@@ -248,12 +275,22 @@ if [ "$PRISTINE" = 1 ]; then
   exit 0
 fi
 
+if [ -n "$BASE_FOR" ]; then      # a source from before the base was noted: make it again beside it, its objects go into the source's repository
+  FOR="$(cd "$BASE_FOR" && pwd -P)"; own_repo "$FOR" || die "$BASE_FOR is not a source made by this script"
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; DEST="$T/s"
+  git clone -q --shared --no-checkout "$FOR" "$DEST"; git -C "$DEST" -c advice.detachedHead=false checkout -q "$COMMIT"
+  step1; step2; step3
+  GIT_OBJECT_DIRECTORY="$FOR/.git/objects" tree_of "$DEST" > "$FOR/.git/kural-base"
+  say "$BASE_FOR: the state before Kural's patches is noted"; exit 0
+fi
+
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$(want_stamp)" ]; then
   say "$DEST is up to date (same vscode.lock, Kural patches and fetch.sh)."
   [ "$DRY" = 1 ] || exit 0
   say "(dry run: the steps below would not run)"
 fi
+keep_work
 [ "$DRY" = 1 ] || rm -f "$STAMP"
-step1; step2; step3; step4; step5; step6
+step1; step2; step3; base; step4; step5; step6
 [ "$DRY" = 1 ] && { say "(dry run: nothing was changed)"; exit 0; }
 say "Done in $(( $(date +%s) - START )) s: $DEST ($(du -sh "$DEST" | awk '{print $1}'))"

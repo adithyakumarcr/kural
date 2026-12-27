@@ -19,6 +19,11 @@
 
 ![Kural: you ask in the chat; it adds a method and a test, asks before running the tests, and shows the changes to review, keep or undo](docs/screenshots/hero.gif)
 
+> **Kural 2 is in public test** (versions `2.0.0-…`). It is a new program that takes the place of Kural 1.x; this page
+> describes 1.x. What is new and how to install it: [Releases](https://github.com/adithyakumarcr/kural/releases). First
+> steps: [Getting Started](https://github.com/adithyakumarcr/kural/wiki/Getting-Started#kural-2). Where it keeps its data
+> and how to remove it: [Uninstall](https://github.com/adithyakumarcr/kural/wiki/Uninstall#kural-2).
+
 ## What is Kural?
 
 Kural is [VSCodium](https://vscodium.com) (the open-source build of VS Code) with an AI assistant built in.

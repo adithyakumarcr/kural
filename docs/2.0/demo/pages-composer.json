@@ -1,0 +1,23 @@
+[
+ {"id": "box-chips", "js": "K.go('chat');K.addPath('cell-panel/src/WeldSettings.vue');K.addPasted('a\\n'.repeat(400));K.addChip({k:'skill',t:'prd'});K.addChip({k:'image',t:'Screenshot',data:'data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"240\"><rect width=\"400\" height=\"240\" fill=\"#d8dcd4\"/></svg>')});K.S.chats.find(c=>c.id===K.S.chatId).draft.text='The handles are too small'"},
+ {"id": "box-at", "js": "K.go('chat');const c=K.S.chats.find(c=>c.id===K.S.chatId);await new Promise(r=>setTimeout(r,120));document.querySelector('.bx textarea').focus();c.draft.text='Look at @';await new Promise(r=>setTimeout(r,120))"},
+ {"id": "box-slash", "js": "K.go('chat');const c=K.S.chats.find(c=>c.id===K.S.chatId);await new Promise(r=>setTimeout(r,120));document.querySelector('.bx textarea').focus();c.draft.text='/';await new Promise(r=>setTimeout(r,120))"},
+ {"id": "box-auto", "js": "K.go('chat');K.S.chats.find(c=>c.id===K.S.chatId).mode='auto';K.S.menu='mode'"},
+ {"id": "box-model", "js": "K.newChat();K.go('chat');K.S.menu='model'"},
+ {"id": "box-talk", "js": "K.go('chat');K.S.menu='talk'"},
+ {"id": "box-loading", "js": "K.go('chat');K.S.voice.loading=48;K.S.menu='talk'"},
+ {"id": "box-say", "js": "K.go('chat');K.voice(true);K.listen()"},
+ {"id": "box-work", "js": "K.go('chat');const c=K.S.chats.find(c=>c.id==='tablet');K.openChat('tablet');c.status='run';c.draft.text='Also in German'"},
+ {"id": "box-code", "js": "K.openFile('weld-module/weld/preflow.py');K.addPath('cell-api/src/limits.js');K.S.chats.find(c=>c.id===K.S.chatId).draft.text='What is this?'"},
+ {"id": "line-fault", "js": "K.go('chat');K.setFault('limit')"},
+ {"id": "line-raw", "js": "K.go('chat');K.setFault('login');K.S.menu='raw'"},
+ {"id": "line-note", "js": "K.go('chat');K.addFiles([new File(['A=1'],'.env')])"},
+ {"id": "line-kural", "js": "K.go('chat');K.kural('I found 3. Which one?',{choices:[['preflow.py',()=>{}],['test_preflow.py',()=>{}],['WeldSettings.vue',()=>{}]],stay:true})"},
+ {"id": "view-text", "js": "K.go('chat');K.openChip({k:'text',t:'Pasted text, 400 lines',data:'17:20 arc lost\\n'.repeat(400)})"},
+ {"id": "view-device", "js": "K.go('chat');K.openChip({k:'device',t:'cell-robot',id:'cell-robot'})"},
+ {"id": "quick-empty", "js": "K.go('chat');Object.assign(K.S.line,{typed:'',first:'',pop:true,focus:Math.random()})"},
+ {"id": "quick-gas", "js": "K.go('chat');Object.assign(K.S.line,{typed:'gas',first:'',pop:true,focus:Math.random()})"},
+ {"id": "quick-cmd", "js": "K.go('chat');Object.assign(K.S.line,{typed:'>',first:'',pop:true,focus:Math.random()})"},
+ {"id": "quick-chats", "js": "K.go('chat');Object.assign(K.S.line,{typed:'300 ms',first:'chats',pop:true,focus:Math.random()})"},
+ {"id": "quick-names", "js": "K.openFile('weld-module/weld/preflow.py');Object.assign(K.S.line,{typed:'@',first:'',pop:true,focus:Math.random()})"}
+]

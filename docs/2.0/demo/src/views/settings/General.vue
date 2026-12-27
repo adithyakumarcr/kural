@@ -1,0 +1,32 @@
+<script setup>
+// Rows that open something have a chevron, rows that do something have a button.
+import { computed, ref, nextTick } from "vue"; import { S } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Ic, Sw } from "../../parts/index.js"; import Menu from "../../kit/Menu.vue";
+const NOTE = { always: "Always", away: "When I’m away", never: "Never" }, notes = computed(() => Object.entries(NOTE).map(([id, t]) => ({ t, on: S.prefs.notify === id, run: () => (S.prefs.notify = id) }))), open = ref(""), flip = (n) => { open.value = open.value === n ? "" : n; if (open.value) nextTick(() => { const e = document.querySelector(".gmore"); e?.scrollIntoView({ block: "nearest", behavior: "smooth" }); e?.querySelector("textarea")?.focus({ preventScroll: true }); }); };
+const freeing = ref(false), ver = ref(""), until = new Date(Date.now() + 14 * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "long" }); async function free() { freeing.value = true; await A.freeStorage(); freeing.value = false; }
+async function check() { ver.value = "Looking"; ver.value = (await A.checkUpdate()) ? "" : "Up to date"; }
+// what leaves this computer: only what is really connected
+const leaves = computed(() => {
+  const l = [], ai = "What you write, the files Kural reads for you, and what commands print."; l.push([A.inUse() === "chatgpt" ? "To ChatGPT" : "To Claude", ai + (A.inUse() === "key" ? " Through your API key." : "")]); if (A.accountReady("chatgpt") && A.inUse() !== "chatgpt") l.push(["To ChatGPT", "The same, but only while it works for you."]); if (A.inUse() === "chatgpt") l.push(["To Claude", "Nothing, while ChatGPT works for you."]);
+  for (const c of S.connectors) if (c.on && !c.out && c.kind !== "skill" && !c.local) l.push(["To " + c.t, `Kural’s questions there${c.writes ? ", and what it writes after your yes" : ""}.${c.id === "github" ? " Also the question if there is a new Kural." : ""}`]);
+  if (!S.connectors.some((c) => c.id === "github" && c.on && !c.out)) l.push(["To GitHub", "Only the question if there is a new Kural."]); l.push(["Nothing else", "No counting, no statistics." + (S.voice.on ? " Your voice stays here, only its words go." : "")]); return l; });
+// foot: report, log, remove
+const what = ref(""), copied = ref(""), LOG = computed(() => `09:12:04  Kural ${S.version} started, VS Code 1.151\n09:12:05  Claude Code 2.1.90 found\n09:12:05  ${S.projects.find((p) => p.id === S.projectId)?.repos.length || 0} repos opened\n09:12:07  Azure DevOps connected\n09:40:31  5 hours: ${Math.round(S.usage)} %`);
+async function copy(t, id) { try { await navigator.clipboard.writeText(t); } catch { const e = document.createElement("textarea"); e.value = t; document.body.append(e); e.select(); document.execCommand?.("copy"); e.remove(); } copied.value = id; setTimeout(() => (copied.value = ""), 2000); }
+</script>
+<template>
+  <section class="grp"><div class="set"><span>Notifications</span><Menu name="notify" title="Notifications" right :items="notes">{{ NOTE[S.prefs.notify] }}<Ic n="chevron" :s="12" /></Menu></div>
+  <div class="set"><span>Keep the computer awake while agents work</span><Sw v-model="S.prefs.awake" label="Keep the computer awake while agents work" /></div>
+  <button class="set" @click="S.dialog = { name: 'keys' }"><span>Keyboard shortcuts</span><Ic n="right" :s="12" /></button>
+  <button class="set" @click="S.dialog = { name: 'whatsnew' }"><span>What’s new</span><Ic n="right" :s="12" /></button>
+  <div class="unf"><button class="set" :aria-expanded="open === 'leaves'" @click="flip('leaves')"><span>What leaves this computer</span><Ic :n="open === 'leaves' ? 'up2' : 'chevron'" :s="12" /></button><dl v-if="open === 'leaves'" class="more lv gmore"><template v-for="[a, b] in leaves" :key="a"><dt class="s3">{{ a }}</dt><dd>{{ b }}</dd></template></dl></div>
+  <div class="set"><span><span class="n1"><span>Kural’s storage</span><span class="s3">{{ A.storage().all }} GB</span></span><small v-if="A.storage().free">Most of it are copies of finished agents.</small></span><button v-if="A.storage().free" class="btn" :disabled="freeing" @click="free">{{ freeing ? "Freeing" : `Free up ${A.storage().free} GB` }}</button></div>
+  <div class="set"><span class="n1"><span>Version</span><span class="s3">{{ S.version }}</span></span><span v-if="S.update?.state === 'wait'" class="s3">Updates when the agents are done</span><button v-else-if="S.update" class="btn" @click="A.runUpdate()">{{ S.update.state === "failed" ? "Try again" : "Update" }}</button><span v-else-if="ver" class="s3" role="status">{{ ver }}</span><button v-else class="btn" @click="check">Check</button></div>
+  <div class="set"><span class="n1"><span>Kural 1.3</span><span class="s3">until {{ until }}</span></span><button class="btn" @click="S.dialog = { name: 'goback' }">Go back</button></div></section>
+  <div class="foot q0"><button class="btn q" :aria-expanded="open === 'report'" @click="flip('report')">Report a problem</button><button class="btn q" :aria-expanded="open === 'log'" @click="flip('log')">Log</button><button class="btn q" :aria-expanded="open === 'data'" @click="flip('data')">Remove Kural’s data</button></div>
+  <form v-if="open === 'report'" class="gmore fm" @submit.prevent="what.trim() && copy(`${what.trim()}\n\nKural ${S.version}, ${S.os}\n${LOG}`, 'r')"><textarea v-model="what" class="field" rows="4" placeholder="What happened?" aria-label="What happened?" /><div class="flex"><button class="btn" :disabled="!what.trim()">{{ copied === "r" ? "Copied" : "Copy the report" }}</button><span class="s3 t12">With the version and the log. No code.</span></div></form>
+  <div v-if="open === 'log'" class="gmore fm"><pre class="mono s2 scroll">{{ LOG }}</pre><div><button class="btn" @click="copy(LOG, 'l')">{{ copied === "l" ? "Copied" : "Copy" }}</button></div></div>
+  <div v-if="open === 'data'" class="gmore fm"><p>This removes your chats, the memory and these settings from this computer. Your projects and files stay.</p><div class="flex"><button class="btn danger" @click="A.restart('app', 'first')">Remove</button><button class="btn q" @click="flip('data')">Cancel</button></div></div>
+</template>
+<style scoped>
+.lv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 12px}.fm{display:grid;gap:12px;margin-top:12px}pre{overflow:auto;line-height:20px;padding:8px 12px;background:var(--fill);border-radius:6px}
+</style>

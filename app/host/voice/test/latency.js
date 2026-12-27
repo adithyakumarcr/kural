@@ -1,0 +1,13 @@
+// The two waits he feels, with the real helper: a sentence of the answer is there -> its sound; the key goes up -> his words.
+// Recordings are cut at the last word, as when he lets go at once. Median of several, with the computer's load beside it.
+//   KURAL_VOICE_PYTHON=… KURAL_VOICE_MODELS=… node app/host/voice/test/latency.js
+const fs = require("fs"), os = require("os"), path = require("path"), { wav, real, wait } = require("./bench"), { Prose } = require("../prose"), FIX = path.join(__dirname, "../../../../test/fixtures/voice-mode");
+const FIRST = ["Yes, that works.", "I found the problem in the gas valve.", "The tests pass now, and the build is green.", "The panel now shows how many seconds are left, and it turns red.", "I changed the parser so that empty lines are skipped, and the tests pass again."];
+const mid = (l) => [...l].sort((a, b) => a - b)[l.length >> 1], say = (n, l) => console.log(`${n}: median ${mid(l)} ms (${Math.min(...l)} to ${Math.max(...l)}, ${l.length} times), load ${os.loadavg()[0].toFixed(0)} on ${os.cpus().length} threads`);
+(async () => {
+  const x = await real(); await x.h.handlers["voice.set"]({ set: { on: true } }); await x.until(() => x.h.ctx.S.voice.state === "ready"); await x.h.handlers["voice.sample"]({}); await x.until(() => x.events.find((e) => e[0] === "voice.speak")); x.h.handlers["voice.hush"]({});
+  const ctx = x.h.ctx, chat = "c1"; let n = 0;
+  for (const t of FIRST) { const p = new Prose(), [one] = [...p.push(t), ...p.end()], l = []; for (let i = 0; i < 10; i++) { const at = x.events.length, w = `${t} ${++n % 2 ? "" : " "}`; const t0 = performance.now(); ctx.fire("chat:event", chat, { k: "add", item: { k: "me", id: `m${n}`, by: "voice", t: "x" } }); ctx.fire("chat:event", chat, { k: "add", item: { k: "ans", id: `a${n}`, t: w + "Next.", live: true } }); const e = await x.until(() => x.events.slice(at).find((e) => e[0] === "voice.speak")); l.push(Math.round(e[2] - t0)); x.h.handlers["voice.hush"]({}); await wait(400); } say(`first sound, ${one.spoken.split(" ").length} words`, l); }
+  for (const f of ["question", "followup", "refactor", "interrupt"]) { const file = path.join(FIX, `${f}.wav`); if (!fs.existsSync(file)) continue; let { pcm } = wav(file); let e = pcm.length - 160; while (e > 1600 && !pcm.subarray(e, e + 160).some((v) => Math.abs(v) > 500)) e -= 160; pcm = pcm.slice(0, e + 160); const l = []; let t = ""; for (let i = 0; i < 10; i++) { const r = await x.hear(pcm, `l-${f}-${i}`); l.push(r.ms); t = r.t; await wait(200); } say(`key up to words, ${(pcm.length / 16000).toFixed(1)} s`, l); console.log("   ", t); }
+  await x.h.close(); fs.rmSync(x.data, { recursive: true, force: true });
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -1,0 +1,23 @@
+<script setup>
+// The one bar of the preview: which page, its errors, start it again, select an element, width. In Chat it stands in the head of the right side, in Code at the top of the tab.
+import { computed, ref, watch } from "vue"; import { S, chat, files } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Ic } from "../../parts/index.js"; import Menu from "../../kit/Menu.vue";
+const p = defineProps({ v: Object, ok: Boolean }), emit = defineEmits(["fix"]), list = computed(() => A.apps(chat.value?.project)), a = computed(() => p.v?.app), now = computed(() => (p.ok ? a.value.errors : [])), errs = ref([]); let t;
+// while Kural is in the middle of a change the page is not complete for a second: that is no error yet
+watch(now, (l, old) => { clearTimeout(t); if (old && l.length > errs.value.length && chat.value?.status === "run") t = setTimeout(() => (errs.value = now.value), 1500 * A.FAST.v); else errs.value = l; }, { immediate: true });
+const more = computed(() => [{ cap: "Width" }, ...[["full", "Full"], ["tablet", "Tablet"], ["phone", "Phone"]].map(([id, t]) => ({ t, on: p.v.width === id, run: () => A.setWidth(chat.value, id) })), "-", { t: "Open in browser", off: a.value.state !== "run", run: () => A.toast(`${A.address(p.v)} is open in your browser.`) }, ...(a.value.cmd ? [a.value.state === "run" || a.value.state === "start" ? { t: "Stop", run: () => A.stopApp(a.value) } : { t: "Start", run: () => A.startApp(a.value) }] : [])]);
+const go = (x, path) => { S.menu = null; A.setPage(chat.value, x, path); }, turn = (x) => (x.state === "run" || x.state === "start" ? A.stopApp(x) : A.startApp(x)), code = (e) => { S.menu = null; const i = (files.value[e.file]?.text || "").split("\n").findIndex((l) => l.includes(e.key)); A.openFile(e.file, i + 1 || 1); };
+</script>
+<template>
+  <div class="pvb" :class="{ left: S.page === 'code' }"><Menu v-if="list.length" name="pv-app" title="Choose a page" cls="btn q adr" :width="304" :items="[{ slot: 'apps' }]"><span v-if="v" class="ell"><span v-if="v.app.cmd" class="host">localhost</span>{{ A.address(v).replace("localhost", "") }}</span><span v-else>No page</span><Ic n="chevron" :s="12" /><template #apps>
+      <div v-for="x in list" :key="x.id" class="row act ap" :class="{ on: x === a }"><button class="grow apn" role="menuitem" @click="go(x, x === a ? v.path : x.pages[0])"><span class="ell">{{ x.repo }}</span><span class="s3">{{ x.file || (x.state === "run" ? x.port : x.state === "start" ? "starting" : x.state === "crash" ? "stopped with an error" : "not running") }}</span></button><button v-if="x.cmd" class="btn q" @click.stop="turn(x)">{{ x.state === "run" || x.state === "start" ? "Stop" : "Start" }}</button></div>
+      <template v-if="a && a.pages.length > 1"><hr /><button v-for="q in a.pages" :key="q" class="row" :class="{ on: q === v.path }" role="menuitem" @click="go(a, q)"><span class="ell">{{ q }}</span><Ic v-if="q === v.path" n="check" class="end" /></button></template></template></Menu>
+  <Menu v-if="errs.length" name="pv-err" title="Errors of this page" cls="btn q bad" right :width="380" :items="[{ slot: 'errs' }]">{{ errs.length }} {{ errs.length > 1 ? "errors" : "error" }}<template #errs>
+      <button v-for="(e, i) in errs.slice(0, 4)" :key="i" class="row er mono" role="menuitem" title="Open the file" @click="code(e)">{{ e.t }}</button><div class="fx"><button class="btn" @click="S.menu = null; emit('fix')">{{ errs.length > 1 ? "Fix them" : "Fix it" }}</button></div></template></Menu>
+  <span class="gap" /><template v-if="v"><button v-if="a.state === 'run'" class="ib" title="Reload" aria-label="Reload" @click="A.reloadPage()"><Ic n="refresh" /></button>
+    <button v-if="ok" class="ib" :class="{ on: S.pv.pick }" title="Select an element. Alt takes what is around it" aria-label="Select an element" :aria-pressed="S.pv.pick" @click="S.pv.pick = !S.pv.pick"><Ic n="inspect" /></button>
+    <Menu name="pv-more" title="More" cls="ib" right :items="more"><Ic n="more" /></Menu></template></div>
+</template>
+<style scoped>
+.pvb{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:4px;container-type:inline-size}.pvb.pvb.pvb>*{flex:none;min-width:0}.pvb.pvb.pvb>:first-child{flex:0 1 auto}.left{justify-content:flex-start}.gap{width:0}.left .gap{flex:1}@container(max-width:300px){.host{display:none}}
+:deep(.btn.bad){color:var(--bad)}:deep(.adr){min-width:0}.ap{padding:0 0 0 8px}.apn{display:flex;align-items:center;gap:8px;height:28px;text-align:left}.ap .btn,.ap.on .s3{color:var(--t2)}.er{white-space:normal;overflow-wrap:anywhere;line-height:18px;color:var(--t2);display:block}.er:hover{color:var(--t1)}.fx{padding:8px}.end{margin-left:auto}
+</style>

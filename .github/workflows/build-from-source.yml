@@ -1,3 +1,4 @@
+# Kural 1.x only, and only with the patches of its own time: patches/kural now holds those of Kural 2 (build-2.yml builds it).
 # Builds Kural for the Mac, for Ubuntu and for Windows from VS Code's own source (scripts/vscode/: vscode.lock's commit +
 # patches/kural + VSCodium's patches) instead of VSCodium's download, so the fork's patches can be tried. By hand only: each
 # job takes about an hour.

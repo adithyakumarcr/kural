@@ -1,0 +1,548 @@
+{
+  "name": "kural-bridge",
+  "displayName": "Kural",
+  "description": "Links this window with Kural",
+  "version": "2.0.0",
+  "publisher": "kural",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "kuralBridge.do.welcome",
+        "title": "Welcome",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.do.look",
+        "title": "Colours and Themes",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.do.close",
+        "title": "Close Project",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.addToChat",
+        "title": "Add to Chat",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.addFolder",
+        "title": "Add folder to project...",
+        "category": "Kural",
+        "icon": "$(add)"
+      },
+      {
+        "command": "kuralBridge.review",
+        "title": "Review Kural's Changes",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.fix",
+        "title": "Fix with Kural",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.edit",
+        "title": "Edit or Ask Here",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.accept",
+        "title": "Keep Change",
+        "category": "Kural",
+        "icon": "$(check)"
+      },
+      {
+        "command": "kuralBridge.reject",
+        "title": "Undo Change",
+        "category": "Kural",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "kuralBridge.retry",
+        "title": "Try Again",
+        "category": "Kural",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "title": "Pass a Ctrl+K Shortcut On"
+      },
+      {
+        "command": "kuralBridge.computers",
+        "title": "Open a Terminal on a Computer",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.commitMessage",
+        "title": "Write the Commit Message",
+        "category": "Kural",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "kuralBridge.commitStop",
+        "title": "Stop Writing the Commit Message",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.find.did",
+        "title": "Ask About the Project"
+      },
+      {
+        "command": "kuralBridge.tabCompletion",
+        "title": "Tab Completion",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.place.undo",
+        "title": "Undo This Change",
+        "category": "Kural",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "kuralBridge.place.keep",
+        "title": "Keep This Change",
+        "category": "Kural",
+        "icon": "$(check)"
+      },
+      {
+        "command": "kuralBridge.file.undo",
+        "title": "Undo All in This File",
+        "category": "Kural",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "kuralBridge.file.keep",
+        "title": "Keep All in This File",
+        "category": "Kural",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "kuralBridge.place.next",
+        "title": "Next Change",
+        "category": "Kural",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "kuralBridge.place.previous",
+        "title": "Previous Change",
+        "category": "Kural",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "kuralBridge.access.edit",
+        "title": "    Can edit",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.access.edit.on",
+        "title": "✓ Can edit",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.access.context",
+        "title": "    Context only",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.access.context.on",
+        "title": "✓ Context only",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.access.ask",
+        "title": "    Ask first",
+        "category": "Kural"
+      },
+      {
+        "command": "kuralBridge.access.ask.on",
+        "title": "✓ Ask first",
+        "category": "Kural"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "kuralBridge.commitStop",
+        "key": "escape",
+        "when": "kuralBridge.writingCommit && !suggestWidgetVisible && !findWidgetVisible"
+      },
+      {
+        "command": "kuralBridge.do.close",
+        "key": "ctrl+shift+w",
+        "mac": "cmd+shift+w"
+      },
+      {
+        "command": "kuralBridge.clashSave",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "kuralBridge.clash && editorTextFocus"
+      },
+      {
+        "command": "kuralBridge.place.keep",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && kuralBridge.atPlace && !kuralBridge.proposal && !suggestWidgetVisible"
+      },
+      {
+        "command": "kuralBridge.place.undo",
+        "key": "ctrl+shift+backspace",
+        "mac": "cmd+shift+backspace",
+        "when": "editorTextFocus && kuralBridge.atPlace && !kuralBridge.proposal && !suggestWidgetVisible"
+      },
+      {
+        "command": "kuralBridge.addToChat",
+        "key": "ctrl+l",
+        "mac": "cmd+l",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "kuralBridge.addToChat",
+        "key": "ctrl+l",
+        "mac": "cmd+l",
+        "args": "explorer",
+        "when": "filesExplorerFocus && !inputFocus"
+      },
+      {
+        "command": "kuralBridge.accept",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "kuralBridge.proposal && editorTextFocus"
+      },
+      {
+        "command": "kuralBridge.reject",
+        "key": "ctrl+shift+backspace",
+        "mac": "cmd+shift+backspace",
+        "when": "kuralBridge.proposal && editorTextFocus"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+c",
+        "mac": "cmd+c",
+        "args": "editor.action.addCommentLine",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+u",
+        "mac": "cmd+u",
+        "args": "editor.action.removeCommentLine",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+0",
+        "mac": "cmd+0",
+        "args": "editor.foldAll",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+j",
+        "mac": "cmd+j",
+        "args": "editor.unfoldAll",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "args": "editor.action.formatSelection",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "args": "workbench.action.openGlobalKeybindings",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+x",
+        "mac": "cmd+x",
+        "args": "editor.action.trimTrailingWhitespace",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "kuralBridge.edit.chord",
+        "key": "ctrl+i",
+        "mac": "cmd+i",
+        "args": "editor.action.showHover",
+        "when": "kuralCard && kuralCardEmpty"
+      },
+      {
+        "command": "_kural.edit",
+        "key": "ctrl+k",
+        "mac": "cmd+k",
+        "when": "editorTextFocus && !editorReadonly && resourceScheme == file"
+      }
+    ],
+    "menus": {
+      "scm/inputBox": [
+        {
+          "command": "kuralBridge.commitMessage",
+          "when": "scmProvider == git"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "kuralBridge.commitStop",
+          "when": "kuralBridge.writingCommit"
+        },
+        {
+          "command": "kuralBridge.find.did",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.fix",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.accept",
+          "when": "kuralBridge.proposal"
+        },
+        {
+          "command": "kuralBridge.reject",
+          "when": "kuralBridge.proposal"
+        },
+        {
+          "command": "kuralBridge.edit.chord",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.retry",
+          "when": "kuralBridge.proposal"
+        },
+        {
+          "command": "kuralBridge.place.undo",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.place.keep",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.file.undo",
+          "when": "kuralBridge.marks"
+        },
+        {
+          "command": "kuralBridge.file.keep",
+          "when": "kuralBridge.marks"
+        },
+        {
+          "command": "kuralBridge.place.next",
+          "when": "kuralBridge.marks"
+        },
+        {
+          "command": "kuralBridge.place.previous",
+          "when": "kuralBridge.marks"
+        },
+        {
+          "command": "kuralBridge.access.edit",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.access.edit.on",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.access.context",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.access.context.on",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.access.ask",
+          "when": "false"
+        },
+        {
+          "command": "kuralBridge.access.ask.on",
+          "when": "false"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "kuralBridge.edit",
+          "group": "1_modification@8",
+          "when": "resourceScheme == file && !editorReadonly"
+        },
+        {
+          "command": "kuralBridge.addToChat",
+          "group": "1_modification@9",
+          "when": "resourceScheme == file"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "kuralBridge.addFolder",
+          "group": "2_workspace@1",
+          "when": "explorerResourceIsRoot"
+        },
+        {
+          "submenu": "kuralBridge.access",
+          "group": "2_workspace@0",
+          "when": "explorerResourceIsRoot"
+        },
+        {
+          "command": "kuralBridge.addToChat",
+          "group": "7_kural@1",
+          "when": "resourceScheme == file && !explorerResourceIsFolder"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "kuralBridge.addFolder",
+          "group": "navigation@9",
+          "when": "view == workbench.explorer.fileView"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "kuralBridge.place.previous",
+          "group": "navigation@1",
+          "when": "kuralBridge.marks && resourceScheme == file"
+        },
+        {
+          "command": "kuralBridge.place.next",
+          "group": "navigation@2",
+          "when": "kuralBridge.marks && resourceScheme == file"
+        },
+        {
+          "command": "kuralBridge.file.undo",
+          "group": "navigation@3",
+          "when": "kuralBridge.marks && resourceScheme == file"
+        },
+        {
+          "command": "kuralBridge.file.keep",
+          "group": "navigation@4",
+          "when": "kuralBridge.marks && resourceScheme == file"
+        }
+      ],
+      "kuralBridge.access": [
+        {
+          "command": "kuralBridge.access.edit",
+          "group": "1_access@1",
+          "when": "resourcePath not in kuralBridge.can.edit"
+        },
+        {
+          "command": "kuralBridge.access.edit.on",
+          "group": "1_access@1",
+          "when": "resourcePath in kuralBridge.can.edit"
+        },
+        {
+          "command": "kuralBridge.access.context",
+          "group": "1_access@2",
+          "when": "resourcePath not in kuralBridge.can.context"
+        },
+        {
+          "command": "kuralBridge.access.context.on",
+          "group": "1_access@2",
+          "when": "resourcePath in kuralBridge.can.context"
+        },
+        {
+          "command": "kuralBridge.access.ask",
+          "group": "1_access@3",
+          "when": "resourcePath not in kuralBridge.can.ask"
+        },
+        {
+          "command": "kuralBridge.access.ask.on",
+          "group": "1_access@3",
+          "when": "resourcePath in kuralBridge.can.ask"
+        }
+      ]
+    },
+    "terminalQuickFixes": [
+      {
+        "id": "kuralBridge.fixCommand",
+        "commandLineMatcher": ".+",
+        "commandExitResult": "error",
+        "outputMatcher": {
+          "anchor": "bottom",
+          "length": 20,
+          "offset": 0,
+          "lineMatcher": ".+"
+        }
+      }
+    ],
+    "themes": [
+      {
+        "label": "Kural Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/kural-dark.json"
+      },
+      {
+        "label": "Kural Light",
+        "uiTheme": "vs",
+        "path": "./themes/kural-light.json"
+      }
+    ],
+    "configurationDefaults": {
+      "workbench.colorTheme": "Kural Dark",
+      "workbench.preferredDarkColorTheme": "Kural Dark",
+      "workbench.preferredLightColorTheme": "Kural Light",
+      "workbench.startupEditor": "none",
+      "workbench.tips.enabled": false,
+      "workbench.secondarySideBar.defaultVisibility": "hidden",
+      "window.commandCenter": false,
+      "editor.minimap.enabled": false,
+      "scm.providerCountBadge": "auto",
+      "git.enableSmartCommit": true,
+      "git.autofetch": false,
+      "git.detectWorktrees": false,
+      "git.openRepositoryInParentFolders": "never",
+      "github.branchProtection": false,
+      "github.showAvatar": false,
+      "github.gitAuthentication": false,
+      "chat.disableAIFeatures": true,
+      "chat.commandCenter.enabled": false,
+      "diffEditor.codeLens": true,
+      "editor.inlineSuggest.enabled": true,
+      "git.branchProtection": [
+        "main",
+        "master"
+      ],
+      "git.branchProtectionPrompt": "alwaysPrompt"
+    },
+    "icons": {
+      "kural-tab-off": {
+        "description": "Tab completion is off",
+        "default": {
+          "fontPath": "./kural-icons.ttf",
+          "fontCharacter": "\\E001"
+        }
+      }
+    },
+    "submenus": [
+      {
+        "id": "kuralBridge.access",
+        "label": "Access"
+      }
+    ]
+  },
+  "enabledApiProposals": [
+    "terminalQuickFixProvider",
+    "codiconDecoration",
+    "contribSourceControlInputBoxMenu",
+    "inlineCompletionsAdditions"
+  ]
+}

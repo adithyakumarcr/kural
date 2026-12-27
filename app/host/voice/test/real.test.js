@@ -1,0 +1,31 @@
+// The real helper with the real models, through the host. Skips without them (KURAL_VOICE_PYTHON and KURAL_VOICE_MODELS). Times are not
+// judged here: other tests run beside it (latency.js measures them).
+const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), path = require("path"), { wav, real, wait } = require("./bench"), FIX = path.join(__dirname, "../../../../test/fixtures");
+const READY = process.env.KURAL_VOICE_PYTHON && fs.existsSync(process.env.KURAL_VOICE_PYTHON) && fs.existsSync(path.join(process.env.KURAL_VOICE_MODELS || "/none", "supertonic")), skip = READY ? false : "the voice models are not here";
+const plain = (t) => t.toLowerCase().replace(/[^a-z ]/g, "").trim(), get = (f) => wav(path.join(FIX, f)).pcm;
+
+const to16 = (pcm, rate) => Int16Array.from({ length: Math.floor((pcm.length * 16000) / rate) }, (_, i) => { const a = Math.floor((i * rate) / 16000), b = Math.floor(((i + 1) * rate) / 16000); let s = 0; for (let k = a; k < b; k++) s += pcm[k]; return s / (b - a); });
+
+test("sound in, words out; text in, sound out", { skip, timeout: 240000 }, async (t) => {
+  const x = await real(); t.after(async () => { await x.h.close(); fs.rmSync(x.data, { recursive: true, force: true }); }); const V = () => x.h.ctx.S.voice; await x.h.handlers["voice.set"]({ set: { on: true } }); await x.until(() => V().state === "ready");
+  await t.test("a held key: the whole sentence, with words while he talks", async () => { const r = await x.hear(get("voice-mode/question.wav"), "a"); assert.equal(plain(r.t), "what does the build script do"); assert.equal(r.what, "chat"); assert.ok(r.partials > 0); });
+  await t.test("a held key: nothing of a short phrase is cut off, also when the microphone's automatic gain made its start much too loud; a number alone is heard", async () => {
+    for (const [f, want] of [["dark-mode", /^dark mode$/], ["two", /^(two|to|too|2)$/], ["open-test", /^open test$/]]) for (const gain of [1, 3]) { const r = await x.hear(wav(path.join(__dirname, "fixtures", `${f}.wav`)).pcm.map((v) => Math.max(-32768, Math.min(32767, v * gain))), `s-${f}${gain}`, {}, 3); assert.match(r.t.toLowerCase().replace(/[^a-z0-9 ]/g, "").trim(), want); }
+  });
+  await t.test("he lets go in the middle: what he said until then", async () => { const r = await x.hear(get("voice/jfk.wav").slice(0, 16000 * 5), "b", {}, 3); assert.match(plain(r.t), /my fellow americans/); });
+  await t.test("a tap: it ends by itself when he has finished", async () => { const pcm = get("voice-mode/question.wav"), quiet = new Int16Array(16000 * 3); await x.h.handlers["voice.set"]({ set: { how: "tap" } }); await x.h.handlers["voice.start"]({ id: "c" }); let n = 0; for (const p of [pcm, quiet]) for (let i = 0; i < p.length; i += 1600) { x.h.handlers["voice.sound"]({ id: "c", n: n++, pcm: p.slice(i, i + 1600) }); await wait(30); } const w = await x.until(() => x.events.find((e) => e[0] === "voice.words" && e[1].id === "c" && e[1].done)); assert.equal(plain(w[1].t), "what does the build script do"); await x.h.handlers["voice.set"]({ set: { how: "hold" } }); });
+  await t.test("silence, typing and a cough are no message", async () => { for (const [i, p] of [new Int16Array(16000), get("voice-mode/typing.wav"), get("voice-mode/cough.wav")].entries()) { const r = await x.hear(p, `d${i}`, {}, 3); assert.notEqual(r.what, "chat", r.t); assert.equal(plain(r.t || ""), ""); } });
+  await t.test("every voice speaks, equally loud, without a click at its ends, and Whisper understands it", async () => {
+    for (const { id } of V().names) {
+      const at = x.events.length; await x.h.handlers["voice.sample"]({ name: id }); const { pcm, rate } = (await x.until(() => x.events.slice(at).find((e) => e[0] === "voice.speak")))[1]; x.h.handlers["voice.hush"]({}); assert.equal(rate, 44100); assert.ok(Math.abs(pcm[0]) < 60 && Math.abs(pcm.at(-1)) < 60, `${id}: ${pcm[0]} ${pcm.at(-1)}`); assert.ok(pcm.every((v) => Math.abs(v) < 30000), `${id}: too loud`);
+      const loud = Math.sqrt(pcm.reduce((s, v) => s + v * v, 0) / pcm.length) / 32768; assert.ok(loud > 0.05 && loud < 0.16, `${id}: ${loud}`); if (id !== "M1" && id !== "F3") continue;
+      const low = to16(pcm, rate); const r = await x.hear(low, `e-${id}`, {}, 3); assert.match(plain(r.t), /this is how i sound when i tell you what changed/);
+    }
+  });
+  await t.test("fast is short, and still understood", async () => { const len = {}; for (const speed of [1, 1.7]) { const at = x.events.length; await x.h.handlers["voice.sample"]({ name: "F1", speed }); const { pcm, rate } = (await x.until(() => x.events.slice(at).find((e) => e[0] === "voice.speak")))[1]; x.h.handlers["voice.hush"]({}); len[speed] = pcm.length / rate; if (speed > 1) assert.match(plain((await x.hear(to16(pcm, rate), "g", {}, 3)).t), /this is how i sound when i tell you what changed/); } assert.ok(len[1] / len[1.7] > 1.45 && len[1] / len[1.7] < 1.8, JSON.stringify(len)); });
+  await t.test("the helper dies while Kural speaks: the next sentence comes", async () => {
+    const pids = () => require("child_process").execFileSync("ps", ["-o", "pid=,args=", "--ppid", String(process.pid)], { encoding: "utf8" }).split("\n").filter((q) => /kural_voice/.test(q)).map((l) => +l.trim().split(" ")[0]), at = x.events.length, said = () => x.events.slice(at).filter((e) => e[0] === "voice.speak").map((e) => e[1]);
+    await x.h.handlers["voice.sample"]({ name: "F1" }); const [pid] = pids(); process.kill(pid, "SIGKILL"); await x.until(() => said().length); assert.equal(V().state, "ready"); assert.notEqual(pids()[0], pid); x.h.handlers["voice.hush"]({});
+  });
+  await t.test("the helper dies: it starts again and hears him", async () => { const pid = x.h.areas?.voice?.pid || 0; const l = require("child_process").execFileSync("ps", ["-o", "pid=,args=", "--ppid", String(process.pid)], { encoding: "utf8" }).split("\n").filter((q) => /kural_voice/.test(q)); assert.equal(l.length, 1, String(pid)); process.kill(+l[0].trim().split(" ")[0], "SIGKILL"); await x.until(() => V().state !== "ready"); await x.until(() => V().state === "ready"); const r = await x.hear(get("voice-mode/yes.wav"), "f"); assert.match(plain(r.t), /yes/); });
+});

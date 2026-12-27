@@ -1,0 +1,77 @@
+diff --git a/src/vs/code/electron-main/main.ts b/src/vs/code/electron-main/main.ts
+--- a/src/vs/code/electron-main/main.ts
++++ b/src/vs/code/electron-main/main.ts
+@@ -3,6 +3,7 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
++import '../../platform/kural/common/defaults.js'; // Kural's default settings
+ import '../../platform/update/common/update.config.contribution.js';
+ 
+ import { app, dialog } from 'electron';
+diff --git a/src/vs/platform/kural/common/defaults.ts b/src/vs/platform/kural/common/defaults.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/platform/kural/common/defaults.ts
+@@ -0,0 +1,46 @@
++/*---------------------------------------------------------------------------------------------
++ *  Kural's default settings. The user can change every one of them. Loaded by the main process and by the workbench,
++ *  because an extension can't set the defaults of settings that count for the whole application.
++ *--------------------------------------------------------------------------------------------*/
++
++import { Extensions, IConfigurationRegistry } from '../../configuration/common/configurationRegistry.js';
++import { Registry } from '../../registry/common/platform.js';
++
++Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerDefaultConfigurations([{
++	source: 'Kural',
++	overrides: {
++		// Kural's page has the title bar. The menu is the button at the top of the activity bar
++		'window.titleBarStyle': 'native',
++		'window.customTitleBarVisibility': 'never',
++		'window.menuStyle': 'custom',
++		'window.dialogStyle': 'custom',
++		'window.menuBarVisibility': 'compact',
++		'window.commandCenter': false,
++		// One window: what is open comes back through Kural's projects, and unsaved files are asked for at the end
++		'window.restoreWindows': 'none',
++		'files.hotExit': 'off',
++		// Kural asks once per project whether he trusts it (its page). Without a yes the editor opens in Restricted Mode
++		'security.workspace.trust.startupPrompt': 'never',
++		// All repositories of a project stand under each other, always in the same order
++		'scm.repositories.sortOrder': 'name',
++		// Flat parts that touch, with a line between them, like Kural's page
++		'workbench.experimental.modernUI': false,
++		// Report Issue in a tab instead of a second window
++		'issueReporter.wizard.enabled': true,
++		'workbench.startupEditor': 'none',
++		'workbench.tips.enabled': false,
++		'workbench.welcomePage.walkthroughs.openOnInstall': false,
++		'workbench.welcomePage.extraAnnouncements': false,
++		'workbench.secondarySideBar.defaultVisibility': 'hidden',
++		'chat.disableAIFeatures': true,
++		'telemetry.telemetryLevel': 'off',
++		'telemetry.feedback.enabled': false,
++		'workbench.enableExperiments': false,
++		'update.mode': 'none',
++		'update.showReleaseNotes': false,
++		// Nothing that asks for a GitHub login by itself
++		'github.branchProtection': false,
++		'github.showAvatar': false,
++		'github.gitAuthentication': false,
++	}
++}]);
+diff --git a/src/vs/workbench/workbench.desktop.main.ts b/src/vs/workbench/workbench.desktop.main.ts
+--- a/src/vs/workbench/workbench.desktop.main.ts
++++ b/src/vs/workbench/workbench.desktop.main.ts
+@@ -13,6 +13,11 @@
+ //#region --- workbench common
+ 
+ import './workbench.common.main.js';
++import '../platform/kural/common/defaults.js'; // Kural's default settings
++import './contrib/kural/electron-browser/busy.contribution.js'; // Kural: does something run here?
++import './contrib/kural/electron-browser/bell.contribution.js'; // Kural: the list of the bell, when the bell is in the page
++import './contrib/kural/electron-browser/ask.contribution.js'; // Kural: the page draws VS Code's questions
++import './contrib/kural/electron-browser/card.contribution.js'; // Kural: the card of Ctrl K
+ 
+ //#endregion
+ 

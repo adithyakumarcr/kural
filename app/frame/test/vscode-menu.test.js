@@ -1,0 +1,26 @@
+// VS Code's own menu code, as on a Mac, on the stand-in for Electron: with Kural's frame every situation has a menu bar that works.
+// It needs the transpiled source of this computer (scripts/app/transpile.sh) and is skipped without it.
+const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), path = require("path"), { registerHooks } = require("module"), { pathToFileURL } = require("url");
+const out = path.join(__dirname, "../../../build/vscode-src/out/vs"), src = path.join(out, "../../src/vs/platform/menubar/electron-main/menubar.ts"), there = fs.existsSync(path.join(out, "platform/menubar/electron-main/menubar.js")) && fs.existsSync(src);
+test("VS Code's menu on a Mac with Kural's frame", { skip: !there && "no transpiled VS Code here" }, async (t) => {
+  const E = (globalThis.standIn = require("./electron")()), was = Object.getOwnPropertyDescriptor(process, "platform"), x = () => {}, noop = () => ({ dispose: x }), docks = []; E.app.dock.setMenu = (m) => docks.push(m); E.app.on = E.app.removeListener = x;
+  const NAMES = "app,BrowserWindow,Menu,MenuItem,Notification,WebContentsView,dialog,shell,clipboard,session,screen,nativeTheme,systemPreferences", more = "webContents,ipcMain,net,protocol,nativeImage,powerMonitor,contentTracing,crashReporter,utilityProcess,MessageChannelMain,safeStorage,powerSaveBlocker,Tray,desktopCapturer,globalShortcut,autoUpdater,contextBridge,ipcRenderer,webFrame,webUtils,WebContents,View,WebFrameMain,webFrameMain,ServiceWorkerMain,TouchBar,BrowserView,BaseWindow,inAppPurchase,netLog,pushNotifications,ShareMenu,ImageView,parentPort";
+  const text = `const s = globalThis.standIn; ${NAMES.split(",").map((n) => `export const ${n} = s.${n};`).join("")}${more.split(",").map((n) => `export const ${n} = class { static on() {} static handle() {} static removeListener() {} };`).join("")} export default s;`;
+  registerHooks({ resolve: (s, c, next) => (s === "electron" ? { url: `data:text/javascript,${encodeURIComponent(text)}`, shortCircuit: true } : next(s, c)) }); Object.defineProperty(process, "platform", { ...was, value: "darwin" }); globalThis._VSCODE_NLS_MESSAGES = undefined;
+  try {
+    const at = (f) => import(pathToFileURL(path.join(out, f)).href); await at("platform/storage/electron-main/storageMainService.js"); const { Menubar } = await at("platform/menubar/electron-main/menubar.js"), { Emitter, Event } = await at("base/common/event.js"), { build } = require("../menu");
+    const it = (id, label) => ({ id, label }), menus = { File: { items: [it("workbench.action.files.save", "Save")] }, Edit: { items: [it("undo", "Undo"), it("editor.action.clipboardCopyAction", "Copy")] }, View: { items: [it("workbench.action.showCommands", "Command Palette...")] }, Preferences: { items: [it("workbench.action.openSettings", "Settings")] } }; for (const n of ["Selection", "Go", "Run", "Terminal", "Help"]) menus[n] = { items: [it("x", `${n} entry`)] };
+    const run = async ({ count = 0, focused = null, cache = true, code = false, frame = true }) => {
+      let quits = 0; const did = [], win = { getWindowCount: () => count, getLastActiveWindow: () => (count ? { win: { isMinimized: () => false } } : undefined), getFocusedWindow: x, getWindowById: x, onDidChangeWindowsCount: Event.None }; E.BrowserWindow.getFocusedWindow = () => focused;
+      globalThis.kuralFrame = frame ? { menu: (theirs) => build(E, { theirs, code, app: "Kural 2", does: (n) => did.push(n), quit: () => quits++ }) } : undefined; const blur = new Emitter();
+      const m = new Menubar({ state: { type: "disabled" }, onStateChange: Event.None }, { getValue: x }, win, {}, { publicLog2: x }, {}, { getItem: () => (cache ? { menus, keybindings: {} } : undefined), setItem: x }, { onWillShutdown: Event.None }, { trace: x }, { onDidBlurMainWindow: blur.event, onDidFocusMainWindow: Event.None, quit: () => quits++ }, { nameLong: "Kural 2", nameShort: "Kural 2" }, { getWindows: () => [], getWindowByWebContents: x });
+      blur.fire(1); await new Promise((r) => setTimeout(r, 40)); m.dispose(); return { bar: E.Menu.now, quits: () => quits };
+    };
+    const ours = ["Kural 2", "File", "Edit", "View", "Window", "Help"], tops = (b) => b.items.map((i) => i.label);
+    for (const [name, o] of [["the first start ever", { cache: false }], ["no Code open yet", {}], ["Code open, the page in front", { count: 1 }], ["Code in front", { count: 1, focused: { webContents: {} }, code: true }]]) await t.test(name, async () => {
+      const { bar, quits } = await run(o); if (o.code) assert.ok(["Selection", "Go", "Terminal"].every((n) => tops(bar).includes(n)), tops(bar).join()); else assert.deepEqual(tops(bar), ours);
+      const edit = bar.items.find((i) => i.label === "Edit").submenu.items; assert.ok(edit.length && edit.every((i) => i.enabled !== false)); if (!o.code) assert.ok(edit.some((i) => i.role === "paste")); const q = bar.items[0].submenu.items.at(-1); assert.match(q.label, /^Quit/); q.click(); assert.equal(quits(), 1);
+    });
+    assert.equal(docks.length, 0, "no New Window in the Dock"); await run({ frame: false }); assert.equal(docks.length, 1, "without Kural's frame it is VS Code as always");
+  } finally { Object.defineProperty(process, "platform", was); delete globalThis.kuralFrame; delete globalThis.standIn; }
+});

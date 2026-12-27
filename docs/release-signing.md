@@ -24,6 +24,10 @@ copy exists anywhere else.
    signed with key #1 (it says the list isn't signed by Kural's key), so people still on them install a newer Kural by
    hand once.
 
+**Kural 2** (`.github/workflows/build-2.yml`) signs with key #1 from its first release on, and its own updater
+(`app/host/update/release-keys.js`) accepts only that key. Every Kural since 1.1.0-rc.2 knows it, so 1.x can update to Kural 2. Once no 1.x
+release is made any more, delete the two repository secrets of step 3.
+
 ## Verify a download by hand
 
 Put the download, `SHA256SUMS` and `SHA256SUMS.sig` in one folder, with a copy of this repository:

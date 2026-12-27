@@ -1,0 +1,17 @@
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,6 +5,13 @@
+ 
+ import { enableNodeCompileCache } from './vs/base/node/nodeCompileCache.js';
+ 
++// Kural: every project's editor reads and saves with the file threads of this one process, and there are only 4. A few files on a
++// network drive that is gone would hold them all, and then nothing is saved in any project. Before the first of them starts.
++if (!process.env['UV_THREADPOOL_SIZE']) {
++	process.env['UV_THREADPOOL_SIZE'] = '32';
++	(globalThis as { kuralThreads?: boolean }).kuralThreads = true; // app/frame/main.js takes it out again, for the programs he starts
++}
++
+ enableNodeCompileCache('main');
+ 
+ await import('./mainImpl.js');

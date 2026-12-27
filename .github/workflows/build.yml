@@ -1,6 +1,6 @@
-# Builds, tests and releases Kural Code Editor.
+# Builds, tests and releases Kural 1.x (extension/). Kural 2 has its own: build-2.yml.
 #
-#  Every push to main / pull request:  tests + all builds + install checks.
+#  By hand (also upstream-check.yml):  tests + all builds + install checks.
 #                                      Downloads are in the run's "Artifacts" (Actions tab).
 #  Push a tag like v1.2.0:             the same, then ONE GitHub Release with:
 #  (A tag like v1.2.0-alpha.1 or v1.2.0-beta.2 makes a "Pre-release": shown as a test version, not the latest.)
@@ -16,9 +16,7 @@ name: Build Kural
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
+    tags: ["v1.*"]
   workflow_dispatch:   # Actions → Build Kural → Run workflow: test and build without releasing
 
 # Read-only by default; only the release job gets more (below).
@@ -37,6 +35,8 @@ jobs:
         with: { fetch-depth: 0 }   # full history: needed to check a tag is on main
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
+      - name: Voice mode helper's Python, for its tests (numpy only; the speech models aren't downloaded in CI)
+        run: scripts/voice-mode/dev-env.sh --minimal
       - run: npm test
       - name: Dependency audit (informational, Kural has no npm dependencies)
         run: npm audit --omit=dev || true

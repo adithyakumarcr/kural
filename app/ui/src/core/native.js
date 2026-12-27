@@ -1,0 +1,39 @@
+// The editor and the preview are native views ABOVE the page. While a menu, a list, Settings or a box is open the page is lifted
+// above them (ui.lift); one place counts, here.
+import { watch, watchEffect, onUnmounted, computed } from "vue";
+import { S, front, floats, project, asked } from "./store.js";
+
+/** A list that isn't S.menu (the @ list of the chat box ...) says so while it is open. */
+export function useFloat(open) {
+  let on = false;
+  const set = (v) => { if (v !== on) { on = v; S.floats += v ? 1 : -1; } };
+  watch(open, (v) => set(!!v), { immediate: true });
+  onUnmounted(() => set(false));
+}
+/** Is a native view on screen, under the page? */
+export const nativeShown = () => (front.value === "code" && !project.value.none) || (front.value === "chat" && S.right === "preview" && S.pv.shown);
+export const floating = () => !!(S.menu || S.fromEditor || S.bell?.project === S.projectId || S.dialog || asked.value || S.quick || floats(S.page) || S.floats > 0 || (S.list && S.narrow));
+
+export function startLift() {
+  if (!S.app) return;
+  let was = false;
+  watchEffect(() => {
+    const on = floating() && nativeShown();
+    if (on !== was) { was = on; window.kural.frame.call("ui.lift", { on }); }
+  });
+}
+/** `zoom` above the element (the text size, App.vue). Chromium with currentCSSZoom already counts it in the rects; ours doesn't. */
+const zoomOf = (el) => { if ("currentCSSZoom" in el) return 1; let z = 1; for (let n = el; n; n = n.parentElement) z *= +getComputedStyle(n).zoom || 1; return z; };
+/** Where an element lies in the window, in the window's pixels: what a native view is placed by. The frame rounds, once it has counted the window's zoom: rounded here too, the view would be a line off. */
+export const rectOf = (el) => { const r = el.getBoundingClientRect(), z = zoomOf(el), n = (v) => Math.round(v * z * 100) / 100; return { x: n(r.left), y: n(r.top), w: n(r.width), h: n(r.height) }; };
+/** Calls f(rect) whenever the element moves or changes its size, also while the window is resized or the text size changes. */
+export function follow(el, f) {
+  let last = "", frame = 0;
+  const tell = () => { if (!el.isConnected) return; const r = rectOf(el), k = JSON.stringify(r); if (k !== last && r.w > 0 && r.h > 0) { last = k; f(r); } };
+  const ro = new ResizeObserver(tell); ro.observe(el); ro.observe(document.documentElement);
+  // a new zoom can leave every unzoomed size as it was, so no observer fires: look again once it is laid out
+  const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => (frame = requestAnimationFrame(tell))); };
+  const unwatch = watch(() => [S.look.size, S.narrow], later);
+  addEventListener("resize", tell); tell();
+  return () => { unwatch(); cancelAnimationFrame(frame); ro.disconnect(); removeEventListener("resize", tell); };
+}

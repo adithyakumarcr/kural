@@ -1,0 +1,19 @@
+[
+ {"id":"ag-board","js":"K.go('board')","max":16},
+ {"id":"ag-board-full","js":"await K.fullBoard()","max":40},
+ {"id":"ag-board-done","js":"await K.fullBoard();document.querySelector('.dr')?.focus()","max":54},
+ {"id":"ag-board-empty","js":"for(const c of K.S.chats){c.items=c.items.filter(i=>i.k!=='ask'&&i.k!=='prs');c.status='idle';c.sub='now'};K.go('board')","max":10},
+ {"id":"ag-board-fault","js":"K.setFault('limit');K.go('board')","max":18},
+ {"id":"ag-board-offline","js":"K.setFault('offline');K.go('board')","max":18},
+ {"id":"ag-plan","js":"K.newChat();K.go('chat');K.split(K.store.chat.value,'Translate the panel texts to German')","max":54},
+ {"id":"ag-plan-details","js":"K.newChat();K.go('chat');K.split(K.store.chat.value,'Translate the panel texts to German');K.S.split.details=true;K.setAgents(K.store.chat.value,5)","max":52},
+ {"id":"ag-plan-tight","js":"K.S.usage=88;K.newChat();K.go('chat');K.split(K.store.chat.value,'Write tests for everything that has none')","max":54},
+ {"id":"ag-plan-code","js":"K.newChat();K.go('code');K.split(K.store.chat.value,'Translate the panel texts to German')"},
+ {"id":"ag-asks","js":"K.newChat();K.go('chat');const c=K.store.chat.value;K.split(c,'Translate the panel texts to German');K.startSplit(c);for(let i=0;i<200&&!c.split.parts.some(p=>p.state==='ask');i++)await new Promise(r=>setTimeout(r,10))","max":54},
+ {"id":"ag-fail","js":"const c=await K.playSplit('fail');for(let i=0;i<400&&!c.split.parts.some(p=>p.state==='fail');i++)await new Promise(r=>setTimeout(r,10))","max":54},
+ {"id":"ag-agent","js":"const c=await K.playSplit('fail');for(let i=0;i<400&&!c.split.parts.some(p=>p.state==='fail');i++)await new Promise(r=>setTimeout(r,10));K.openChat(c.split.parts[1].chat)","max":54},
+ {"id":"ag-stop","js":"const c=await K.playSplit('clash');await new Promise(r=>setTimeout(r,120));K.stopSplit(c)","max":54},
+ {"id":"ag-done","js":"const c=await K.playSplit('clash');for(let i=0;i<600&&c.split.state!=='done';i++)await new Promise(r=>setTimeout(r,10));document.querySelector('.sp-it .more')?.click()","max":54},
+ {"id":"ag-robot","js":"K.newChat();K.go('chat');K.prepareRobot(K.store.chat.value)","max":42},
+ {"id":"ag-robot-silent","js":"K.newChat();K.go('chat');const it=K.prepareRobot(K.store.chat.value);it.state='silent';it.at='23:14'","max":42}
+]

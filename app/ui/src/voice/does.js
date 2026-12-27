@@ -1,0 +1,80 @@
+// What spoken words may do in the page ("voice.do"). The names here are for words Kural knows by itself; everything else is what is on the
+// screen: "list" says what he could click now (buttons, rows, the entries of closed menus), "act" clicks one of them. So a new button or menu
+// can be reached by voice without a line here. The host asks him back before anything that deletes, commits or runs (host/voice/act.js).
+// A card for a machine is not in the list, and a click would not send it either: it wants a key held by a person (views/chat/Robot.vue).
+import { S, chat, near, floats, asked } from "../core/store.js";
+import { go, back, openChat, openProject, settingsPage, setLook, theme, stop, review, newChat, toBox, setDraft, send, stepTab, closeTab, splitTab, closeProject, clearChats, listed, undoFiles, redoFiles, leftOf, toast, shutAsk, trustSeen, rowsOf } from "../core/actions.js";
+import { tabs } from "../core/panes.js";
+import { run } from "../core/keys.js";
+import { MENUS } from "../kit/menus.js";
+
+const PAGES = ["Look", "AI", "Voice", "General"], MOST = 400;
+// not by voice at all: a card for a machine, what says which computers move something, the microphone itself
+const NOT = '.ro,.mic,[data-voice="no"],[inert],[aria-hidden="true"]', CLICK = 'button,a[href],summary,input[type="checkbox"],input[type="radio"],[role="button"],[role="tab"],[role="option"],[role="switch"],[role="menuitem"],[role="treeitem"]';
+const words = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 90), seen = (el) => el.isConnected && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
+const name = (el) => words(el.getAttribute("aria-label") || (el.labels?.[0]?.innerText ?? "") || el.innerText || el.title);
+let list = [];
+const DEVICE = () => S.dialog?.name === "moves" || (S.page === "settings" && S.settingsPage === "Devices");
+/** What he could click now; off: it is there but can't be used now. A dialog lies over everything else: then only what is in it. */
+function screen() {
+  list = []; if (DEVICE()) return []; const root = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].filter((d) => seen(d) && !d.closest(NOT)).at(-1), over = S.dialog && root ? root : document.body, had = new Set();
+  const add = (t, f, el, off) => { if (!t || list.length >= MOST || (!el && had.has(t))) return; had.add(t); list.push({ t, f, el, off: !!off }); };
+  for (const el of over.querySelectorAll(CLICK)) { if (el.closest(NOT) || !seen(el)) continue; const on = el.getAttribute("aria-pressed") ?? el.getAttribute("aria-checked") ?? el.getAttribute("aria-selected"); add(name(el) + (on === "true" ? " (on)" : ""), () => el.click(), el, el.disabled); }
+  for (const m of MENUS) { const { title, items, root: r } = m(); if (!r || !over.contains(r) || r.closest(NOT) || !seen(r)) continue; for (const x of items) if (x?.t && x.run) add(words(`${title}: ${x.t}`), () => { S.menu = null; x.run(); }, null, x.off); }
+  return list.map((x, id) => ({ id, t: x.t, ...(x.off ? { off: true } : {}) }));
+}
+/** The field he is in, when it takes words: a search, a name. Never a password, never a dialog that wants something typed on purpose. */
+const field = () => { const el = document.activeElement; return !S.dialog && el?.matches?.('input:not([type]),input[type="text"],input[type="search"]') && !el.readOnly && !el.closest(NOT) ? el : null; };
+const box = () => (S.page === "chat" || S.page === "code" ? near.value : null), plus = (a, b) => (a.trim() ? `${a.trimEnd()} ${b}` : b);
+
+const inChat = () => S.page === "chat" || (S.page === "code" && !S.hid && S.codeTab === "chat"), step = (d) => { if (S.page !== "code") go("chat"); if (!S.projectId || tabs(rowsOf(S.projectId)).length < 2) return { no: "No other chat is open here." }; stepTab(d); };
+/** What has no key of its own (core/keys.js). -> nothing: done, {t}: done, and this is what it was, {no}: why not. */
+const MORE = {
+  /** One step back, as Esc does it: what lies over the page. Nothing there: {no}. */
+  shut() {
+    if (S.quick && !S.quick.talk) { S.quick = null; return { t: "The search is closed." }; } if (S.menu) { S.menu = null; return { t: "The menu is closed." }; }
+    if (S.dialog) { if (S.dialog.name === "trust") trustSeen(S.dialog.project); S.dialog = null; return { t: "Closed. Nothing was done." }; }
+    if (asked.value) { const q = asked.value; if (q.ask.stay) return { no: "This question needs an answer." }; shutAsk(q); return { t: "Closed. Nothing was done." }; }
+    if (S.list) { S.list = false; return { t: "The list is closed." }; } if (floats(S.page)) { const t = S.page === "settings" ? "The settings are closed." : "Manage project is closed."; back(); return { t }; } return { no: "Nothing is open." };
+  },
+  projects() { S.menu = "project"; }, manage: () => go("project"), closeProject: () => { if (!S.projectId) return { no: "No project is open." }; closeProject(); },
+  nextChat: () => step(1), prevChat: () => step(-1), closeChat: () => { if (!S.chatId) return { no: "No chat is open." }; closeTab(); }, splitChatRight: () => { go("chat"); splitTab("right"); }, splitChatDown: () => { go("chat"); splitTab("down"); },
+  /** Manage project's own question. His yes, spoken or on its button, is the same one. */
+  clearChats() { const id = S.projectId; if (!id) return { no: "No project is open." }; if (!listed(id).length) return { no: "There are no chats in this project." }; S.dialog = { name: "clear", project: id }; return { t: S.projects.find((p) => p.id === id)?.name || "" }; },
+  clearYes() { const d = S.dialog; if (d?.name !== "clear") return { no: "The question is closed." }; S.dialog = null; clearChats(d.project); },
+  async undoAll() {
+    const c = chat.value; if (!c?.id) return { no: "Open the chat first whose changes you mean." }; const r = await undoFiles(c, {}); if (r.why === "ask") { review(c.id); return { no: r.t }; } if (r.ok === false) return { no: r.t || "That didn’t work." };
+    if (r.left?.length) return { no: leftOf(r) }; if (!r.files?.length) return { no: "Nothing is changed in this chat any more." }; const t = `${r.files.length} ${r.files.length === 1 ? "file is" : "files are"} as before.`; toast(t, () => redoFiles(c, {})); return { t: "The changes are undone." };
+  },
+  /** Is the card that waits on the screen, the only one, all of it? */
+  sees() { const l = [...document.querySelectorAll(".asks")].filter(seen), r = l[0]?.getBoundingClientRect(); return l.length === 1 && inChat() && !floats(S.page) && !S.menu && chat.value?.status === "ask" && r.top >= 0 && r.bottom <= innerHeight ? { t: "yes" } : { no: "" }; },
+};
+export const DOES = {
+  chat: ({ id }) => { id && S.chats[id] ? openChat(id, "chat") : go("chat"); },
+  code: () => go("code"),
+  board: () => go("board"),
+  settings: ({ page }) => settingsPage(PAGES.find((p) => p.toLowerCase() === String(page || "").toLowerCase()) || "Look"),
+  project: ({ id }) => { id && S.projects.some((p) => p.id === id) ? openProject(id) : go("project"); },
+  back: () => back(),
+  theme: ({ mode }) => { setLook({ mode: ["dark", "light", "system"].includes(mode) ? mode : theme() === "dark" ? "light" : "dark" }); },
+  changes: ({ id }) => { review(id && S.chats[id] ? id : S.chatId); },
+  stop: ({ id }) => { const c = id ? S.open[id] : chat.value; if (c?.id && c.status !== "idle") stop(c); },
+  new: () => { if (S.page !== "code") go("chat"); newChat().then(toBox); },
+  key: ({ name }) => (Object.hasOwn(MORE, name) ? MORE[name]() : run(name)),
+  list: () => screen(),
+  act: ({ id, t }) => { const x = list[id]; if (!x || x.t !== t || x.off || DEVICE() || (x.el && (!seen(x.el) || x.el.disabled || x.el.closest(NOT)))) return false; x.f(); },
+  /** What fills most of the page: the chat, the changes, a page of the settings. */
+  scroll({ to }) {
+    const size = (e) => e.clientHeight * e.clientWidth, el = [...document.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 8 && /auto|scroll/.test(getComputedStyle(e).overflowY) && seen(e) && !e.closest("[inert]")).sort((a, b) => size(b) - size(a))[0]; if (!el) return false;
+    el.scrollTo({ top: to === "top" ? 0 : to === "end" ? el.scrollHeight : el.scrollTop + (to === "up" ? -0.7 : 0.7) * el.clientHeight, behavior: "smooth" });
+  },
+  write({ t }) { const el = field(), c = box(); if (el) { el.value = plus(el.value, t); el.dispatchEvent(new Event("input", { bubbles: true })); return; } if (!c) return false; setDraft(c, plus(c.draft.text, t)); S.focusBox++; },
+  send() { const c = box(); if (!c || !(c.draft.text.trim() || c.draft.chips.length)) return false; send(c, c.draft.text.trim(), c.draft.chips, { by: "voice" }); },
+  clear() { const c = box(); if (!c) return false; setDraft(c, ""); },
+};
+const BEHIND = new Set(["list", "act", "stop", "theme", "off", "shut", "clearYes"]);         // what goes on while a dialog lies over the page
+/** -> what it says, or false: that was not possible. */
+export function doIt(name, args) {
+  if (!Object.hasOwn(DOES, name) || (S.dialog && !BEHIND.has(name === "key" ? args?.name : name))) return S.dialog ? { no: "Close the question on the screen first." } : false;
+  return DOES[name](args || {}) ?? true;
+}

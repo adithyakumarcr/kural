@@ -1,10 +1,10 @@
 // Puts the Kural icon and name into a Windows .exe (what Explorer, the taskbar and
 // Task Manager show). Uses resedit, which edits .exe files on any OS.
-// Usage: node scripts/win-exe.js <exe> <icon.ico> <version>
+// Usage: node scripts/win-exe.js <exe> <icon.ico> <version> [name]
 const fs = require("fs");
 const ResEdit = require("resedit");
 
-const [exePath, icoPath, version] = process.argv.slice(2);
+const [exePath, icoPath, version, name = "Kural Code Editor"] = process.argv.slice(2);
 // ignoreCert: the file was signed by VSCodium; editing it makes that signature invalid,
 // so it is dropped (Kural isn't signed; Windows shows a one-time "unknown publisher" note).
 const exe = ResEdit.NtExecutable.from(fs.readFileSync(exePath), { ignoreCert: true });
@@ -21,7 +21,7 @@ if (vi) {
   const nums = version.split(/[.+-]/).map((n) => parseInt(n, 10) || 0).concat([0, 0, 0, 0]).slice(0, 4);
   for (const l of vi.getAllLanguagesForStringValues()) {
     vi.setStringValues(l, {
-      ProductName: "Kural Code Editor", FileDescription: "Kural Code Editor", CompanyName: "Adithya Chinnakkonda",
+      ProductName: name, FileDescription: name, CompanyName: "Adithya Chinnakkonda",
       InternalName: "Kural", OriginalFilename: "Kural.exe", ProductVersion: version,
     });
   }

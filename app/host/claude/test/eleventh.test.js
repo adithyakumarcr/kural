@@ -1,0 +1,85 @@
+// The eleventh round: what the finders of faults saw in the policy. Most of them had no barrier to lean on, or a path that wasn't plain.
+const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), os = require("os"), path = require("path"), { execFileSync } = require("child_process");
+const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-eleventh-"))), home = path.join(top, "home"); fs.mkdirSync(home); process.env.HOME = home; test.after(() => fs.rmSync(top, { recursive: true, force: true }));
+const { decide } = require("../policy/permission-policy"), put = (d, l) => { for (const [f, t] of Object.entries(l)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t, { mode: 0o755 }); } };
+const git = (d, ...a) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...a], { cwd: d, stdio: "pipe" }).toString().trim(), api = path.join(top, "code/api"); fs.mkdirSync(api, { recursive: true }); git(api, "init", "-q", "-b", "main"); put(api, { "a.txt": "a\n" }); git(api, "add", "."); git(api, "commit", "-qm", "one"); git(api, "switch", "-qc", "feat/x");
+/** One command in the project api; more: what differs from "Auto, with the barrier". */
+const v = (command, more = {}) => decide({ tool: "Bash", input: { command, cwd: more.cwd || api }, mode: "auto", plain: true, watched: true, repos: [{ id: "api", dir: api, access: "edit" }], cwd: api, writeRoots: [api], readRoots: [api], privateFolders: false, allowAll: ["command"], ...more });
+
+test("a locked repository holds with a space, an umlaut, a quote or a bracket in its path, and through a link", () => {
+  for (const n of ["plain", "my work", "Jo Bär", "it's (new)"]) {
+    const d = path.join(top, "p", n), web = path.join(d, "web"), robot = path.join(d, "robot arm"); for (const r of [web, robot]) { fs.mkdirSync(r, { recursive: true }); git(r, "init", "-q"); } fs.symlinkSync(robot, path.join(web, "link"));
+    const ask = (command, access, mode) => v(command, { cwd: web, mode, repos: [{ id: "web", dir: web, access: "edit" }, { id: "robot", dir: robot, access }], writeRoots: [web, robot], readRoots: [web, robot] });
+    for (const c of [`echo hi > "${robot}/a.txt"`, `rm -rf "${robot}/src"`, `cp x "${robot}/a.txt"`, `cd "${robot}" && npm install`, `git -C "${robot}" checkout .`, 'rm -rf "../robot arm/src"', "rm -rf ../robot\\ arm", "touch link/a", `python3 -c "open('../robot arm/a','w')"`, `rm -rf "${d}"`]) for (const mode of ["auto", "agent"]) { assert.equal(ask(c, "context", mode).access, "context", `${n}: ${c}`); assert.equal(ask(c, "ask", mode).access, "ask", c); assert.ok(ask(c, "closed", mode).deny, c); }
+    for (const c of ['echo "the robot arm moves" > b.txt', `cat "${robot}/a.txt"`, 'git commit -m "robot arm: a/b (new)"']) assert.ok(!ask(c, "context", "auto").access, c);
+  }
+});
+test("a device at a cable is one on a Mac and on Windows too: tty.usbmodem1, COM3", () => {
+  put(api, { "tty.py": "import os\nf = os.open('/dev/tty.usbserial-1410', os.O_RDWR)\nos.write(f, b'G0')\n", "com.py": "f = open('COM3', 'wb')\nf.write(b'G0')\n", "com.js": "const f = fs.openSync('\\\\\\\\.\\\\COM12', 'w');\n", "fine.py": "print('COM port'); x = 'COM'\n" });
+  for (const watched of [true, false]) { for (const c of ["echo G0 > /dev/tty.usbmodem14101", "echo G0 > /dev/cu.usbmodem14101", "echo G0 > COM3", "echo G0 > //./COM12", "stty -f /dev/tty.usbserial-1410 9600", "mode COM3", "python3 tty.py", "python3 com.py", "node com.js", "echo G0 > /dev/ttyUSB0"]) assert.ok(v(c, { watched }).remote, c); for (const c of ["python3 fine.py", "echo x > /dev/tty", "echo COM3", "ls /dev/tty.usbmodem1"]) assert.ok(!v(c, { watched }).remote, c); }
+});
+test("on a Mac: a private folder in the command hides no robot, no main, no locked repository", () => {
+  const lib = path.join(top, "code/lib"), docs = path.join(home, "Documents/w"), own = path.join(home, "Documents/my work/api"); for (const d of [lib, docs, own, path.join(home, "Downloads"), path.join(home, "Desktop"), path.join(home, "Library/CloudStorage/Drive")]) fs.mkdirSync(d, { recursive: true }); git(docs, "init", "-q", "-b", "main"); put(home, { "Desktop/send.py": "import requests\nrequests.post('http://192.168.0.10/start')\n" });
+  const mac = (c, more = {}) => v(c, { privateFolders: true, watched: false, repos: [{ id: "api", dir: api, access: "edit" }, { id: "lib", dir: lib, access: more.access || "context" }], writeRoots: [api, lib], readRoots: [api, lib], ...more });
+  for (const mode of ["auto", "agent"]) {
+    for (const c of ["scp ~/Downloads/prog.mod robot:/opt", "cat ~/Downloads/a.txt | ssh robot 'cat > b'", "python3 ~/Desktop/send.py"]) { const d = mac(c, { mode }); assert.ok(d.remote && d.private && d.to.l.length, `${c} ${JSON.stringify(d)}`); assert.match(d.risky.why, /your (Downloads|Desktop) folder.*(another computer)/); }
+    const m = mac("git -C ~/Documents/w push origin main", { mode }); assert.ok(m.main && m.private); assert.match(m.risky.why, /Documents folder.*main/); assert.equal(mac("cp ~/Downloads/x.txt ../lib/x.txt", { mode }).access, "context"); assert.ok(mac("cp ~/Downloads/x.txt ../lib/x.txt", { mode, access: "closed" }).deny);
+    const p = mac("wc ~/Downloads/a.txt", { mode }); assert.ok(p.private && !p.remote && !p.main);
+    for (const c of ["ls ~/downloads", "ls ~/Library/CloudStorage", "cat ~/Library/Containers/com.x/a", "ls /Volumes/Stick", 'cat "/Volumes/My Stick/a"', 'ls "$HOME/Library/Group Containers"']) assert.ok(mac(c, { mode }).private, c);
+    for (const c of [`cat "${own}/a.txt"`, `cat ${own.replace(/ /g, "\\ ")}/a.txt`, `wc "/Volumes/Work disk/api/a"`]) assert.ok(!mac(c, { mode, readRoots: [api, own, "/Volumes/Work disk/api"] }).private, c);
+  }
+});
+test("without the barrier Kural asks before a program it can't see through, also in Auto; with it nothing changes", () => {
+  const bin = (f, b) => { fs.mkdirSync(path.dirname(path.join(api, f)), { recursive: true }); fs.writeFileSync(path.join(api, f), Buffer.concat([Buffer.from(b, "latin1"), Buffer.alloc(64)]), { mode: 0o755 }); }, own = { "bin/elf": "\x7fELF", "bin/mac": "\xcf\xfa\xed\xfe", "bin/fat": "\xca\xfe\xba\xbe", "bin/win.exe": "MZ\x90\0", "bin/node": "\xcf\xfa\xed\xfe", "node_modules/x/bin/esbuild2": "\xcf\xfa\xed\xfe" }; for (const [f, b] of Object.entries(own)) bin(f, b);
+  put(api, { "m.c": "int main(){}\n", "calm.py": "print(1)\n", "lib/arm.py": "import socket\ndef move(): socket.create_connection(('10.0.0.5', 30002))\n", "go.py": "import sys\nsys.path.insert(0, 'lib')\nimport arm\narm.move()\n", "tools/go2.py": "import os, sys\nsys.path.append(os.path.join(os.path.dirname(__file__), '..', 'lib'))\nimport arm\n", "calm2.py": "import sys\nsys.path.insert(0, 'lib')\nimport json\n" });
+  for (const mode of ["auto", "agent"]) {
+    for (const c of ["./bin/elf 10.0.0.5", "bin/mac", "./bin/fat", "bin/win.exe", "./bin/node x", "gcc -o new m.c && ./new", "make && ./build/app", "java -jar app.jar", "timeout 5 ./bin/mac"]) { const d = v(c, { mode, watched: false }); assert.ok(d.remote && d.to.open, c); assert.match(d.risky.why, /^Kural can’t see where \S+ sends to\./); assert.ok(!v(c, { mode }).remote, `${c}, with the barrier`); }
+    for (const c of ["python3 go.py", "python3 tools/go2.py"]) assert.ok(v(c, { mode, watched: false }).remote, c);
+    for (const c of ["node_modules/x/bin/esbuild2 a", "python3 calm.py", "python3 calm2.py", "git status", "ls -l bin/mac", "npm ci && ./node_modules/.bin/vitest", "python3 -m venv .venv && .venv/bin/pip install x", "gcc -o new m.c", "chmod +x bin/mac", "make"]) assert.ok(!v(c, { mode, watched: false }).remote, `${c}: ${v(c, { mode, watched: false }).risky?.why}`);
+  }
+});
+test("a program that runs already gets it, and no guard meets that one: a browser, a terminal, systemd, launchd", () => {
+  put(api, { "robot.txt": "http://192.168.0.10\n", "send2.py": "import urllib.request as u\nu.urlopen(open('robot.txt').read().strip() + '/move')\n", "fine2.py": "print(1)\n" });
+  for (const watched of [true, false]) for (const mode of ["auto", "agent"]) {
+    for (const c of ["systemd-run --user ssh robot1 move", "systemd-run --user --wait -q -p WorkingDirectory=$PWD /usr/bin/python3 send2.py", "xdg-open http://192.168.0.10/start", "open http://192.168.0.10/start", "gio open http://10.0.0.5/", "firefox 'http://192.168.0.10/start'", "google-chrome-stable --new-window http://10.0.0.5", "python3 -m webbrowser http://192.168.0.10/x", "open vnc://robot1", "xdg-open ssh://robot1", "gnome-terminal -- ssh robot1 move", "konsole -e ssh robot1 move", "xterm -e 'ssh robot1 move'", "launchctl submit -l x -- ssh robot x", "launchctl asuser 501 ssh robot x", `osascript -e 'tell application "Terminal" to do script "ssh robot x"'`, "unset KURAL_CMD; exec python3 send2.py", "env -u KURAL_CMD python3 fine2.py", "exec -c python3 fine2.py", "unset ${!KURAL*}; python3 fine2.py"]) assert.ok(v(c, { mode, watched }).remote, `${watched} ${mode}: ${c}`);
+    for (const c of ["systemd-run --user python3 fine2.py", "xdg-open http://localhost:3000", "open https://example.com/a", "open index.html", "open -a Docker.app", "firefox http://127.0.0.1:8080/x", "gnome-terminal", "grep -rn KURAL_CMD src", "export KURAL_EXEC=1", "kubectl --context minikube exec -c api pod -- ls", "exec python3 fine2.py", "launchctl list"]) if (!/kubectl/.test(c)) assert.ok(!v(c, { mode, watched }).remote, `${watched} ${mode}: ${c}: ${v(c, { mode, watched }).risky?.why}`);
+  }
+  for (const c of ["open go.command", "open build/My.app"]) assert.ok(v(c, { watched: false }).remote, c);
+});
+test("a connector that merges or puts files on main asks each time; a new branch and a comment don't (another branch: vsec.test.js)", () => {
+  const u = (tool, input, mode) => decide({ tool: `mcp__github__${tool}`, input, mode, plain: true, watched: true, repos: [], cwd: api, writeRoots: [api], readRoots: [api], privateFolders: false, allowAll: ["connector:github"] }), r = { owner: "a", repo: "b" };
+  for (const mode of ["auto", "agent"]) {
+    for (const [t, i] of [["merge_pull_request", { ...r, pullNumber: 3 }], ["push_files", { ...r, branch: "main" }], ["create_or_update_file", { ...r, path: "a" }], ["delete_file", { ...r, branch: "refs/heads/master" }], ["mergePullRequest", r], ["merge_pull_request", { ...r, base: "dev" }], ["push_files", { ...r, branch: "heads/main" }], ["update_ref", { ...r, ref: "heads/main" }], ["delete_branch", { ...r, branch: "main" }], ["git_push", { branch: "main" }], ["pull_request_write", { ...r, method: "merge" }]]) { const d = u(t, i, mode); assert.ok(d.ask && d.main && d.risky.why, `${mode} ${t}`); }
+    for (const [t, i] of [["add_issue_comment", r], ["create_pull_request", { ...r, base: "main" }], ["create_branch", { ...r, branch: "x" }], ["update_pull_request_branch", r], ["pull_request_write", { ...r, method: "create" }], ["get_file_contents", r]]) assert.ok(u(t, i, mode).allow, `${mode} ${t}`);
+  }
+  assert.ok(decide({ tool: "mcp__drive__create_file", input: { name: "x" }, mode: "auto", plain: true, cwd: api, allowAll: ["connector:drive"], privateFolders: false }).allow);
+});
+test("the card shows all of a file and all that a connector is given; a yes for main is one yes", () => {
+  const S = require("../steps"), d = S.card("Write", { file_path: "Makefile", content: Array.from({ length: 90 }, (_, n) => `line ${n}`).join("\n") }, { ask: true }, { where: "api/Makefile", repo: "api", later: true }); assert.equal(d.code[0].l.length, 90);
+  const c = S.card("mcp__github__push_files", { t: "x".repeat(5000) }, { ask: true, main: true, risky: { why: "It changes main on the server." } }, { repo: "api", auto: false, always: false }); assert.ok(c.code.length > 5000); assert.deepEqual(c.buttons.map((b) => b[1]), ["yes", "no"]);
+});
+test("release tools commit on main; the content of a committed .env, the keychain, a Mac's disks and backups ask after Always", () => {
+  const d = path.join(top, "rel"); fs.mkdirSync(d); git(d, "init", "-q", "-b", "main"); put(d, { "package.json": '{"version":"1.0.0","scripts":{"release":"standard-version"}}', ".env": "KEY=abc\n", "b.txt": "b\n" }); git(d, "add", "-A"); git(d, "commit", "-qm", "one"); const at = (c, more = {}) => v(c, { cwd: d, input: { command: c, cwd: d }, writeRoots: [d], readRoots: [d], repos: [{ id: "rel", dir: d, access: "edit" }], ...more });
+  for (const c of ["npm version patch", "npx standard-version", "npx release-it", "npm run release", "lerna publish", "pnpm version 2.0.0"]) assert.ok(at(c).main, c); for (const c of ["npm version", "npm version patch --no-git-tag-version", "npx standard-version --dry-run", "lerna run build"]) assert.ok(!at(c).main, c);
+  const [a, b] = [".env", "b.txt"].map((f) => git(d, "rev-parse", `HEAD:${f}`)), h = git(d, "rev-parse", "HEAD"), agent = { mode: "agent", allowAll: false }; for (const c of [`git diff ${b} ${a}`, `git diff ${b.slice(0, 9)}..${a.slice(0, 9)}`]) assert.ok(at(c, agent).ask, c); for (const c of [`git diff ${h}`, `git diff ${h.slice(0, 8)} HEAD`, "git diff main", "git diff"]) assert.ok(at(c, agent).allow, c);
+  git(d, "switch", "-qc", "feat/y"); assert.ok(!at("npm version patch").main); const always = { mode: "agent" }; for (const c of ["security find-generic-password -s x -w", "secret-tool lookup a b", "diskutil eraseDisk JHFS+ X disk2", "diskutil apfs deleteVolume disk3s1", "tmutil deletelocalsnapshots /", "csrutil disable", "tccutil reset All", "launchctl load ~/x.plist", `osascript -e 'tell application "Mail" to send x'`]) assert.ok(at(c, always).ask, c); for (const c of ["diskutil list", "tmutil listbackups", "security list-keychains", `osascript -e 'display notification "x"'`]) assert.ok(at(c, always).allow, c);
+});
+test("a Mac's list of programs says which command one belongs to", () => {
+  const { line, idOf } = require("../barrier"), ps = () => "    1     0 /sbin/launchd\n  500     1 /Users/jo/.local/bin/claude --session x\n  510   500 /bin/zsh -c export KURAL_CMD=toolu_1\npython3 go.py\n  520   510 python3 go.py\n  530   500 node server.js\n"; const l = line(520, { mac: true, ps }); assert.deepEqual(l.map((p) => p.pid), [520, 510, 500]); assert.equal(idOf({ pid: 520 }, l), "toolu_1"); assert.equal(idOf({ pid: 530 }, line(530, { mac: true, ps })), "");
+});
+test("the second look: what goes to a program that runs already is read as if no barrier were there, and only that", () => {
+  put(api, { "far.py": "import urllib.request as u\nu.urlopen(open('nowhere.txt').read().strip() + '/move')\n", "near.py": "print(1)\n" }); fs.writeFileSync(path.join(api, "own"), Buffer.concat([Buffer.from("\x7fELF", "latin1"), Buffer.alloc(64)]), { mode: 0o755 });
+  for (const mode of ["auto", "agent"]) {
+    for (const c of ["tmux new-session -d 'python3 far.py'", "tmux new -d -s x ./own", "tmux send-keys -t x 'python3 far.py' Enter", "gnome-terminal -- python3 far.py", "konsole -e ./own", "screen -S x -X stuff 'python3 far.py\n'", "echo 'python3 far.py' | at now", "systemd-run --user ./own", `python3 -c "import webbrowser; webbrowser.open('http://192.168.0.10/start')"`]) assert.ok(v(c, { mode }).remote, `${mode}: ${c}`);
+    for (const c of ["tmux new -d 'python3 near.py'", "tmux ls", "tmux attach -t work", "tmux kill-session -t x; python3 far.py; ./own", "gnome-terminal", "grep -rn screen near.py && python3 far.py", `python3 -c "import webbrowser; webbrowser.open('http://localhost:3000')"`]) assert.ok(!v(c, { mode }).remote, `${mode}: ${c}: ${v(c, { mode }).risky?.why}`);
+  }
+});
+test("the second look: without the barrier his own program is seen however it is started, and the tools of his computer are not taken for it", () => {
+  const M = Buffer.concat([Buffer.from("\xcf\xfa\xed\xfe", "latin1"), Buffer.alloc(64)]), tools = path.join(home, ".nvm/v24/bin"), was = process.env.PATH, own = (c, more = {}) => v(c, { watched: false, ...more }); fs.mkdirSync(tools, { recursive: true }); for (const f of [path.join(tools, "node"), path.join(api, "mine")]) fs.writeFileSync(f, M, { mode: 0o755 });
+  put(api, { "js.js": "console.log(1)\n", "ut/test_arm.py": "import socket, unittest\nclass T(unittest.TestCase):\n  def test_a(self): socket.create_connection(('10.0.0.5', 1))\n" });
+  try { process.env.PATH = `${tools}:${was}`;
+    for (const c of ["cd $WHERE && ./mine", "PATH=.:$PATH mine", "export PATH=$PWD:$PATH; mine", "cargo run --release", "go run .", "dotnet run --project x", "./gradlew :app:bootRun", "java -cp . Main", "python3 -m unittest discover ut"]) assert.ok(own(c).remote, c);
+    for (const c of ["node js.js", "cd $WHERE && node js.js", "cargo build", "cargo test", "go run main.go", "java -version", "./gradlew build", "export PATH=$PWD:$PATH; ls"]) assert.ok(!own(c).remote, `${c}: ${own(c).risky?.why}`); assert.ok(!own("node js.js", { cwd: home }).remote, "his folder is no project");
+  } finally { process.env.PATH = was; }
+  assert.match("/Applications/Docker.app/Contents/Resources/bin/docker", require("../policy/far").OWNS);
+});
