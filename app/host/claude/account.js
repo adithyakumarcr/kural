@@ -70,7 +70,7 @@ module.exports = (ctx, { release, stopChat }) => {
     const a = await auth(); if (off) return; if (a?.loggedIn === false) { claude({ version }); out(); return fault("claude", null); }
     const plan = a?.subscriptionType ? a.subscriptionType[0].toUpperCase() + a.subscriptionType.slice(1) : a?.authMethod && /api_?key/i.test(a.authMethod) ? "API key" : "";
     claude({ state: "ok", version, who: a?.email || "", plan, t: "", models: ctx.S.claude.models.length ? ctx.S.claude.models : BASIC }); fault("claude", null); if (a) fault("login", null); knows();
-    const key = `${version} ${plan}`, old = files.readJson(saved); let l = old?.key === key ? old.models : null; if (!l && (l = await models()) && !off) files.writeJson(saved, { key, models: l }); if (l && !off) claude({ models: l });
+    const key = `${version} ${plan}`, old = files.readJson(saved, true); let l = old?.key === key ? old.models : null; if (!l && (l = await models()) && !off) files.writeJson(saved, { key, models: l }); if (l && !off) claude({ models: l });
   }
 
   // ---------- the buttons
@@ -125,7 +125,7 @@ module.exports = (ctx, { release, stopChat }) => {
   }
   /** After a start: chats still wait for something (review 17). What stops Claude is found out again; when nothing does, they go on. */
   async function again(any) {
-    const l = files.readJson(limitFile); if (l?.until && (any || l.until > Date.now())) lasts(l.until, !!l.long, !!l.wait); else fs.rmSync(limitFile, { force: true }); await Promise.race([first, known]); if (off || !any || blocked()) return; if (await reach()) { if (!off && !blocked()) release(); } else if (!off) offline("");
+    const l = files.readJson(limitFile, true); if (l?.until && (any || l.until > Date.now())) lasts(l.until, !!l.long, !!l.wait); else try { fs.rmSync(limitFile, { force: true }); } catch { /* somebody holds it: it is looked at again */ }; await Promise.race([first, known]); if (off || !any || blocked()) return; if (await reach()) { if (!off && !blocked()) release(); } else if (!off) offline("");
   }
   /** An answer failed. Returns {why, t, held, raw}: what the chat's stop line says, and whether it goes on by itself. */
   function failed(text) {
@@ -145,7 +145,7 @@ module.exports = (ctx, { release, stopChat }) => {
     slow(chat, m) { fault("slow", { tone: "grey", chat, t: m.error_status == null ? "No internet. Kural keeps trying." : "Claude is slow right now. Kural keeps trying.", button: "Stop" }, () => stopChat(chat)); },
     quick(chat) { if (ctx.S.faults.some((f) => f.id === "slow" && f.chat === chat)) fault("slow", null); },
     act(id) { const f = acts[id]; if (!f) return false; Promise.resolve().then(f).catch((e) => ctx.log(`fault ${id}: ${e.stack}`)); return true; },
-    start() { const u = files.readJson(usageFile), now = Date.now(); if (u) ctx.S.usage = Object.fromEntries(["session", "week"].map((k) => [k, u[k]?.resets && u[k].resets < now ? { used: 0, resets: 0 } : u[k] || null])); if (!opt.quiet) first = check().catch((e) => ctx.log(`check: ${e.stack}`)); },
+    start() { const u = files.readJson(usageFile, true), now = Date.now(); if (u) ctx.S.usage = Object.fromEntries(["session", "week"].map((k) => [k, u[k]?.resets && u[k].resets < now ? { used: 0, resets: 0 } : u[k] || null])); if (!opt.quiet) first = check().catch((e) => ctx.log(`check: ${e.stack}`)); },
     stop() { off = true; for (const k of Object.keys(every)) clearInterval(every[k]); keepUsage.now(); if (login) killTree(login); },
   };
 };

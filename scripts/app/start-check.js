@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Does a finished Kural 2 really work? The same on Linux, the Mac and Windows; needs only Node 22 or newer and the repository.
 //   node scripts/app/start-check.js <program> <empty folder for its data> [more arguments of the program]
+// (A flag VS Code does not know needs its "=1": without it the next argument, the folder, counts as its value.)
 // It starts the program with data of its own and a stand-in for Claude, and does what a person would do first:
 //   the window is there and shows Kural's page > the host runs > the folder is opened and trusted > a sentence, Enter > the chat
 //   answers > the editor of the project is there > it closes when it is asked to.
@@ -64,7 +65,7 @@ setTimeout(() => end(1, "it took longer than 8 minutes"), 8 * 60000).unref();   
   for (const k of Object.keys(env)) if (/^(ELECTRON_|VSCODE_|KURAL_|CLAUDE)/.test(k)) delete env[k];
   Object.assign(env, { VSCODE_PORTABLE: at("p"), KURAL_CLAUDE: standIn(), FAKE_DIR: at("fake"), KURAL_TEST_CODEX: at("none"), KURAL_TEST_AGY: at("none"), KURAL_TEST_OLD: at("none") });
   if (!MAC && !WIN) Object.assign(env, { HOME: at("home"), TMPDIR: at("tmp") });      // (on a Mac the key store is found through the home folder)
-  kid = spawn(program, [`--user-data-dir=${data}`, `--extensions-dir=${at("ext")}`, `--shared-data-dir=${at("shared")}`, `--remote-debugging-port=${port}`, ...(MAC || WIN ? ["--disable-backgrounding-occluded-windows"] : []) /* a runner's own window may lie over ours, and then its page counts as hidden */, ...more, project], { env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"] });
+  kid = spawn(program, [`--user-data-dir=${data}`, `--extensions-dir=${at("ext")}`, `--shared-data-dir=${at("shared")}`, `--remote-debugging-port=${port}`, ...(MAC || WIN ? ["--disable-backgrounding-occluded-windows=1"] : []) /* a runner's own window may lie over ours, and then its page counts as hidden */, ...more, project], { env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [kid.stdout, kid.stderr]) s.on("data", (d) => { out = (out + d).slice(-20000); });
   kid.on("error", (e) => end(1, `it can't be started: ${e.message}`)); kid.on("exit", (c, s) => { gone = true; if (!asked) end(1, `Kural ended by itself (${s || c})`); });
   list = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((t) => t.webSocketDebuggerUrl && !/^devtools/.test(t.url));
