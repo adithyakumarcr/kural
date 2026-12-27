@@ -9,7 +9,7 @@ function killTree(p, { grace = 2000, win = process.platform === "win32", taskkil
   if (!p) return;
   const pid = p.pid, x = { until: Date.now() + grace + 1000, up: () => there(-pid) || there(pid) }; for (const y of going) if (Date.now() > y.until) going.delete(y); if (pid) going.add(x);
   if (win) {
-    if (pid) { x.up = () => true; try { taskkill("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => going.delete(x)); return; } catch { going.delete(x); /* fall back */ } }
+    if (pid) { x.up = () => true; try { taskkill("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, (e) => { going.delete(x); if (e) try { p.kill(); } catch { /* gone */ } }); return; } catch { going.delete(x); /* fall back */ } }
     try { p.kill(); } catch { /* gone */ }
     return;
   }

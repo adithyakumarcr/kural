@@ -179,7 +179,7 @@ module.exports = (ctx, store, L, U, forge) => {
   async function remoteOf(dir, branch) { const l = (await G.maybe(dir, ["remote"])).split("\n").filter(Boolean); if (!l.length) return null; const set = await G.maybe(dir, ["config", `branch.${branch}.pushRemote`]) || await G.maybe(dir, ["config", "remote.pushDefault"]) || await G.maybe(dir, ["config", `branch.${branch}.remote`]), name = l.includes(set) ? set : l.includes("origin") ? "origin" : l[0]; return { name, url: await G.maybe(dir, ["remote", "get-url", name]) }; }
   /** The other worktree in which he has this branch open, or "". Moving the branch under it would turn our change round there: his next commit would take it out. */
   async function elsewhere(dir, g, branch) {
-    for (const b of (await G.maybe(dir, ["worktree", "list", "--porcelain"])).split("\n\n")) { const at = b.match(/^worktree (.*)$/m)?.[1]; if (at && b.split("\n").includes(`branch refs/heads/${branch}`) && real(at) !== real(g.top) && (fs.existsSync(at) || /^locked/m.test(b))) return at; } return "";
+    for (const b of (await G.maybe(dir, ["worktree", "list", "--porcelain"])).split("\n\n")) { const at = b.match(/^worktree (.*)$/m)?.[1]; if (at && b.split("\n").includes(`branch refs/heads/${branch}`) && real(at) !== real(g.top) && (fs.existsSync(at) || /^locked/m.test(b))) return path.normalize(at); } return "";
   }
   const number = async (dir, range) => +(await G.maybe(dir, ["rev-list", "--count", range])) || 0, { inside } = G;
   /** The branch a pull request goes into: main, or the pushed branch of the other chat this one was made from, while that is not in main yet. */
@@ -223,8 +223,9 @@ module.exports = (ctx, store, L, U, forge) => {
     const empty = await G.git(dir, ["hash-object", "-t", "tree", "--stdin"], { input: "" }), l = (await G.run(dir, ["diff-tree", "-r", "-z", "--no-renames", a || empty, b || empty])).out.toString().split("\0"), out = []; for (let i = 0; i + 1 < l.length; i += 2) { const [m1, m2, s1, s2] = l[i].slice(1).split(" "); out.push({ p: l[i + 1], from: /^0+$/.test(m1) ? null : { mode: m1, sha: s1 }, to: /^0+$/.test(m2) ? null : { mode: m2, sha: s2 } }); } return out;
   }
   let hookRun = null; async function hook(g, name, args, env) {
-    hookRun ??= !(await G.run(g.top, ["hook", "run", "--ignore-missing", "kural-none"])).code; if (hookRun) return G.run(g.top, ["hook", "run", "--ignore-missing", name, "--", ...args], { env, ms: TEN });
-    const f = path.resolve(g.top, await G.git(g.top, ["rev-parse", "--git-path", `hooks/${name}`])); try { fs.accessSync(f, fs.constants.X_OK); } catch { return { code: 0, out: "", err: "" }; } return G.program(f, args, { cwd: g.top, env, ms: TEN });   // Git before 2.36
+    args = args.map((a) => a.split(path.sep).join("/"));      // a hook is a script of Git's sh, also on Windows
+    hookRun ??= (await G.run(g.top, ["hook", "-h"])).code === 129 /* it knows the command. A name of ours to try it with is an error in newer ones */; if (hookRun) return G.run(g.top, ["hook", "run", "--ignore-missing", name, "--", ...args], { env, ms: TEN });
+    const f = path.resolve(g.top, await G.git(g.top, ["rev-parse", "--git-path", `hooks/${name}`])); try { fs.accessSync(f, fs.constants.X_OK); } catch { return { code: 0, out: "", err: "" }; } if (process.platform === "win32") return G.run(g.top, ["-c", 'alias.kural-hook=!"$KURAL_HOOK"', "kural-hook", ...args], { env: { ...env, KURAL_HOOK: f.split(path.sep).join("/") }, ms: TEN }); /* only Git's own sh starts a script there */ return G.program(f, args, { cwd: g.top, env, ms: TEN });   // Git before 2.36
   }
   const refuse = (why, text, more) => Object.assign(new Error(text), { row: { state: "refused", why, text, ...more } });
   /** The content of a file as Git stores it. A file whose committed form doesn't come back through his line end settings is stored as it is. */
@@ -276,7 +277,7 @@ module.exports = (ctx, store, L, U, forge) => {
     try { const [title, ...rest] = (await G.git(dir, ["log", "-1", "--format=%B", `refs/heads/${branch}`])).split("\n"), pr = await forge.create(r.url, { dir, branch, base, title, body: textOf(id, dir, repo, branch, rest.join("\n").trim()) }); return { state: "review", text: `waits for review${more}`, n: pr.n, url: pr.url }; } catch (e) { return { state: "refused", why: "pr", text: "pushed, but there is no pull request", out: tail(e.message, 6) }; }
   }
   /** Only a normal file inside the repository: behind a link there can be a key, or everything this program was started with. */
-  function template(dir, f) { try { const top = fs.realpathSync(dir), full = fs.realpathSync(path.join(dir, f)), sub = path.relative(top, full); if (!sub || sub.startsWith("..") || path.isAbsolute(sub) || isSecret(sub) || !fs.statSync(full).isFile()) return ""; return fs.readFileSync(full, "utf8").trim(); } catch { return ""; } }
+  function template(dir, f) { try { const top = fs.realpathSync.native(dir), full = fs.realpathSync.native(path.join(dir, f)), sub = path.relative(top, full); if (!sub || sub.startsWith("..") || path.isAbsolute(sub) || isSecret(sub) || !fs.statSync(full).isFile()) return ""; return fs.readFileSync(full, "utf8").trim(); } catch { return ""; } }
   /** The text of a pull request: what the commit says, the other repositories, and the template of the team. */
   function textOf(id, dir, repo, branch, rest) {
     const others = [...new Set(B.book(id).commits.filter((c) => c.br === branch && c.st === "done" && c.repo !== repo).map((c) => c.repo))], t = [".azuredevops/pull_request_template.md", ".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md"].map((f) => template(dir, f)).find(Boolean);

@@ -15,7 +15,7 @@ class El {
   get className() { return this.attrs.class || ""; } set className(v) { this.attrs.class = v; } cloneNode() { throw new Error("not here"); }
   /** All inside with this class (".x") or tag. */
   all(q) { const own = (x) => (q[0] === "." ? x.className.split(" ").includes(q.slice(1)) : x.tag === q); return this.children.flatMap((x) => [...(own(x) ? [x] : []), ...x.all(q)]); }
-  querySelector() { return null; } querySelectorAll() { return []; } getBoundingClientRect() { return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 }; } focus() { document.activeElement = this; } select() {} scrollTo({ top }) { this.scrollTop = top; } contains(n) { while (n && n !== this) n = n.parentNode; return !!n; } get parentElement() { return this.parentNode; } getRootNode() { return document; }
+  matches(q) { return q === this.tag; } querySelector() { return null; } querySelectorAll() { return []; } getBoundingClientRect() { return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 }; } focus() { document.activeElement = this; } select() {} scrollTo({ top }) { this.scrollTop = top; } contains(n) { while (n && n !== this) n = n.parentNode; return !!n; } get parentElement() { return this.parentNode; } getRootNode() { return document; }
   closest(q) { let e = this; while (e && !(q[0] === "." ? e.className.split(" ").includes(q.slice(1)) : e.tag === q)) e = e.parentNode; return e; }
   /** An event of his at this element, up to the top. */
   fire(type, o = {}) { for (let e = this; e; e = e.parentNode) for (const f of e.on[type] || []) f({ target: this, currentTarget: e, type, _vts: Infinity, preventDefault: noop, stopPropagation: noop, ...o }); }

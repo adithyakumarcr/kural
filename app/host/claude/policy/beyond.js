@@ -27,11 +27,11 @@ function wordsOf(p, w, file) {
   l.forEach((x, i) => { if (/^([ef]?grep|rg|ag|sed)$/.test(p) && (/^(-\w*e|--regexp|--expression)$/.test(l[i - 1]?.t || "") || /^--(regexp|expression)=/.test(x.t))) return; if (NOT.test(x.t) || VALUE.test(l[i - 1]?.t || "") || x === last) return; if (first && !opt(x.t)) { first = false; return; } if (/\s/.test(x.t) || (SOURCE.test(x.t) && !PRINT.test(p))) return; out.push(x); }); return out;
 }
 function secret(cmd, cwd, { own, strange }) {
-  const g = starts(cmd, cwd, { files: true }), done = new Set(), none = new Set(), hit = (t, at, git) => { const k = `${git ? 1 : 0} ${at} ${t}`; if (none.has(k)) return ""; for (const x of parts(t)) { const y = secretIn(x, at, own, git); if (y) return y; } none.add(k); return ""; };      // (the same word a thousand times is one look at the disk)
+  const g = starts(cmd, cwd, { files: true }), done = new Set(), none = new Set(), hit = (t, at, git) => { const k = `${git ? 1 : 0} ${at} ${t}`; if (none.has(k)) return ""; for (const x of new Set(parts(t))) { const y = secretIn(x, at, own, git); if (y) return y; } none.add(k); return ""; };      // (the same word a thousand times, also within one text, is one look at the disk)
   for (const { w, at, sure, cmd: c, bad, text, opaque, code, inline, file } of g) {
     if (w.length && ((base(w[0].t) === "security" && /^(find-(generic|internet)-password|dump-keychain|export)$/.test(w[1]?.t)) || (base(w[0].t) === "secret-tool" && /^(lookup|search)$/.test(w[1]?.t)))) return "your keychain";
     if (code !== undefined) { if (!inline) continue; if (/\bdotenv\b/.test(code)) return ".env"; for (const m of code.matchAll(/["'`]([^"'`\s]{1,300})["'`]/g)) if (/[./\\]/.test(m[1])) { const y = secretIn(m[1], at, own); if (y) return y; } continue; }
-    if ((bad || opaque) && text && !file) for (const t of text.split(/[\s'"();|&<>=:@,`{}]+/)) if (isSecret(t) && /^\.[^.]|\.\w+$/.test(path.basename(t)) && !/:\/\//.test(t) && (at === null || !/[\\/]?\.git([\\/]|$)/.test(t))) { const p = base(w[0]?.t || ""); if (!MUTE.test(p) && !(SOURCE.test(t))) return path.basename(t); }
+    if ((bad || opaque) && text && !file) for (const t of new Set(text.split(/[\s'"();|&<>=:@,`{}]+/))) if (isSecret(t) && /^\.[^.]|\.\w+$/.test(path.basename(t)) && !/:\/\//.test(t) && (at === null || !/[\\/]?\.git([\\/]|$)/.test(t))) { const p = base(w[0]?.t || ""); if (!MUTE.test(p) && !(SOURCE.test(t))) return path.basename(t); }
     if (c && !done.has(c)) { done.add(c); for (const r of c.redir) if (r.op === "<") for (const t of g.fill(r.to, at).l) { const y = secretIn(t, at, own); if (y) return y; } }
     if (bad || !program(w, c, sure)) continue; const p = base(w[0].t); if (MUTE.test(p) || (file && !PRINT.test(p))) continue; if (at !== null && !file && (lastSecret(), showsSecret(w, at, own, strange))) { const found = lastSecret(), y = wordsOf(p, w, file).map((x) => hit(x.t, at, true)).find(Boolean); return y || found || "*"; }
     for (const v of wordsOf(p, w, file)) for (const t of g.fill(v, at).l) for (const s of /\{[^{}]*,|\s/.test(v.t) ? t.split(/\s+/) : [t]) { const y = hit(s, at, p === "git"); if (y) return y; }
@@ -56,14 +56,14 @@ function targets(p, w) {
 function outside(cmd, cwd, { write }) {
   // The folder for temporary files is nobody's work. (Unless the project itself lies there: then only what stands beside it.)
   const TMP = [...new Set([os.tmpdir(), "/tmp", "/var/tmp"])], top = (p) => { for (const d of TMP) { if (!within(p, [d])) continue; const r = path.relative(real(d), real(p)).split(path.sep)[0]; return r ? `${d} ${r}` : ""; } return null; }, mine = new Set(write.map(top).filter(Boolean));
-  const free = (p) => { if (DEV.test(p) || within(p, write)) return true; const t = top(p); return t !== null && !mine.has(t); }, g = starts(cmd, cwd, { files: true }), done = new Set(), UNKNOWN = "Kural can’t tell where it writes.";
+  const free = (p) => { if (DEV.test(p) || within(p, write)) return true; const t = top(p); return t !== null && !mine.has(t); }, g = starts(cmd, cwd, { files: true }), done = new Set(), at1 = new Map(), here = (at) => { if (!at1.has(at)) at1.set(at, free(at)); return at1.get(at); }, UNKNOWN = "Kural can’t tell where it writes.";
   const check = (v, at, file) => { for (const t of g.fill(v, at).l) for (const s of /\{[^{}]*,/.test(v.t) ? t.split(/\s+/) : [t]) { if (!s || /^[<>]/.test(v.t)) continue; if (/[$`]/.test(s) || (at === null && !path.isAbsolute(expand(s)))) { if (file) continue; return UNKNOWN; } const f = path.resolve(at || "/", expand(s)); if (!free(f)) return `It changes ${home(real(f))}, outside this project.`; } return ""; };
   for (const { w, at, sure, cmd: c, bad, code, inline, file, fed } of g) {
     if (code !== undefined) { if (inline && WRITES.test(code)) for (const m of code.matchAll(/["'`]((?:\/|~|\.\.?[\\/])[^"'`\n]{0,300})["'`]/g)) { const f = path.resolve(at || "/", expand(m[1])); if ((at !== null || path.isAbsolute(expand(m[1]))) && f !== "/" && !free(f)) return `It changes ${home(real(f))}, outside this project.`; } continue; }
     if (c && !done.has(c)) { done.add(c); for (const r of c.redir) if (/>/.test(r.op) && !(r.op === ">&" && /^(\d+|-)$/.test(r.to.t))) { const y = check(r.to, at, file); if (y) return y; } }
     if (bad || !program(w, c, sure) || /^(docker|podman)$/.test(base(c?.w.find((x) => !/^\w+=/.test(x.t))?.t || ""))) continue; const p = base(w[0].t); if (fed && !w.slice(1).some((x) => /^[/~.]/.test(x.t))) continue;
     for (const v of targets(p, w)) { const y = check(v, at, file); if (y) return y; }
-    if (sure && !file && at !== null && !within(at, write) && !free(at) && !/^(cd|pushd|popd|export|set|unset|true|false|:|exit|return|if|then|else|fi|do|done|for|while|case|esac|function|\{|\})$/.test(p) && !w[0].raw && !only(w)) return `It runs in ${home(at)}, outside this project.`;
+    if (sure && !file && at !== null && !here(at) && !/^(cd|pushd|popd|export|set|unset|true|false|:|exit|return|if|then|else|fi|do|done|for|while|case|esac|function|\{|\})$/.test(p) && !w[0].raw && !only(w)) return `It runs in ${home(at)}, outside this project.`;
   }
   return "";
 }

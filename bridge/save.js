@@ -52,6 +52,8 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   const clash = new Map();     // uri -> what is on disk, when it couldn't be merged into his text
   const busy = new Map();      // uri -> the look that is waiting or running
   const asking = new Map();    // uri -> what takes its open question away
+  const overs = new Map();     // uri -> its question is over: answered, and what he chose is done
+  const refused = new Map();   // uri -> the same for a save VS Code just refused
   const reads = new Map();     // uri -> what was on disk when he chose Compare
   const waits = new Map();     // the files whose question waits until he doesn't type any more -> {now(): he wants to save, over: it was answered}
   let typed = 0, gone = false;      // when he last typed, in any file; this window's bridge has ended
@@ -60,7 +62,7 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   const open = () => vscode.workspace.textDocuments.filter((d) => d.uri.scheme === "file");
 
   const mark = () => { const d = vscode.window.activeTextEditor?.document; vscode.commands.executeCommand("setContext", CLASH, !!d && clash.has(key(d))); };
-  function settled(doc) { reads.delete(key(doc)); if (clash.delete(key(doc))) { asking.get(key(doc))?.cancel(); mark(); changed(); if (!doc.isDirty) closeCompares(doc, Date.now() - typed < CALM_MS); } }
+  function settled(doc, answered) { reads.delete(key(doc)); if (clash.delete(key(doc))) { asking.get(key(doc))?.cancel(); mark(); changed(); if (!answered) closeCompares(doc, Date.now() - typed < CALM_MS); } }      // (after his answer the save closes it)
   // one compare for one file, and an answered question leaves none behind
   const title = (doc) => `${name(doc)}: on disk ↔ your unsaved text`;
   const compares = (doc) => (vscode.window.tabGroups?.all || []).flatMap((g) => g.tabs).filter((t) => t.label === title(doc) && t.input?.modified?.toString() === key(doc));
@@ -94,10 +96,10 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   const anew = async (doc) => { await seen(doc, { mtime: 0, size: 0 }); await saves(doc); };
   /** One question for one file, however he came to it. No compare opens by itself: it would take his typing. The one he chose is his to read, without a question over it. */
   async function question(doc, disk, show) {
-    await renew(doc, disk); const k = key(doc), w = waits.get(k);
+    const k = key(doc), stood = asking.has(k); await renew(doc, disk); const w = waits.get(k); if (stood && !asking.has(k)) return overs.get(k);
     if (show && w) { w.now(); return w.over; }
     if (asking.has(k)) return show && ui.own() ? vscode.commands.executeCommand("notifications.showList") : undefined;      // the page's comes by itself: the list would only take the keyboard
-    let over; const asks = new Promise((r) => { over = r; });
+    let over; const asks = new Promise((r) => { over = r; }); overs.set(k, asks);
     try {
       let a; asking.set(k, null);
       try {
@@ -126,8 +128,8 @@ module.exports = (context, { virtual, changed = () => {} }) => {
       const text = a === "Use the file on disk" ? disk : base.has(k) ? merge(base.get(k), await inEditor(doc), disk).text : null;
       if (text !== null && !(await put(doc, await decode(doc, text), version))) return doc.isClosed ? undefined : await question(doc, disk, false);      // he typed just now
       if (!(await seen(doc, now.stat))) return;
-      base.set(k, disk); settled(doc); await saves(doc);
-    } finally { over(); }
+      base.set(k, disk); settled(doc, true); await saves(doc);
+    } finally { over(); if (overs.get(k) === asks) overs.delete(k); }
   }
   /** Asked once for each new text on disk. */
   async function clashes(doc, disk) {
@@ -146,7 +148,7 @@ module.exports = (context, { virtual, changed = () => {} }) => {
     try {
       const version = doc.version, was = base.get(key(doc)), { stat, disk } = await read(doc.uri);
       if (disk === null) return deleted(doc);
-      if (disk === was) { if (clash.has(key(doc)) && (await seen(doc, stat))) settled(doc); return ""; }
+      if (disk === was) { if ((clash.has(key(doc)) || refused.has(key(doc))) && (await seen(doc, stat))) settled(doc); return ""; }      // (refused: only the time of the file is another one, else it would be refused again and again)
       const mine = await inEditor(doc);
       if (was === undefined && disk !== mine) return unsaved;      // never seen as it was read: nothing to compare with, so nothing is done
       const m = disk === mine ? { text: disk, clash: 0 } : merge(was, mine, disk);
@@ -170,9 +172,10 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   async function ask(uri, reason) {
     const doc = typeof uri === "string" ? open().find((d) => key(d) === uri) : vscode.window.activeTextEditor?.document, k = doc && key(doc); if (!doc) return;
     const now = reason > 1 && clash.has(k) ? clash.get(k) : await onDisk(doc.uri).catch(() => undefined);
+    if (overs.has(k) && !asking.has(k)) return overs.get(k);      // he answered while this read: what he chose is being done, it isn't asked twice
     if (now === null) return anew(doc);
     // Kural was started again in between: VS Code still refuses, this bridge has to learn why. Else he could never save, without a word
-    if (!clash.has(k)) { if (!doc.isDirty || now === undefined) return; if (typeof uri !== "string") return saves(doc); clash.set(k, now); mark(); changed(); }
+    if (!clash.has(k)) { if (!doc.isDirty) return; if (now === undefined) throw new Error(`${name(doc)} can’t be read`); /* then VS Code says it */ if (typeof uri !== "string" || (base.has(k) && !(await check(doc)))) return saves(doc); clash.set(k, now); mark(); changed(); }      // (the disk changed in the very moment of the save, elsewhere in the file: both are in the editor now)
     if (reason > 1 && reads.get(k) === clash.get(k) && compares(doc).length) return;
     return question(doc, clash.get(k), !(reason > 1));
   }
@@ -181,7 +184,15 @@ module.exports = (context, { virtual, changed = () => {} }) => {
     vscode.workspace.onDidOpenTextDocument(note), vscode.workspace.onDidSaveTextDocument(note), vscode.workspace.onDidChangeTextDocument((e) => { if (e.document.uri.scheme === "file") typed = Date.now(); note(e.document); }),
     vscode.workspace.onDidCloseTextDocument((d) => { base.delete(key(d)); settled(d); }),
     vscode.window.onDidChangeActiveTextEditor(mark),
-    vscode.commands.registerCommand("kuralBridge.clashSave", ask),
+    vscode.commands.registerCommand("kuralBridge.clashSave", (uri, reason) => {
+      if (typeof uri !== "string") return ask(uri, reason);
+      const p = ask(uri, reason).then(() => overs.get(uri)).finally(() => { if (refused.get(uri) === p) refused.delete(uri); }); refused.set(uri, p); return p;      // (its question may stand already)
+    }),
+    // Closing waits for his answer (scripts/app/package.py): which of these files have a question now (saved: because a save was just refused), and with wait, once all are answered
+    vscode.commands.registerCommand("kuralBridge.clashOver", (l, saved, wait) => {
+      const all = saved ? refused : overs, on = l.filter((k) => all.has(k)); if (!wait) return on;
+      for (const k of on) waits.get(k)?.now(); return Promise.allSettled(on.map((k) => all.get(k))).then(() => on);
+    }),
     // a save that came before the timer looked
     vscode.workspace.onWillSaveTextDocument((e) => {
       const doc = e.document, was = base.get(key(doc)); if (doc.uri.scheme !== "file" || was === undefined) return;

@@ -20,8 +20,8 @@ const NAMED = /credential|secret/i, KEPT = /^\.?(secrets?|credentials?)$/i, CODE
 const TOLD = /\.(md|rst|example|sample|template|dist)$|^(readme|license|\.git(ignore|keep))$/i;
 
 const isSecret = (p) => {
-  // (Windows reads ".env." and ".env " as ".env": so do we, everywhere)
-  const parts = String(p || "").split(/[\\/]/).map((x) => x.replace(/(?<=[^. ])[. ]+$/, "")).filter(Boolean);
+  // (Windows reads ".env.", ".env " and ".env::$DATA" as ".env": so do we, everywhere)
+  const parts = String(p || "").split(/[\\/]/).map((x) => x.replace(/:[^:]*:\$\w+$/, "").replace(/(?<=[^. ])[. ]+$/, "")).filter(Boolean);
   if (!parts.length) return false;
   return parts.some((x) => SECRET_DIRS.has(x.toLowerCase())) || SECRET_FILES.some((re) => re.test(parts.at(-1)))
     || (parts.slice(0, -1).some((x) => KEPT.test(x)) && !CODE.test(parts.at(-1)) && !TOLD.test(parts.at(-1)))

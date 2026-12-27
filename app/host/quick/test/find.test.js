@@ -3,7 +3,7 @@ const test = require("node:test"), assert = require("node:assert/strict"), fs = 
 const { refuse } = require("../find");
 
 test("only reading, inside the project, no secret files", () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-f-"))), other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-o-")));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "kural-f-"))), other = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "kural-o-")));
   for (const f of ["a.js", ".env", "server.pem"]) fs.writeFileSync(path.join(dir, f), "x");
   fs.writeFileSync(path.join(other, "b.js"), "x"); fs.symlinkSync(path.join(other, "b.js"), path.join(dir, "out.js")); fs.symlinkSync(path.join(dir, ".env"), path.join(dir, "notes.txt"));
   const may = (tool, input) => !refuse(tool, input, [dir], dir);

@@ -104,7 +104,7 @@ module.exports = (ctx) => {
   }
   /** Is this folder the top of one of the project's repositories (also one inside a folder, or around it)? */
   async function repository(project, root) {
-    const real = (d) => { try { return fs.realpathSync(d); } catch { return ""; } }, at = real(root); if (!at) return "";
+    const real = (d) => { try { return fs.realpathSync.native(d); } catch { return ""; } }, at = real(root); if (!at) return "";
     for (const r of ctx.areas.projects.get(project)?.repos || []) {
       const d = real(r.dir); if (!d) continue;
       if (at === d || at.startsWith(d + path.sep) || real((await G.where(d))?.top || "") === at) return at;

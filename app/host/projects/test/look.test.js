@@ -12,17 +12,19 @@ test("only https and SSH addresses are cloned", () => {
 
 test("a clone over a stand-in ssh: progress, the folder, and a half clone removed", async () => {
   const root = tmp(), src = path.join(root, "src"), into = path.join(root, "into"), ssh = path.join(root, "ssh.sh");
+  // (the stand-in runs in Git's own sh, on Windows too: a path is /c/... there)
+  const sh = (p) => (process.platform === "win32" ? p.replace(/^([a-z]):/i, (_, d) => `/${d.toLowerCase()}`).replace(/\\/g, "/") : p);
   const g = (...a) => execFileSync("git", ["-C", src, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { stdio: "ignore" });
   fs.mkdirSync(src); g("init", "-q"); fs.writeFileSync(path.join(src, "a.txt"), "hello\n"); g("add", "."); g("commit", "-qm", "a");
   // ssh host "git-upload-pack 'path'": the command runs here; a path with "private" in it is refused
   fs.writeFileSync(ssh, `#!/bin/sh\nfor c; do :; done\ncase "$c" in *private*) echo "Permission denied (publickey)." >&2; exit 255;; esac\nexec sh -c "$c"\n`, { mode: 0o700 });
-  const was = process.env.GIT_SSH_COMMAND; process.env.GIT_SSH_COMMAND = ssh;
+  const was = process.env.GIT_SSH_COMMAND; process.env.GIT_SSH_COMMAND = sh(ssh);
   const seen = [], c = cloner({ set: (k, v) => seen.push(v), no: (why, t) => Object.assign(new Error(t), { why }) });
   try {
-    const r = await c.clone({ url: `git@stand.in:${src}`, into });
+    const r = await c.clone({ url: `git@stand.in:${sh(src)}`, into });
     assert.equal(r.folder, path.join(into, "src")); assert.equal(fs.readFileSync(path.join(r.folder, "a.txt"), "utf8"), "hello\n");
     assert.equal(seen[0].state, "run"); assert.equal(seen.at(-1), null);
-    await assert.rejects(c.clone({ url: `git@stand.in:${src}`, into }), { why: "exists" });
+    await assert.rejects(c.clone({ url: `git@stand.in:${sh(src)}`, into }), { why: "exists" });
     assert.ok(fs.existsSync(path.join(r.folder, "a.txt")), "the folder that was there stays");
     await assert.rejects(c.clone({ url: "git@stand.in:/private/x", into }), /SSH key is not accepted/);
     assert.equal(seen.at(-1).state, "bad"); assert.ok(!fs.existsSync(path.join(into, "x")));

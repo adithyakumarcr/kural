@@ -20,6 +20,8 @@ function takenPort(out) {
   const t = out.join("\n"), why = /EADDRINUSE|address already in use/i; if (!why.test(t)) return 0;
   return +(t.match(/(?:EADDRINUSE|address already in use)[^\n]*?:(\d{2,5})\b/i)?.[1] || t.match(/\bport:?\s*(\d{2,5})\b/i)?.[1] || -1);
 }
+/** cmd.exe has no code of its own for a command that isn't there: 1 or 9009, and it says so in the words of his Windows. */
+const unknown = (code, out, win = WIN) => win && (code === 9009 || (code === 1 && out.length > 1 && /^'[^']+' is not recognized as an internal or external command/.test(out[1])));
 /** "" or the address as the preview may use it: only this computer. */
 function localUrl(u) {
   try { const x = new URL(/^\d+$/.test(u) ? `http://localhost:${u}` : /^https?:\/\//i.test(u) ? u : `http://${u}`); return /^https?:$/.test(x.protocol) && LOCAL.test(x.hostname) && !x.username ? x.href : ""; } catch { return ""; }
@@ -28,8 +30,8 @@ const open1 = (host, port) => new Promise((done) => { const s = net.connect({ ho
 const listening = async (port) => (await open1("127.0.0.1", port)) || (await open1("::1", port));
 
 /** Which process this is, so that a number that was given to another one is never stopped: its start and its command. */
-async function identity(pid) {
-  if (WIN) return null;
+async function identity(pid, { win = WIN, run = execFile } = {}) {
+  if (win) return new Promise((done) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Get-CimInstance Win32_Process -Filter 'ProcessId=${+pid}' | ForEach-Object { $_.CreationDate.ToUniversalTime().ToString('o'); $_.CommandLine }`], { windowsHide: true, timeout: 15000 }, (e, out) => { const [started, ...command] = String(out || "").trim().split(/\r?\n/); done(e || !command.length ? null : { started, command: command.join("\n") }); }));
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8"), boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
     return { started: `${boot} ${stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]}`, command: fs.readFileSync(`/proc/${pid}/cmdline`, "utf8") };
@@ -58,11 +60,16 @@ module.exports = (ctx, model) => {
   const key = (p, a) => `${p} ${a}`;
   // what runs, on disk: a host that is killed cannot stop its apps, the next one does
   const ledger = path.join(ctx.data, "apps-running.json"), running = {};
-  const writeLedger = () => files.writeJson(ledger, running);
+  let unread = 0, again = null; const writeLedger = () => { if (!unread) files.writeJson(ledger, running); };
   const forget = (pid) => { if (running[pid]) { delete running[pid]; writeLedger(); } };
   async function note(child) { const id = child.pid && await identity(child.pid); if (id && child.exitCode === null && child.signalCode === null) { running[child.pid] = id; writeLedger(); } }
   async function killLeftovers() {
-    const old = files.readJson(ledger) || {}, mineNow = [];
+    // It can't be opened now (a virus scanner holds it): it is asked for again, and until then nothing is written over it. After a minute nobody will: it is kept beside its place.
+    let old = {}; const mineNow = [], late = unread; try { old = files.readJson(ledger) || {}; } catch (e) {
+      if (!unread++) ctx.log(`apps: ${e.message}`); if (unread < 20) { if (!stopped) again = setTimeout(() => killLeftovers().catch((x) => ctx.log(`apps: ${x.message}`)), 3000); return; }
+      try { fs.renameSync(ledger, `${ledger}.unread`); } catch { /* it stays */ }
+    }
+    unread = 0;
     for (const [pid, was] of Object.entries(old)) {
       const now = +pid > 1 && await identity(+pid);
       if (now && now.started === was.started && now.command === was.command) mineNow.push({ pid: +pid });
@@ -70,7 +77,7 @@ module.exports = (ctx, model) => {
     for (const c of mineNow) killGroup(c, "SIGTERM");
     for (let i = 0; i < 20 && mineNow.some(groupAlive); i++) await new Promise((r) => setTimeout(r, 100));
     for (const c of mineNow) if (groupAlive(c)) killGroup(c, "SIGKILL");
-    if (Object.keys(old).length) writeLedger();
+    if (late || Object.keys(old).length) writeLedger();
   }
 
   function listOf(p) {
@@ -86,8 +93,8 @@ module.exports = (ctx, model) => {
   const publishNow = () => { timer = null; const all = {}; for (const p of ctx.S.projects) { const l = p.closed ? [] : listOf(p); if (l.length) all[p.id] = l; } if (JSON.stringify(all) !== JSON.stringify(ctx.S.apps)) ctx.set("apps", all); };
   const publish = () => { if (!timer && !stopped) timer = setTimeout(publishNow, 150); };
 
-  const killGroup = (child, sig) => { if (!child?.pid) return; try { if (WIN) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }); else process.kill(-child.pid, sig); } catch { /* gone */ } };
-  const groupAlive = (child) => { if (WIN) return child.exitCode === null; try { process.kill(-child.pid, 0); return true; } catch { return false; } };
+  const killGroup = (child, sig) => { if (!child?.pid) return; try { if (WIN) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); else process.kill(-child.pid, sig); } catch { /* gone */ } };
+  const groupAlive = (child) => { if (WIN && child.exitCode !== undefined) return child.exitCode === null; try { process.kill(WIN ? child.pid : -child.pid, 0); return true; } catch { return false; } };
   // a program that left its group can hold the pipes open for ever: Kural stops listening to it
   const letGo = (c) => { c.stdout?.destroy(); c.stderr?.destroy(); };
   // if the host ends in a hurry, its apps must not stay behind
@@ -172,7 +179,7 @@ module.exports = (ctx, model) => {
     child.on("error", (e) => gone(e.message));
     // close comes when its last words are read, which tell why it ended; something it left running can hold that back, so
     // half a second after the end is enough
-    const why = (code, sig) => (code === 127 ? "The command wasn't found." : sig ? `It was stopped (${sig}).` : `It ended with code ${code}.`);
+    const why = (code, sig) => (code === 127 || unknown(code, l.out) ? "The command wasn't found." : sig ? `It was stopped (${sig}).` : `It ended with code ${code}.`);
     child.on("exit", (code, sig) => setTimeout(() => gone(why(code, sig)), 500));
     child.on("close", (code, sig) => gone(why(code, sig)));
     return {};
@@ -200,7 +207,7 @@ module.exports = (ctx, model) => {
     },
     /** A folder taken out and put back: its command is his again. */
     keep(project, repo, set) { if (!set) return; (mine[project] ||= {})[repo] = set; files.writeJson(file, mine); publishNow(); },
-    async stopAll() { stopped = true; clearTimeout(timer); await Promise.all([...live.keys()].map(halt)); process.off("exit", onExit); },
+    async stopAll() { stopped = true; clearTimeout(timer); clearTimeout(again); await Promise.all([...live.keys()].map(halt)); process.off("exit", onExit); },
   };
 };
-Object.assign(module.exports, { detect, takenPort, addressIn, portIn, localUrl, airplay });
+Object.assign(module.exports, { detect, identity, unknown, takenPort, addressIn, portIn, localUrl, airplay });

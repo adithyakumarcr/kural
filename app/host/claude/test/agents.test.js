@@ -80,3 +80,24 @@ test("on a Mac the folder's name has capitals, and a command is kept from the fi
     assert.equal(g.spares({ id: "two" }, "sed -i '' s/1/3/ One.txt", dir), `one ${file}`); assert.equal(g.spares({ id: "one" }, "rm One.txt", dir), ""); assert.equal(g.mine({ id: "two" }, [path.join(dir, "one.TXT")], true).split(" ")[0], "one");
   } finally { Object.defineProperty(process, "platform", was); }
 });
+test("the host is killed in the middle: the times count up to then, and what an agent had changed is known after Continue", async (t) => {
+  const w = place(t), p = fork(path.join(__dirname, "host-main.js"), [w.data, w.fake, `${w.a},${w.b}`], { silent: true }); ends(w, p); const { id } = await new Promise((r) => p.once("message", r)), one = path.join(w.a, "one.txt");
+  p.send({ name: "chat.send", args: { text: "agents: Seam= write one.txt 1 & run sleep 60" } }); p.once("message", (m) => m.ok || console.error(m.t)); await until(() => fs.existsSync(one), "its file"); await wait(3000);
+  const dead = new Promise((r) => p.once("exit", r)); p.kill("SIGKILL"); await dead; await wait(600); const m = await lead(t, { w }), k = m.chat(id), row = () => k.last("agents").list[0], a = m.chat(row().chat);
+  for (const [what, ms] of [["the answer", k.last("stop").spent], ["the agent", row().ms], ["all agents", k.last("agents").ms], ["its own chat", a.last("stop").spent]]) assert.ok(ms >= 2500 && ms < 15000, `${what}: ${ms} ms`);
+  assert.deepEqual([row().state, row().files, a.last("files").f.map((f) => f[0])], ["stopped", 1, ["a/one.txt"]]); await k.do("goOn"); await k.idle(); assert.equal(row().state, "ok"); assert.equal(row().files, 1); const told = [...m.got(), m.told()].join("\n"); assert.match(told, /Agent "Seam": done after (?!1 s)[^.]*\. It changed a\/one\.txt\./); assert.doesNotMatch(told, /changed no file/);
+});
+test("an agent that was stopped and went on: its report names what it changed before, too", async (t) => {
+  const m = await lead(t); await m.k.send("agents: A= write one.txt 1 & count 90, B= count 3"); await m.up(2); await until(() => m.file("one.txt"), "its file"); await wait(100); await m.call("agents.stop", { chat: m.k.id, agent: m.rows()[0].chat }); await m.k.idle(); await m.of(0).do("goOn"); await m.k.idle(); assert.equal(m.row(0).files, 1); assert.match(m.got().join("\n"), /Agent "A": done[^\n]*It changed a\/one\.txt\./);
+});
+test("an agent gets a second task in the same answer: its line keeps its files, and a change of the same size is no less a change", async (t) => {
+  const m = await lead(t); await m.k.send("agents: A= write one.txt 1, B= count 30"); await until(() => m.row(0)?.state === "ok", "the first"); await m.of(0).send("write one.txt 2"); await until(() => m.of(0).items("me").length > 1 && m.row(0).state === "ok" && m.file("one.txt") === "2\n", "the second"); assert.equal(m.row(0).files, 1);
+  await m.of(0).send("say Nothing to do"); await until(() => m.of(0).last("ans")?.t === "Nothing to do" && m.row(0).state === "ok", "the third"); assert.equal(m.row(0).files, 1); await m.k.idle(); assert.match([...m.got(), m.told()].join("\n"), /Agent "A": done[^\n]*It changed no file/);
+});
+test("the report of a second task names the file that it changed again", async (t) => {
+  const m = await lead(t); await m.k.send("agents: A= write one.txt 1, B= count 12"); await until(() => m.row(0)?.state === "ok", "the first"); await m.of(0).send("write one.txt 2"); await m.k.idle(); assert.match([...m.got(), m.told()].join("\n"), /Agent "A": done[^\n]*It changed a\/one\.txt\./);
+});
+test("a folder reached by a link: a command there is kept from the file of another agent, too", (t) => {
+  const w = place(t), link = path.join(w.base, "way"), file = path.join(w.a, "one.txt"), g = Object.assign(new (require("../agents").Team)({ id: "lead", E: {} }), { live: () => [1], refuse: (x, owner) => owner }); fs.symlinkSync(w.a, link, "junction"); fs.writeFileSync(file, "1\n");
+  assert.equal(g.mine({ id: "one" }, [file], true), ""); assert.equal(g.spares({ id: "two" }, "rm one.txt", link), "one"); assert.equal(g.spares({ id: "two" }, "rm two.txt", link), "");
+});

@@ -53,7 +53,9 @@ module.exports = (ctx, store) => {
   /** No copy, no tool: without what stood there before, nothing can be undone. The engine refuses the tool with this sentence. */
   function noCopy(e, what) { if (e.why) return e; ctx.log(`changes: no copy of ${what}: ${e.stack}`); return ctx.no("copy", `Kural can’t keep a copy of ${what}: ${/^(ENOSPC|EDQUOT|EFBIG)$/.test(e.code) ? "the disk is full" : /^(EACCES|EPERM|EROFS)$/.test(e.code) ? "it has no permission for that" : e.code || e.message}. So nothing was changed.`); }
   async function before({ chat, turn, who = "", paths, tool = "" }) {
-    const id = idOf(chat), project = projectOf(id); if (!project) return; const l = [...new Map((paths || []).map((f) => [f, P().rel(f, project.id)]).filter(([, r]) => r?.project === project.id && r.sub && !/^\.git(\/|$)/.test(r.sub)).map(([f, r]) => [r.path, { ...place(project, r.path), said: f }])).entries()]; if (!l.length) return;
+    const id = idOf(chat), project = projectOf(id); if (!project) return;
+    if (owing.size || project.repos.some((r) => r.missing && (paths || []).some((f) => String(f).startsWith(r.dir + path.sep)))) await P().look?.(); if (owing.size) await sift([...owing]);      // a folder may be back, and what an older write did there is not of this one
+    const l = [...new Map((paths || []).map((f) => [f, P().rel(f, project.id)]).filter(([, r]) => r?.project === project.id && r.sub && !/^\.git(\/|$)/.test(r.sub)).map(([f, r]) => [r.path, { ...place(project, r.path), said: f }])).entries()]; if (!l.length) return;
     // his unsaved text goes to disk first; when it can't, the tool is refused: it would change the file under him
     let saved; try { saved = await P().bridge?.save(project.id, l.map(([, x]) => x.abs)); } catch (e) { ctx.log(`changes: his open text is not saved: ${e.message}`); }
     if (typeof saved === "string") throw ctx.no("unsaved", saved);
@@ -63,19 +65,30 @@ module.exports = (ctx, store) => {
     }
   }
   const waiting = (id) => [...busy.values()].flatMap((s) => [...s]).filter((w) => w.id === id && w.rec);
-  /** A tool ended. sure: it was a second ago, so the change is the tool's. */
-  async function finish(w, u = "") {
-    const k = B.book(w.id), rec = w.rec, x = at(w.id, rec.p); try { const hd = x ? await headOf(x.dir) : "", a = await snap(w.abs); if (a?.d || same(rec.b, a)) { B.over(k, { k: "x", r: rec.r }); return null; } B.over(k, { k: "a", r: rec.r, n: B.next(), a, u, hd }, true); foreign(w.abs, a, w); if (!u) { fresh.set(w.abs, { rec, at: Date.now() }); if (fresh.size > 500) fresh.delete(fresh.keys().next().value); } return rec; } finally { w.let_go(); }
+  const isThere = (dir) => fs.promises.stat(dir).then(() => true, () => false);
+  /** What stands there now, or undefined: its whole repository is gone (a drive, a share), and that says nothing about the file, least of all that it was deleted. */
+  async function seen(abs, p) { return (await snap(abs, { held: true })) || ((await isThere(path.resolve(abs, ...p.split("/").slice(1).map(() => "..")))) ? snap(abs, { held: true }) : undefined); }
+  /** A tool ended. u: why it is not sure that the change is the tool's. on: when its repository is gone the write goes on waiting, for the end of the answer. */
+  async function finish(w, u = "", on = false) {
+    const k = B.book(w.id), rec = w.rec, x = at(w.id, rec.p); let over = true; try { const hd = x ? await headOf(x.dir) : "", a = await seen(w.abs, rec.p); if (a === undefined) { over = !on; return null; } if (a?.d || same(rec.b, a)) { B.over(k, { k: "x", r: rec.r }); return null; } B.over(k, { k: "a", r: rec.r, n: B.next(), a, u, hd }, true); foreign(w.abs, a, w); if (!u) { fresh.set(w.abs, { rec, at: Date.now() }); if (fresh.size > 500) fresh.delete(fresh.keys().next().value); } return rec; } finally { if (over) w.let_go(); }
   }
   /** again: his own hooks (a formatter) ran after the tool. What they wrote belongs to it, unless somebody else wrote there in between. */
   async function after({ chat, turn, who = "", paths, again }) {
     const id = idOf(chat), project = projectOf(id), hit = []; if (!project) return;
-    if (again) { for (const f of new Set(paths || [])) { const p = P().rel(f, project.id)?.path, x = p && at(id, p), w = x && fresh.get(x.abs), rec = w?.rec; if (!rec || (rec.by || "") !== who || rec.p !== p || String(rec.turn) !== String(turn) || !openRecs(B.book(id)).includes(rec)) continue; const a = await snap(x.abs).catch(() => undefined); if (fresh.get(x.abs) !== w || a === undefined || a?.d || same(a, rec.a)) continue; const n = B.next(), k = B.book(id); B.over(k, { k: "r", n, at: Date.now(), turn, tool: rec.tool, p, b: rec.a, a, u: Date.now() - w.at > QUICK ? "cmd" : "", hd: rec.hd, ...(who ? { by: who } : {}) }); foreign(x.abs, a, null); hit.push(p); } if (hit.length) await touched(id, hit); return; }
-    for (const f of new Set(paths || [])) { const r = P().rel(f, project.id), w = waiting(id).filter((y) => (y.who || "") === who && (y.said === f /* its folder may count as missing for a moment */ || (r && y.rec.p === r.path)) && String(y.rec.turn) === String(turn)).sort((a, b) => a.rec.r - b.rec.r)[0]; if (w) { const rec = await finish(w); if (rec) hit.push(rec.p); } } if (hit.length) await touched(id, hit); return hit;
+    if (again) { for (const f of new Set(paths || [])) { const p = P().rel(f, project.id)?.path, x = p && at(id, p), w = x && fresh.get(x.abs), rec = w?.rec; if (!rec || (rec.by || "") !== who || rec.p !== p || String(rec.turn) !== String(turn) || !openRecs(B.book(id)).includes(rec)) continue; const a = await seen(x.abs, p).catch(() => undefined); if (fresh.get(x.abs) !== w || a === undefined || a?.d || same(a, rec.a)) continue; const n = B.next(), k = B.book(id); B.over(k, { k: "r", n, at: Date.now(), turn, tool: rec.tool, p, b: rec.a, a, u: Date.now() - w.at > QUICK ? "cmd" : "", hd: rec.hd, ...(who ? { by: who } : {}) }); foreign(x.abs, a, null); hit.push(p); } if (hit.length) await touched(id, hit); return; }
+    for (const f of new Set(paths || [])) { const r = P().rel(f, project.id), w = waiting(id).filter((y) => (y.who || "") === who && (y.said === f /* its folder may count as missing for a moment */ || (r && y.rec.p === r.path)) && String(y.rec.turn) === String(turn)).sort((a, b) => a.rec.r - b.rec.r)[0]; if (w) { const rec = await finish(w, "", true); if (rec) hit.push(rec.p); } } if (hit.length) await touched(id, hit); return hit;
   }
   /** Tools of an answer that is over and never said "after". What changed right after the start was the tool. */
   async function closeOpen(id, cut, who) { const hit = [], end = (w, u) => finish(w, u).then((r) => { if (r) hit.push(r.p); }, (e) => ctx.log(`changes: ${w.rec.p}: ${e.message}`)); for (const w of waiting(id)) { if (who && w.who !== who) continue; let u = cut; if (!u) try { const st = await fs.promises.stat(w.abs); if (st.mtimeMs - w.rec.at > QUICK) u = "cut"; } catch { /* the file is gone */ } await end(w, u); }
-    for (const rec of B.book(id).recs.filter((r) => r.st === "wait" && (!who || r.by === who))) { const x = at(id, rec.p); if (x) await end({ id, rec, abs: x.abs, let_go() {} }, "cut"); } return hit; }          // the disk was full when they ended
+    for (const rec of B.book(id).recs.filter((r) => r.st === "wait" && (!who || r.by === who))) { const x = at(id, rec.p); if (x) await end({ id, rec, abs: x.abs, let_go() {} }, "cut"); if (rec.st === "wait") owing.add(id); } return hit; }          // the disk was full when they ended
+  /** Writes whose end nobody could see: the answer was over, and the repository was gone or the file could not be read. */
+  const owing = new Set(), unseen = (id) => (owing.has(id) ? B.book(id).recs.filter((r) => r.st === "wait" && !r.of && !waiting(id).some((w) => w.rec === r)) : []);
+  /** They are ended once it is there again. Then the answer gets its line about the files. */
+  async function settle(id) {
+    const hit = []; for (const rec of unseen(id)) { const x = at(id, rec.p); if (x && !(await away(id, rec.p))) try { if (rec.st === "wait" && await finish({ id, rec, abs: x.abs, let_go() {} }, "cut")) hit.push(rec); } catch (e) { ctx.log(`changes: ${rec.p}: ${e.message}`); } } if (!unseen(id).length) owing.delete(id); if (!hit.length) return;
+    setImmediate(async () => { try { await touched(id, hit.map((r) => r.p)); const c = ctx.chats.get(id), k = B.book(id); for (const r of hit) if (c && k.ended.has(String(r.turn)) && !c.items.some((i) => i.k === "files" && String(i.turn) === String(r.turn))) { const f = numbers(k, (y) => String(y.turn) === String(r.turn)); if (f.length) ctx.chats.add(c, { k: "files", f, turn: r.turn }); } } catch (e) { ctx.log(`changes ${id}: ${e.message}`); } });
+  }
+  ctx.on("state", (k) => { if (k === "projects") for (const id of owing) if (B.alive(id)) sift(id).catch((e) => ctx.log(`changes ${id}: ${e.message}`)); else owing.delete(id); });
 
   // ---------- before and after a command: it can write anywhere, so all repositories are compared
   const headOf = G.head;
@@ -112,7 +125,7 @@ module.exports = (ctx, store) => {
   const INNER = 40;
   async function inside(dirs, name, dir, l) { await many(l.slice(0, INNER), async (p) => { const key = `${name}/${p}`, d = path.join(dir, p); if (Object.keys(dirs).length >= 2 * INNER) return; const x = await look(d).catch((e) => { if (e.copy) throw e; return null; }); if (x?.git && !x.pre) { dirs[key] = { ...x, dir: d }; await inside(dirs, key, d, x.inner); } }, 8); }
   async function bashBefore({ chat, turn, who = "", cwd = "", command = "" }) {
-    const id = idOf(chat), project = projectOf(id); if (!project) return null; const n = B.next(), signs = new Map(), t = { id, who, turn, n, cwd, command, signs, at: Date.now(), over: new Map(), his: new Set(), dirs: {}, two: false, file: path.join(B.dir(id), `command-${n}.json`) }; early.add(t);
+    const id = idOf(chat), project = projectOf(id); if (!project) return null; const n = B.next(), signs = new Map(), t = { id, who, turn, n, cwd: cwd && real(cwd) /* as the files are named, not by a link or a short name of Windows */, command, signs, at: Date.now(), over: new Map(), his: new Set(), dirs: {}, two: false, file: path.join(B.dir(id), `command-${n}.json`) }; early.add(t);
     try { await Promise.all(project.repos.map(async (r) => { const dir = real(r.dir); if (!fs.existsSync(dir)) return; const x = await look(dir, true).catch((e) => { if (e.copy) throw e; ctx.log(`changes: ${r.id}: ${e.message}`); return null; }); if (!x) return signs.set(r.id, ""); t.dirs[r.id] = { ...x, dir }; await inside(t.dirs, r.id, dir, x.inner); }));
     for (const [at, d] of Object.entries(t.dirs)) signs.set(at, G.sign(d.dir)); /* with the repositories inside them */
       fs.writeFileSync(t.file, JSON.stringify({ id, who, turn, n, at: t.at, dirs: t.dirs }), { mode: 0o600 }); } catch (e) { fs.rmSync(t.file, { force: true }); throw noCopy(e, "the files of this project"); } finally { early.delete(t); }
@@ -157,7 +170,7 @@ module.exports = (ctx, store) => {
   async function compare(t, u) {
     const k = B.book(t.id), hit = []; if (!B.alive(t.id)) return hit;
     for (const [repo, was] of Object.entries(t.dirs)) {
-      const { dir, pre } = was, others = [...tokens.values()].filter((o) => o !== t && o.id === t.id && !o.done), now = await look(dir).catch((e) => { if (e.copy) throw e; return null; }); if (!now) continue; const moved = was.git && now.git && was.head !== now.head, all = [...new Set([...Object.keys(was.files), ...Object.keys(now.files)])].filter((s) => !/(^|\/)\.git(\/|$)/.test(s)), diff = [];
+      const { dir, pre } = was, others = [...tokens.values()].filter((o) => o !== t && o.id === t.id && !o.done), now = await look(dir).catch((e) => { if (e.copy) throw e; return null; }); if (!now) continue; const gone = !(await isThere(dir)), moved = was.git && now.git && was.head !== now.head, all = [...new Set([...Object.keys(was.files), ...Object.keys(now.files)])].filter((s) => !/(^|\/)\.git(\/|$)/.test(s)), diff = [];
       if (was.git && was.head) await ahead(all.filter((s) => !Object.hasOwn(was.files, s)).map((sub) => ({ dir, sub })), was.head);      // two programs for each file were most of the time of a command that changed hundreds
       if (moved && now.head) await ahead(all.map((sub) => ({ dir, sub })), now.head);
       for (const sub of all) {
@@ -171,7 +184,7 @@ module.exports = (ctx, store) => {
       for (const o of new_.values()) for (const p of o.cf) { const x = at(t.id, p); if (x?.dir === dir && was.git) { if (!old.has(p)) old.set(p, new Set(textOf(await inGit(dir, was.head, pre + x.sub).catch(() => null)))); for (const y of old.get(p)) o.l.delete(y); } }      // what Git has there is safe
       if (!u) for (const [sub, o] of new_) { if (from.has(sub) || !o.whole) continue; const known = new Set(); for (const p of o.cf) { const x = at(t.id, p); if (!x) continue; for (const y of hooks.written(x.abs, none, memo)) known.add(y); } const l = [...o.l].filter((y) => y.trim() && !known.has(y.endsWith("\n") ? y : y + "\n")); if (l.some(PLAIN) || l.length > 2) from.set(sub, l); }
       for (const d of diff) {
-        let sure = u || (d.two ? "two" : from.has(d.sub) ? "own" : (t.long || named(t, d.abs, dir)) && ![t, ...others].some((o) => writes(o.command, o.cwd, d.abs)) ? "cmd" : ""); if (!d.b && d.a && !Object.hasOwn(was.files, d.sub)) { const st = await fs.promises.lstat(d.abs).catch(() => null); if (st?.birthtimeMs && st.birthtimeMs < t.at - 1000) { if (rules) continue; if (!left) sure ||= "cut"; } }   // it was there before, only hidden by .gitignore: his file
+        let sure = u || (gone ? "cut" /* deleted by the command, or a drive that went away: undone when the folder is there again, after a question */ : d.two ? "two" : from.has(d.sub) ? "own" : (t.long || named(t, d.abs, dir)) && ![t, ...others].some((o) => writes(o.command, o.cwd, d.abs)) ? "cmd" : ""); if (!d.b && d.a && !Object.hasOwn(was.files, d.sub)) { const st = await fs.promises.lstat(d.abs).catch(() => null); if (st?.birthtimeMs && st.birthtimeMs < t.at - 1000) { if (rules) continue; if (!left) sure ||= "cut"; } }   // it was there before, only hidden by .gitignore: his file
         const n = B.next(); B.over(k, { k: "r", n, at: t.at, turn: t.turn, tool: "Bash", p: `${repo}/${d.sub}`, b: d.b, a: d.a, ...(d.ex ? { ex: d.ex } : {}), u: sure, hd: now.head, ...(from?.has(d.sub) ? { hl: store.ofText([...new Set(from.get(d.sub))].map((x) => (x.endsWith("\n") ? x : x + "\n")).join("")) } : {}), ...(new_.get(d.sub)?.l.size ? { cr: store.ofText([...new_.get(d.sub).l].map((x) => (x.endsWith("\n") ? x : x + "\n")).join("")), cf: new_.get(d.sub).cf } : {}), ...(t.who ? { by: t.who } : {}) }); foreign(d.abs, d.a, t); hit.push(`${repo}/${d.sub}`);
       }
     }
@@ -351,6 +364,7 @@ module.exports = (ctx, store) => {
   const perhaps = (abs) => (maybe.has(abs) ? ` Perhaps it is ${maybe.get(abs).join(" or ")} now.` : "");
   /** For several chats at once each file is looked at once: what is found is the same whoever asks. */
   async function siftAll(ids, only) {
+    for (const id of ids) if (owing.has(id) && meta(id)) await settle(id);
     ids = ids.filter((id) => meta(id) && openRecs(B.book(id)).length); for (const id of new Map(ids.map((id) => [meta(id).project, id])).values()) await follow(id).catch((e) => ctx.log(`follow: ${e.message}`));
     const files = new Map(); for (const id of ids) if (meta(id)) for (const r of openRecs(B.book(id))) { const x = (!only || only.has(r.p)) && at(id, r.p); if (x) files.set(x.abs, [id, r.p]); } await ahead([...files].map(([abs, [id, p]]) => ({ abs, ...at(id, p) }))); for (const [abs, [id, p]] of files) await siftFile(id, abs, p);
   }
@@ -520,5 +534,5 @@ module.exports = (ctx, store) => {
   async function goOn(id, files, from, to) { const ok = []; for (const f of files) { const x = at(id, f.p); if (!x) continue; const now = await snap(x.abs).catch(() => undefined); if (same(now, f[to]) || (now !== undefined && same(now, f[from]) && await store.write(x.abs, f[from], f[to], path.join(x.dir, ".git")).catch(() => false))) ok.push(f.p); } return ok; }
   function used() { const u = new Set(); for (const top of ["chats", "deleted"]) { let l = []; try { l = fs.readdirSync(path.join(ctx.data, top)); } catch { continue; } for (const d of l) for (const f of fs.readdirSync(path.join(ctx.data, top, d))) if (/^(changes\.jsonl|command-\d+\.json)$/.test(f)) for (const h of fs.readFileSync(path.join(ctx.data, top, d, f), "utf8").match(/\b[0-9a-f]{64}\b/g) || []) u.add(h); } return u; }
 
-  return { B, nameOf, hooks, first, calm, writing, place, realOf, tell, away, at, meta, projectOf, alone, hold, free, foreign, before, after, bashBefore, bashAfter, turnEnd, agentFiles, recover, steps, openOf, openRecs, without, past, sweep, put, lineOf, apart, beneath, buried, sift, below, others, own, folded, stands, over, dropped, tale, told, plain, added, textOf, alien, takeOut, isShut, asGit: (abs, now) => inHead.has(abs) && same(inHead.get(abs), now), view, perhaps, diffOf, numbers, did, lastUndo, took, items, marks, touched, inGit, base, look, rested: () => rest, stop() { over_ = true; for (const t of later.values()) clearTimeout(t); later.clear(); } };
+  return { B, nameOf, unseen, hooks, first, calm, writing, place, realOf, tell, away, at, meta, projectOf, alone, hold, free, foreign, before, after, bashBefore, bashAfter, turnEnd, agentFiles, recover, steps, openOf, openRecs, without, past, sweep, put, lineOf, apart, beneath, buried, sift, below, others, own, folded, stands, over, dropped, tale, told, plain, added, textOf, alien, takeOut, isShut, asGit: (abs, now) => inHead.has(abs) && same(inHead.get(abs), now), view, perhaps, diffOf, numbers, did, lastUndo, took, items, marks, touched, inGit, base, look, rested: () => rest, stop() { over_ = true; for (const t of later.values()) clearTimeout(t); later.clear(); } };
 };

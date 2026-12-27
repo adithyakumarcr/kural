@@ -3,7 +3,7 @@
 // files may take a second). When one differs there is a new card (chat.js), as tester D found: the script was changed under the open card.
 // What changes later than that meets the guard: a grant counts for the machines of the card (grants.js).
 const crypto = require("crypto"), fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
-const { noted, note } = require("./policy/scripts"), { real } = require("./policy/paths");
+const { noted, note } = require("./policy/scripts"), { real } = require("./policy/paths"), { gitExe } = require("./find");
 const hash = (...l) => { const h = crypto.createHash("sha256"); for (const x of l) h.update(x ?? "-").update("\0"); return h.digest("hex"); }, NONE = hash(null);
 /** The whole file: what an edit replaces. Of a very big one only its size and its time. */
 function body(f) { try { const s = fs.statSync(f); return !s.isFile() ? "no file" : s.size > 32 << 20 ? `${s.size} ${s.mtimeMs}` : hash(fs.readFileSync(f)); } catch { return "none"; } }
@@ -11,13 +11,13 @@ function body(f) { try { const s = fs.statSync(f); return !s.isFile() ? "no file
 const own = () => { const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" }; for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|OBJECT_DIRECTORY)$/.test(k)) delete env[k]; return env; };
 /** What a commit would take, and the branches that the command names. As text of the index: a mere `git status` in his terminal writes the file anew. */
 function git(dir, command) {
-  const env = own(), ask = (...a) => { try { return execFileSync("git", [`--git-dir=${dir}`, "-c", "core.fsmonitor=false", ...a], { cwd: dir, env, timeout: 3000, maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString(); } catch { return "?"; } };
+  const env = own(), ask = (...a) => { try { return execFileSync(gitExe(), [`--git-dir=${dir}`, "-c", "core.fsmonitor=false", ...a], { cwd: dir, env, timeout: 3000, maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString(); } catch { return "?"; } };
   const refs = ask("for-each-ref", "--format=%(HEAD) %(objectname) %(refname:short)").split("\n").filter((l) => l[0] === "*" || command.includes(l.slice(l.indexOf(" ", 2) + 1) || "\0")); return hash(ask("rev-parse", "HEAD"), refs.join("\n"), ask("ls-files", "-s"));
 }
 /** "git commit -am", "git add … && git commit": what stands in the folder goes in, not what was in the index (tester 3D7). all: files that Git doesn't know yet, too. */
 const TAKES = /\bcommit\b[^\n;&|]*\s-(?:-all\b|[a-zA-Z]*a)/, ADDS = /\b(?:add|stage)\b[^]*\bcommit\b/;
 function folder(dir, all) {
-  let l = []; try { l = execFileSync("git", ["-c", "core.fsmonitor=false", "status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=dirty", `--untracked-files=${all ? "all" : "no"}`], { cwd: dir, env: own(), timeout: 3000, maxBuffer: 16 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString().split("\0").filter(Boolean).map((x) => path.join(dir, x.slice(3))); } catch { return new Map([[dir, "?"]]); }
+  let l = []; try { l = execFileSync(gitExe(), ["-c", "core.fsmonitor=false", "status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=dirty", `--untracked-files=${all ? "all" : "no"}`], { cwd: dir, env: own(), timeout: 3000, maxBuffer: 16 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString().split("\0").filter(Boolean).map((x) => path.join(dir, x.slice(3))); } catch { return new Map([[dir, "?"]]); }
   let left = 64 << 20; return new Map(l.map((f, i) => { let s = null; try { s = fs.lstatSync(f); } catch { return [f, "none"]; } if (s.isSymbolicLink()) return [f, hash(fs.readlinkSync(f))]; left -= s.size; return [f, i < 500 && left > 0 ? body(f) : `${s.size} ${s.mtimeMs}`]; }));
 }
 /** judge(): the policy's verdict. file: the one a file tool works on (whole path). edits: it changes that file. */

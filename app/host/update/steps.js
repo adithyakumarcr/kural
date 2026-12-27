@@ -80,6 +80,7 @@ function run({ platform = process.platform, env = process.env, name, text, dir, 
   // (a file, not `sh -c`: the app's folder stands in it, and `pgrep -f` would find the script itself)
   // Never in Kural's own folder: on Windows Kural runs in it, and a folder in which a program runs can't be renamed by the setup
   const o = { detached: true, stdio: [stdin, "ignore", "ignore"], env: clean, windowsHide: true, cwd: win ? path.dirname(dir) : "/" };
-  const p = win ? start("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", file], o) : start("/bin/sh", [file], o); p.on?.("error", () => {}); p.unref?.(); return p;
+  // Windows: PowerShell runs nothing without a console, and a program that outlives its parent has none (nodejs/node#51018). `start` gives it one, small and then hidden.
+  const p = win ? start(env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"start "" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${file}""`], { ...o, windowsVerbatimArguments: true }) : start("/bin/sh", [file], o); p.on?.("error", () => {}); p.unref?.(); return p;
 }
 module.exports = { place, another, linux, mac, windows, write, run };

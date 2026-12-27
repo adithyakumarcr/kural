@@ -4,7 +4,7 @@
 // translate them at every start, 0.4 s. What is there stays: a second start fetches only what is missing, a half file goes on where it stopped.
 // KURAL_VOICE_PYTHON and KURAL_VOICE_MODELS point at a ready environment (development, tests).
 const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process");
-const { FILES, uvOf, PYTHON } = require("./files"), { download, isOffline, TooBig } = require("./net"), { killTree } = require("../claude/killtree");
+const { FILES, uvOf, PYTHON } = require("./files"), { download, isOffline, TooBig } = require("./net"), { killTree } = require("../claude/killtree"), { again } = require("../core/files");
 
 const LOCK = path.join(__dirname, "helper", "requirements.lock"), WIN = process.platform === "win32";
 // Python and its packages: bytes fetched (added up), bytes on the disk while it installs, and what must stay free. Linux is measured; on a Mac the
@@ -47,23 +47,24 @@ module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = ()
 
   /** One file, checked. A wrong one is deleted and fetched once more from the start. */
   async function one(f, to, { signal, on }) {
-    for (let again = false; ; again = true) {
+    for (let twice = false; ; twice = true) {
       fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 }); const part = `${to}.part`;
       try { await download(f.url, part, { size: f.size, signal, onProgress: on }); } catch (e) { if (!(e instanceof TooBig)) throw e; fs.rmSync(part, { force: true }); }
-      if ((!f.size || sizeOf(part) === f.size) && await hash(part).catch(() => "") === f.sha256) { fs.renameSync(part, to); return; }
-      fs.rmSync(part, { force: true }); if (again) throw Object.assign(new Error(path.basename(to)), { code: "WRONG" });
+      if ((!f.size || sizeOf(part) === f.size) && await hash(part).catch(() => "") === f.sha256) { again(() => fs.renameSync(part, to)); return; }
+      fs.rmSync(part, { force: true }); if (twice) throw Object.assign(new Error(path.basename(to)), { code: "WRONG" });
     }
   }
   const base = uv?.size || 17e6, arrived = () => { const n = weight(path.join(dir, "cache")) + weight(path.join(dir, "python")); return n ? base + Math.min(PACKAGES - base, n * ((PACKAGES - base) / UNPACKED)) : fs.existsSync(path.join(dir, "uv")) ? base : 0; };
   async function python({ signal, on }) {
     const u = uv, box = path.join(dir, "uv"), bin = path.join(box, WIN ? "uv.exe" : "uv"), pack = path.join(dir, u.file), e = { env: await tools(uvEnv(), signal) };
-    if (!fs.existsSync(bin)) { await one(u, pack, { signal, on }); fs.rmSync(box, { recursive: true, force: true }); fs.mkdirSync(box, { recursive: true, mode: 0o700 }); await run("tar", ["-xf", pack, "-C", box, ...(u.file.endsWith(".zip") ? [] : ["--strip-components=1"])], signal); fs.rmSync(pack, { force: true }); }
+    if (!fs.existsSync(bin)) { await one(u, pack, { signal, on }); fs.rmSync(box, { recursive: true, force: true }); fs.mkdirSync(box, { recursive: true, mode: 0o700 }); await run(platform === "win32" ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe") : "tar", /* (the tar of Git Bash knows no .zip) */ ["-xf", pack, "-C", box, ...(u.file.endsWith(".zip") ? [] : ["--strip-components=1"])], signal); fs.rmSync(pack, { force: true }); }
     const watch = setInterval(() => on(arrived() || base), 500);
     try {
       await run(bin, ["python", "install", PYTHON], signal, e); fs.rmSync(venv, { recursive: true, force: true });
       await run(bin, ["venv", "--quiet", "--python", PYTHON, "--managed-python", venv], signal, e); await run(bin, ["pip", "install", "--quiet", "--compile-bytecode", "--python", py, "--require-hashes", "-r", LOCK], signal, e);
     } finally { clearInterval(watch); }
-    fs.writeFileSync(mark, lock()); fs.rmSync(path.join(dir, "cache"), { recursive: true, force: true }); fs.rmSync(box, { recursive: true, force: true }); fs.rmSync(path.join(dir, "tools"), { recursive: true, force: true });
+    const held = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 };      // (Windows: uv.exe has only just ended)
+    fs.writeFileSync(mark, lock()); fs.rmSync(path.join(dir, "cache"), held); fs.rmSync(box, held); fs.rmSync(path.join(dir, "tools"), { recursive: true, force: true });
   }
   /** Bytes still to fetch: half files and what uv has already count as here. */
   const missing = () => (have() ? 0 : (packed() ? 0 : PACKAGES - arrived()) + files.reduce((n, f) => n + (good(f) || sizeOf(at(f)) === f.size ? 0 : f.size - Math.min(f.size, Math.max(0, sizeOf(`${at(f)}.part`)))), 0));

@@ -5,7 +5,10 @@ const WIN = process.platform === "win32", TOOLS = ["run_command", "read_file", "
 const no = (text) => ({ text, isError: true }), GONE = "This chat does not work on that computer any more.";
 
 /** What Claude reads of a command. */
-function words(r, secs) { return [r.timedOut ? `Stopped after ${secs} s (timeout).` : `Exit code ${r.code}.`, r.stdout && `Output:\n${r.stdout}${r.cut ? "\n(cut: there was more)" : ""}`, r.stderr && `Errors:\n${r.stderr}`, !r.stdout && !r.stderr && "(no output)"].filter(Boolean).join("\n"); }
+/** A command that a signal ended has 128 and its number as the exit code, and not every shell says which one that was (a job's end is told by the shell, not by the command). Not 129: Git ends so after an option it doesn't know. */
+const SIGNALS = { 130: "Interrupted", 131: "Quit", 132: "Illegal instruction", 134: "Aborted", 135: "Bus error", 136: "Floating point exception", 137: "Killed", 139: "Segmentation fault", 141: "Broken pipe", 143: "Terminated" };
+const exit = (r) => { const s = SIGNALS[r.code]; return `Exit code ${r.code}${s && !String(r.stderr).toLowerCase().includes(s.toLowerCase()) ? `: ${s}` : ""}`; };
+function words(r, secs) { return [r.timedOut ? `Stopped after ${secs} s (timeout).` : `${exit(r)}.`, r.stdout && `Output:\n${r.stdout}${r.cut ? "\n(cut: there was more)" : ""}`, r.stderr && `Errors:\n${r.stderr}`, !r.stdout && !r.stderr && "(no output)"].filter(Boolean).join("\n"); }
 
 module.exports = (ssh, { find, state = () => {}, log = () => {} }) => {
   const chats = new Map(); let server = null, sock = "", tmp = "", ready = null;
@@ -28,7 +31,7 @@ module.exports = (ssh, { find, state = () => {}, log = () => {} }) => {
     if (signal.aborted || y.stopped) return end({ ok: false, stopped: true }, "Stopped: the user stopped it, or the chat does not work on this computer any more."); if (y.code === 124) y.timedOut = true;      // `timeout` there ended it
     if (y.missing || (y.code === 255 && !y.stdout) || (y.code === null && !y.stdout)) { const e = explain(y); if (y.code === 255) state(s.device, e); return end({ ok: false, why: e.t }, `Nothing was reached: ${e.t}`); } state(s.device, { state: "ok", t: null });
     const good = y.code === 0, lines = `${y.stdout}${y.stderr ? `${y.stdout && !y.stdout.endsWith("\n") ? "\n" : ""}${y.stderr}` : ""}`;
-    if (tool === "run_command") return end({ ok: good, out: lines, why: y.timedOut ? `Stopped after ${secs} s` : good ? "" : `Exit code ${y.code}` }, words(y, secs)); if (!good) return end({ ok: false, why: y.stderr }, y.stderr || "It didn’t work.");
+    if (tool === "run_command") return end({ ok: good, out: lines, why: y.timedOut ? `Stopped after ${secs} s` : good ? "" : exit(y) }, words(y, secs)); if (!good) return end({ ok: false, why: y.stderr }, y.stderr || "It didn’t work.");
     return end({ ok: true }, tool === "write_file" ? `Wrote ${file} (${Buffer.byteLength(text)} bytes).` : (y.stdout || "(empty)") + (y.cut ? "\n(cut: there was more)" : ""));
   }
   return {

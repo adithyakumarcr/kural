@@ -98,7 +98,7 @@ module.exports = (o = {}, log = () => {}) => {
   async function start() {
     const bin = program(); if (!bin) return false;
     const u = new URL(base()), app = opener(bin, u);      // a Mac's app: then its icon is in the menu bar, and he can quit it there
-    try { (app ? spawn(app[0], app[1], { detached: true, stdio: "ignore" }) : spawn(bin, ["serve"], { detached: true, stdio: "ignore", env: { ...process.env, OLLAMA_HOST: u.host } })).on("error", (e) => log(`tab: ${e.message}`)).unref(); } catch (e) { log(`tab: ${e.message}`); return false; }
+    try { (app ? spawn(app[0], app[1], { detached: true, stdio: "ignore" }) : spawn(bin, ["serve"], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, OLLAMA_HOST: u.host } })).on("error", (e) => log(`tab: ${e.message}`)).unref(); } catch (e) { log(`tab: ${e.message}`); return false; }
     for (let i = 0; i < 50; i++) { await new Promise((r) => setTimeout(r, 200)); if ((await look()).state !== "stopped") return true; }
     return false;
   }
@@ -107,7 +107,7 @@ module.exports = (o = {}, log = () => {}) => {
     const set = o.vram ?? process.env.KURAL_TEST_VRAM;
     if (set !== undefined) return Promise.resolve(Number(set) >= ROOM);
     if (process.platform === "darwin") return Promise.resolve(apple(process.arch, os.totalmem()));
-    return new Promise((done) => execFile("nvidia-smi", ["--query-gpu=memory.free", "--format=csv,noheader,nounits"], { timeout: 3000 }, (e, out) => done(!e && Math.max(...String(out).trim().split("\n").map(Number)) >= ROOM)));
+    return new Promise((done) => execFile("nvidia-smi", ["--query-gpu=memory.free", "--format=csv,noheader,nounits"], { timeout: 3000, windowsHide: true }, (e, out) => done(!e && Math.max(...String(out).trim().split("\n").map(Number)) >= ROOM)));
   }
   return { look, complete, warm, unload, pull, start, roomy, stop: () => current?.abort() };
 };

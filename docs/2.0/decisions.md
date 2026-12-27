@@ -144,7 +144,8 @@ No new features. What was decided while repairing:
 | Closing | Asks also when a part of a chat can't be saved. A command that doesn't listen is ended before Kural goes. A server or a browser a chat started on purpose goes on |
 | A host that hangs | The page keeps what he typed and sent in its own store until the host has it |
 | A push that was cut off | "doesn't know if this was pushed"; Kural looks at the server's branch by itself for 10 minutes |
-| A file of Kural that can't be opened | An important one: Kural doesn't start with an empty copy, says which file, and starts by itself once it can be read. A small one (usage, limits, models, the updater's note) counts as not there |
-| A folder that is away | Undo looks once more before it says so. The end of a write is recorded all the same |
-| Installed by MacPorts, and sqlite3 | Known programs: no robot card |
+| A file of Kural that can't be opened | An important one: Kural doesn't start with an empty copy, says which file, and starts by itself once it can be read. A small one (usage, limits, models, the updater's note) counts as not there. The lists of what ran before (commands, servers, addresses) don't keep it from starting either: they are read later and never written over unread |
+| A folder that is away | Undo looks once more before it says so. A write that ends while its folder is really away goes on waiting: the chat did not delete the file. It is recorded once the folder is back ("perhaps not all of it is from this chat"), and until then Undo says that the folder is away. A whole folder without Git that went away while a command ran counts as deleted, with that same mark: once the folder is there again, Undo brings back what was in it |
+| Installed by MacPorts, and sqlite3 | Known programs: no robot card. /opt/local counts only on a Mac. What sqlite3, psql, mysql, vim, tar and others like them give to a shell inside them is judged like a command, also from a file or a heredoc; an encoded text asks. So is what ssh, scp and sftp start here themselves (ProxyCommand) |
+| A command on another computer that a signal ended | Its exit code comes with the name ("Exit code 139: Segmentation fault") |
 | `release-2.*` branches | GitHub builds and tests them on all systems, and never releases from them |

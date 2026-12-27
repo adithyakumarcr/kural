@@ -7,8 +7,8 @@
 // Behind it stands the last barrier, at the connection itself (barrier.c, barrier.js): it stops a program that opens one by itself, however it was
 // started. His own terminals have neither.
 const fs = require("fs"), os = require("os"), path = require("path"), net = require("net"), crypto = require("crypto"), files = require("../core/files"), { settled } = require("../core/path");
-const { library, works, makeBarrier } = require("./barrier"), { reaches, hosts, BOX, BOXES, GUARDED: NAMES } = require("./policy/far"), { changesMain } = require("./policy/main"), { MOVES, execPath, harmless } = require("./guard-git"), makeGrant = require("./grants").grant, WIN = process.platform === "win32", GIT = ["git", "gh", "glab"];
-const q = (t) => `'${String(t).replace(/'/g, "'\\''")}'`, sh = (p) => (WIN ? p.replace(/^([A-Za-z]):/, (m, d) => `/${d.toLowerCase()}`).replace(/\\/g, "/") : p);
+const { library, works, makeBarrier } = require("./barrier"), { reaches, hosts, BOX, BOXES, GUARDED: NAMES } = require("./policy/far"), { changesMain } = require("./policy/main"), { unix } = require("./policy/paths"), { gitExe } = require("./find"), { MOVES, execPath, harmless } = require("./guard-git"), makeGrant = require("./grants").grant, WIN = process.platform === "win32", GIT = ["git", "gh", "glab"];
+const q = (t) => `'${String(t).replace(/'/g, "'\\''")}'`, sh = unix;
 
 module.exports = (ctx, { repos = () => [], stopped = () => {}, ran = () => {}, reach = async () => false, claude = () => 0, whose = () => "", lib: from = path.join(__dirname, "barrier.so"), test = false, PATH: given = "", temp = [os.tmpdir(), "/tmp"] } = {}) => {
   const dir = path.join(ctx.data, "guard"), bin = path.join(dir, "bin"), core = path.join(dir, "git"), envFile = path.join(dir, "env.sh"), grants = new Map(), open = new Set(); const barrier = makeBarrier(ctx, { repos }); let lib = "", libTmp = "", server = null, sock = "", tmp = "", ready = null, over = false, theGit = { quick: [], exec: "", git: "" };
@@ -58,7 +58,7 @@ module.exports = (ctx, { repos = () => [], stopped = () => {}, ran = () => {}, r
       const w = words([...set, ...args]), why = reaches(prog, w); if (!why) return null; const to = hosts(prog, w); if (!may("far", w)) return { far: why, to }; ran(chat, { prog, to, grant: id }); return null;
     }
     let why = "", ours = ""; if (prog !== "git") why = args[0] === "pr" || args[0] === "mr" ? changesMain([prog, ...args.slice(0, 40)].map((t) => q(String(t).slice(0, 8000))).join(" "), cwd) : args.some((t) => /\/merges?\b|\/git\/refs|mergePullRequest|updateRef/.test(t)) ? "It may change the main branch on the server." : "";
-    else { let n = 0; const l = call.args.map((t) => t.slice(0, 8000)).filter((t) => (n += t.length + 3) < 1e5 || /(^|[:/+])(main|master|trunk)$/.test(t)); why = changesMain([prog, ...(gitDir ? [`--git-dir=${gitDir}`] : []), ...l].map(q).join(" "), cwd); if (why) ours = harmless({ args: call.args, cwd, gitDir, env }, { git: theGit.git || "git", mine: repos(), temp }); }
+    else { let n = 0; const l = call.args.map((t) => t.slice(0, 8000)).filter((t) => (n += t.length + 3) < 1e5 || /(^|[:/+])(main|master|trunk)$/.test(t)); why = changesMain([prog, ...(gitDir ? [`--git-dir=${gitDir}`] : []), ...l].map(q).join(" "), cwd); if (why) ours = harmless({ args: call.args, cwd, gitDir, env }, { git: theGit.git || gitExe(), mine: repos(), temp }); }
     return why && !ours && !may("main") ? { main: why } : null;
   }
   const say = (prog, v) => `Kural stopped ${prog}. ${v.far || v.main} ${v.far ? "A person must confirm that first" : "The user must say yes to that first"}, on a card that shows the command: run it directly, as a command of its own, not from a script or a function. Or run the same command once more: then Kural asks for all of it.`;

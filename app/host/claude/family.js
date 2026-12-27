@@ -2,7 +2,7 @@
 // is the command or came from it. Then their children, and what else is in their session (a server that went its own way). Found BEFORE the
 // command is ended: afterwards nobody knows any more whose child was whose. Windows ends the whole tree by itself (Claude Code uses taskkill).
 const fs = require("fs"), { execFile } = require("child_process");
-const run = (p, a) => new Promise((ok) => execFile(p, a, { timeout: 3000, maxBuffer: 8 << 20 }, (e, out) => ok(String(out || ""))));
+const run = (p, a) => new Promise((ok) => execFile(p, a, { timeout: process.platform === "win32" ? 15000 : 3000, maxBuffer: 8 << 20, windowsHide: true }, (e, out) => ok(String(out || ""))));
 /** [{pid, up, sid, at}] at: when it started, so that a number that was given again is not taken for it. */
 async function all() {
   if (process.platform === "linux") return fs.readdirSync("/proc").filter((n) => /^\d+$/.test(n)).flatMap((n) => { try { const s = fs.readFileSync(`/proc/${n}/stat`, "utf8"), f = s.slice(s.lastIndexOf(")") + 2).split(" "); return f[0] === "Z" ? [] : [{ pid: +n, up: +f[1], sid: +f[3], at: f[19] }]; } catch { return []; } });

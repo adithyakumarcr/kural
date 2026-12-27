@@ -13,6 +13,11 @@ test("what waited and what was typed after it go into the box together; what the
   makeKept().draft("c", { text: "older" }, 1); assert.equal(makeKept().back("c", { items: [], dn: 2, draft: { text: "the host's own" } }), null, "a newer draft of the host stays");
   full = 1e5; makeKept().draft("c", { text: "words", chips: [{ k: "image", data: "x".repeat(3e5) }, { k: "file", t: "a" }] }); full = 0; assert.deepEqual(stored().c.draft, { text: "words", chips: [{ k: "file", t: "a" }], dn: 0 }, "too big for the store: the words count"); delete disk["kural.kept"];
 });
+test("a chat is deleted: its words go too, also those of the window before, and a send that fails after that keeps nothing; brought back it is as every chat", async () => {
+  const at = Date.now(), k = makeKept(); for (const id of ["c", "d"]) { k.draft(id, { text: "secret" }); k.sent(id, { key: "1", t: "secret", chips: [], at }); }
+  k.gone("c"); assert.deepEqual(Object.keys(stored()), ["d"]); k.draft("c", { text: "secret" }); k.sent("c", { key: "2", t: "secret", chips: [], at }); assert.deepEqual(Object.keys(stored()), ["d"]);
+  const next = makeKept(); next.gone("d"); assert.deepEqual(disk, {}); assert.equal(next.back("d", { items: [] }), null); next.draft("d", { text: "new" }); assert.equal(stored().d.draft.text, "new"); delete disk["kural.kept"];
+});
 test("once the host is late the page keeps his newest words at once: what it takes at the last moment is never replaced by older ones", async () => {
   const { createDrafts } = await import("../src/core/drafts.js"); let text = "hel"; const host = [], d = createDrafts({ kept: makeKept(), send: (id, x) => (host.push(x.text), new Promise(() => {})) }), type = (t) => { text = t; d.changed("c", () => ({ text, chips: [] })); };
   type("hel"); await wait(750); assert.equal(stored().c.draft.text, "hel"); type("hello world"); await until(() => host.length === 2); assert.equal(makeKept().back("c", { items: [], draft: { text: host[1], chips: [] } }).text, "hello world"); delete disk["kural.kept"];
@@ -25,6 +30,7 @@ test("closed while the host hung: the words are in the box again and with the ho
   window.kural = { frame: { on: no, call: async () => ({ ok: true }) } }; S.app = true; A.boot(); heard.forEach((f) => f({ data: "kural-host", ports: [port1] })); await until(() => S.ready); await until(() => h.ctx.chats.get(b).draft.text === "lost before"); await until(() => !disk["kural.kept"]);
   await A.openChat(a); hang = true; A.setDraft(S.open[a], "my mess"); await wait(300); A.setDraft(S.open[a], "my message"); A.send(S.open[a], "my message"); await until(() => stored()[a]?.sent); assert.deepEqual([stored()[a].sent.map((m) => m.t), stored()[a].draft], [["my message"], undefined]); await wait(500); assert.equal(stored()[a].draft, undefined, "the words of before are in the message: not a second time");
   A.setDraft(S.open[a], "and this"); await until(() => stored()[a].draft?.text === "and this"); hang = false; for (const go of held.splice(0)) go(); await until(() => !disk["kural.kept"]); assert.equal(S.open[a].items.filter((i) => i.t === "my message").length, 1); assert.equal(h.ctx.chats.get(a).draft.text, "and this");
+  hang = true; A.setDraft(S.open[b], "for nobody"); await until(() => stored()[b]?.draft); A.onEvent("chat.gone", { id: b }); assert.equal(stored()[b], undefined, "the chat is deleted"); hang = false; for (const go of held.splice(0)) go();
   // what stays after an Undo has a way back: as long as every way back
   const real = globalThis.setTimeout, l = []; await A.undoFiles(S.open[a], {}); globalThis.setTimeout = (f, ms) => (l.push(ms), 0); A.toast("Line 1 stays", no); A.toast("Line 1 stays"); globalThis.setTimeout = real; assert.deepEqual(l, [30000, 8000]); await h.close();
 });

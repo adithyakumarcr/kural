@@ -1,5 +1,5 @@
 // Review 5, 25, 41: whose lines are these, when a command ran and somebody else worked at the same time?
-const test = require("node:test"), assert = require("node:assert/strict"), { start, git, why, fs, path } = require("./kit"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const test = require("node:test"), assert = require("node:assert/strict"), { start, git, why, tmp, fs, path } = require("./kit"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const files = async (w, c) => Object.fromEntries((await w.of(c)).files.map((f) => [f.path, f])), commit = (w, c, o = {}) => w.H["commit.run"]({ id: c, branch: "feature/x", what: "commit", msgs: {}, repos: ["api"], ...o }), shown = (w, f, b = "feature/x") => git(w.dir("api"), "show", `${b}:${f}`);
 const HIS = { "a.js": "const a = 1;\nconst b = 2;\n", "old.js": "const old = 1;\n", "gen.js": "const gen = 1;\n" };
 
@@ -33,4 +33,7 @@ test("41: an edit that never ends doesn't hold the command for ever, and then no
 test("his formatter runs after the tool: its lines belong to the edit, unless he saved the file in between", async () => {
   const w = await start({ api: HIS }), c = w.chat("Edit"), again = (t, f) => w.C.after({ chat: c, turn: t, paths: [w.abs(f)], tool: "Edit", again: true }), t = await w.edit(c, { "api/a.js": "const a=1\n" }); w.write("api/a.js", "const a = 1;\n"); await again(t, "api/a.js"); let f = await files(w, c); assert.equal(f["api/a.js"].his, false); assert.equal((await w.of(c)).mine.length, 0);
   await again(t, "api/a.js"); await again(t, "api/old.js"); await w.undo(c); assert.equal(w.read("api/a.js"), HIS["a.js"]); const t2 = await w.edit(c, { "api/gen.js": "const gen=2\n" }); w.write("api/gen.js", "const gen=2\nconst his = 1;\n"); w.said("api/gen.js"); await again(t2, "api/gen.js"); await w.undo(c); assert.match(w.read("api/gen.js"), /his/); await w.close();
+});
+test("a command that begins in the folder by another name of it, a link or a short name of Windows: its words still say which file", async () => {
+  const w = await start({ api: HIS }), c = w.chat("Format"), link = path.join(tmp(), "link"); fs.symlinkSync(w.top, link, "junction"); const k = await w.C.bashBefore({ chat: c, turn: "t", cwd: link, command: "npx prettier --write api" }); await wait(3150); w.write("api/gen.js", "const gen = 1\n"); await w.C.bashAfter(k); assert.equal((await files(w, c))["api/gen.js"].why, undefined); await w.close();
 });

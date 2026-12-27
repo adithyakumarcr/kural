@@ -11,7 +11,7 @@ module.exports = (send) => {
       if (token?.isCancellationRequested) return Promise.resolve(null);
       const a = ++n;
       return new Promise((done) => {
-        let sub = null; const t = setTimeout(() => settle(a, { ok: false, t: "Kural didn’t answer." }), ms);
+        let sub = null; const t = setTimeout(() => { if (name === "ui") send("ui.end", { a }); settle(a, { ok: false, t: "Kural didn’t answer." }); }, ms);      // (the page's question goes: VS Code asks it now)
         waiting.set(a, (v) => { clearTimeout(t); sub?.dispose(); done(v); });
         if (more) hears.set(a, more);
         if (!send(name, { ...args, a })) return settle(a, { ok: false, t: "Kural isn’t connected." });

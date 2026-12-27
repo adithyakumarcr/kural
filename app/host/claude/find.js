@@ -21,6 +21,12 @@ function bash({ win = WIN, env = process.env, is = there } = {}) {
   if (!win) return ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash", "/bin/sh"].find(is) || ""; const p = path.win32, own = env.CLAUDE_CODE_GIT_BASH_PATH, dirs = String(env.PATH || env.Path || "").split(";").filter((d) => d && is(p.join(d, "git.exe")));
   return [...(own ? [own] : []), ...[p.join(env.ProgramFiles || "C:\\Program Files", "Git"), ...(env.LOCALAPPDATA ? [p.join(env.LOCALAPPDATA, "Programs", "Git")] : []), ...dirs.flatMap((d) => [p.dirname(d), p.dirname(p.dirname(d)), p.join(p.dirname(d), "apps", "git", "current")])].map((d) => p.join(d, "bin", "bash.exe"))].find(is) || "";
 }
+/** Git for a question Kural asks inside a repository. By its whole path on Windows: a bare name is looked for in the folder it is started in first, and a
+ *  repository can bring a git.exe. After PATH the places of its setup: PATH is the old one when he installs it while Kural runs. */
+function gitExe({ win = WIN, env = process.env, is = there } = {}) {
+  if (!win) return "git"; const p = path.win32, l = [...String(env.PATH || env.Path || "").split(";").filter((d) => p.isAbsolute(d)), ...[p.join(env.ProgramFiles || "C:\\Program Files", "Git"), ...(env.LOCALAPPDATA ? [p.join(env.LOCALAPPDATA, "Programs", "Git")] : [])].map((d) => p.join(d, "cmd"))].map((d) => p.join(d, "git.exe"));
+  return l.find(is) || l.at(-1);
+}
 /** Started from a terminal inside Claude Code, that session's variables would leak into ours. Only those that choose the login stay. */
 function cleanEnv(more) {
   const env = { ...process.env };
@@ -29,4 +35,4 @@ function cleanEnv(more) {
   if (WIN) { const b = bash(); if (b) env.CLAUDE_CODE_GIT_BASH_PATH = b; }
   return { ...env, ...more };
 }
-module.exports = { findClaude, askShell, cleanEnv, bash, NEEDS, WIN };
+module.exports = { findClaude, askShell, cleanEnv, bash, gitExe, NEEDS, WIN };

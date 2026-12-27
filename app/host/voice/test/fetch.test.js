@@ -33,8 +33,13 @@ test("ten voices, every file with its size and hash, from the two known places",
 });
 
 // Mac and Windows from here: the platform is told
+test("Windows: its own tar opens the .zip, not the one of Git Bash, and a file that the virus scanner still reads is no failure", async (t) => {
+  const x = await setup(t, { platform: "win32", exec: async (f) => { first ||= f; throw new Error("enough"); } }), was = fs.renameSync, system = Object.getOwnPropertyDescriptor(process, "platform"); let first = "", held = 3; t.after(() => { fs.renameSync = was; Object.defineProperty(process, "platform", system); });
+  Object.defineProperty(process, "platform", { ...system, value: "win32" }); fs.renameSync = (a, b) => { if (held-- > 0) throw Object.assign(new Error("held"), { code: "EPERM" }); return was(a, b); };
+  await assert.rejects(x.s.get()); assert.match(first, /System32.tar\.exe$/); assert.ok(held < 0);
+});
 test("a Mac older than macOS 14 hears it before anything is fetched", async (t) => { const x = await setup(t, { platform: "darwin", release: "22.6.0" }); await assert.rejects(x.s.get(), { message: "Voice needs macOS 14 or newer." }); assert.equal(x.asked.length, 0); });
-test("a Mac without Apple's developer tools: uv finds a tool that does nothing, not the one that opens Apple's window", async (t) => {
+test("a Mac without Apple's developer tools: uv finds a tool that does nothing, not the one that opens Apple's window", { skip: process.platform === "win32" && "a file has no right to be run there" }, async (t) => {
   for (const have of [false, true]) {
     const paths = [], x = await setup(t, { platform: "darwin", release: "23.0.0", exec: async (f, args, more) => { if (args[0] === "-p") { if (!have) throw new Error("no tools"); return; }
       if (path.basename(f) === "uv") { const d = (more.env.PATH || "/none").split(":")[0], tool = path.join(d, "install_name_tool"); paths.push(fs.existsSync(tool) ? fs.statSync(tool).mode & 0o111 : 0); if (args[0] === "pip") assert.ok(args.includes("--compile-bytecode")); }

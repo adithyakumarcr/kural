@@ -1,15 +1,15 @@
 // Git for reading and for commits that never touch the user's files. His hooks and his settings count (projects/git.js switches
 // them off, it only reads). Never: add -A, commit -a, checkout, stash, worktree prune, push --force.
-const fs = require("fs"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process"), { gitPath, noGit, quiet } = require("../projects/git"), { junk, breath } = require("../core/files");
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process"), { gitPath, noGit, quiet } = require("../projects/git"), { junk, breath } = require("../core/files"), { killTree } = require("../claude/killtree");
 
 /** Our environment without what a Git around us would leave in it, and without anything that could ask. */
 function envOf(more = {}) {
   const e = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_OPTIONAL_LOCKS: "0", GIT_EDITOR: ":", LC_ALL: process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8" /* (one that every Mac has) */ }; for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"]) delete e[k]; return { ...e, ...more };
 }
-/** Any program: {code, out: Buffer, err: text}. Never rejects. The whole group goes when the time is over. */
+/** Any program: {code, out: Buffer, err: text}. Never rejects. Everything it started goes with it when the time is over (on Windows git.exe itself only starts the real one, which would go on and hold the answer). */
 function program(cmd, args, { cwd, env, input, ms = 60000, max = 256 << 20 } = {}) {
   return new Promise((done) => {
-    const out = []; let err = "", n = 0, over = "", t = null; const p = spawn(cmd, args, { cwd, env: envOf(env), windowsHide: true, detached: process.platform !== "win32" }), end = (why) => { over ||= why; try { process.platform === "win32" ? p.kill() : process.kill(-p.pid, "SIGKILL"); } catch { /* gone */ } };
+    const out = []; let err = "", n = 0, over = "", t = null; const p = spawn(cmd, args, { cwd, env: envOf(env), windowsHide: true, detached: process.platform !== "win32" }), end = (why) => { over ||= why; try { process.platform === "win32" ? killTree(p) : process.kill(-p.pid, "SIGKILL"); } catch { /* gone */ } };
     t = setTimeout(() => end("It took too long."), ms); p.on("error", (e) => { clearTimeout(t); done({ code: 127, out: Buffer.alloc(0), err: e.message }); }); p.stdin.on("error", () => {}); p.stdin.end(input);
     p.stdout.on("data", (d) => { n += d.length; n > max ? end("Too much output.") : out.push(d); }); p.stderr.on("data", (d) => { if (err.length < 1e6) err += d; }); p.on("close", (code) => { clearTimeout(t); done({ code: over ? 1 : code ?? 1, out: Buffer.concat(out), err: over ? `${err}\n${over}` : err }); });
   });
@@ -37,6 +37,8 @@ const mark = (f) => { try { const s = fs.statSync(f, { bigint: true }); return `
 function own(dir) {
   try { for (let d = dir, up; ; d = up) { const f = path.join(d, ".git"), st = fs.statSync(f, { throwIfNoEntry: false }), git = st && (st.isFile() ? path.resolve(d, fs.readFileSync(f, "utf8").replace(/^gitdir:\s*/, "").trim()) : f); if (git && fs.existsSync(path.join(git, "HEAD"))) { let common = git; try { common = path.resolve(git, fs.readFileSync(path.join(git, "commondir"), "utf8").trim()); } catch (e) { if (e.code !== "ENOENT") return null; } return { git, common }; } if ((up = path.dirname(d)) === d) return null; } } catch { return null; }
 }
+/** The branch this folder stands on, as Git's own file says it, "" for none. undefined: no repository, or one that keeps it in another way. */
+function stands(dir) { const o = own(dir); if (o && !fs.existsSync(path.join(o.common, "reftable"))) try { return /^ref: refs\/heads\/(.*)$/.exec(fs.readFileSync(path.join(o.git, "HEAD"), "utf8").trim())?.[1] || ""; } catch { /* nobody can say */ } }
 /** What says that a commit, a branch, a fetch, a push or the index moved: Git's own files, and the folders its branches stand in (each new branch file is written beside the old one). */
 function sign(dir) {
   const o = own(dir); if (!o) return ""; const l = []; for (const f of ["HEAD", "index", "FETCH_HEAD", "MERGE_HEAD", "logs/HEAD"]) l.push(mark(path.join(o.git, f))); for (const f of ["packed-refs", "config"]) l.push(mark(path.join(o.common, f)));
@@ -59,7 +61,7 @@ const sure = new Set(), commits = new Map() /* a commit that is there stays ther
   const v = ref(dir, name), key = `${v} ${trusted(dir)} ${name} ${dir}`; if (v !== undefined && sure.has(key)) return v;
   const r = await maybe(dir, ["rev-parse", "--verify", "-q", `${name}^{commit}`]); if (v !== undefined && r === v) { sure.add(key); if (sure.size > 5000) sure.delete(sure.values().next().value); } if (hash && r === name) { commits.set(`${name} ${dir}`, hash); if (commits.size > 20000) commits.delete(commits.keys().next().value); } return r;
 }
-async function where1(dir) { const t = await maybe(dir, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix"]); if (!t) return null; const [top, gitDir, pre = ""] = t.split("\n"); if (pre && !(await run(top, ["check-ignore", "-q", "--", pre])).code) return null; return { top, gitDir, pre }; }
+async function where1(dir) { const t = await maybe(dir, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix"]); if (!t) return null; const [top, gitDir, pre = ""] = t.split("\n"); if (pre && !(await run(top, ["check-ignore", "-q", "--", pre])).code) return null; return { top: path.normalize(top), gitDir: path.normalize(gitDir), pre }; }      // (Git for Windows writes C:/Users)
 const head = (dir) => commitOf(dir, "HEAD"), branch = (dir) => maybe(dir, ["symbolic-ref", "-q", "--short", "HEAD"]), tip = commitOf;
 async function status(dir, pre) { const r = await run(dir, ["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", ...(trusted(dir) ? [] : ["--ignore-submodules=all"]), "--", "."]); if (r.code) throw new Error(r.err); return r.out.toString().split("\0").filter((l) => l && !(l.startsWith("??") && junk(l.slice(3)))).map((l) => l.slice(3)).filter((p) => p.startsWith(pre)).map((p) => p.slice(pre.length)); }
 /** Paths under `dir` that are changed or not in Git yet, relative to dir. */
@@ -120,4 +122,4 @@ const pairs = new Map(), short = (dir) => { const o = own(dir); return !o || fs.
   const key = /^[0-9a-f]{40,64} [0-9a-f]{40,64}$/.test(`${a} ${b}`) && `${a} ${b} ${dir}`; if (key && pairs.has(key)) return pairs.get(key); if (key && a === b) return true;
   const { code } = await run(dir, ["merge-base", "--is-ancestor", a, b]); if (key && code < 2 && (!code || !short(dir))) { pairs.set(key, !code); if (pairs.size > 20000) pairs.delete(pairs.keys().next().value); } return !code;
 }
-module.exports = { sign, entriesOf, blobs, past, inside, guards, trusted, inLinks, strange, around, program, run, git, maybe, where, head, branch, tip, changed, middle, main, entry, sizeOf, envOf };
+module.exports = { sign, stands, entriesOf, blobs, past, inside, guards, trusted, inLinks, strange, around, program, run, git, maybe, where, head, branch, tip, changed, middle, main, entry, sizeOf, envOf };

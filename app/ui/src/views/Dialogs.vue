@@ -1,8 +1,8 @@
 <script setup>
 // The few things that need an answer before anything happens: a new project, and Auto the first time.
-import { computed, nextTick, ref, watch } from "vue"; import { S } from "../core/store.js"; import * as A from "../core/actions.js"; import * as PC from "../core/computers.js"; import Clone from "./Clone.vue"; import TabCard from "../core/TabCard.vue"; import { card } from "../core/tabcard.js"; import { AIS, aiOf } from "../core/ais.js";
+import { computed, nextTick, ref, watch } from "vue"; import { S } from "../core/store.js"; import * as A from "../core/actions.js"; import * as PC from "../core/computers.js"; import { meant } from "../core/asks.js"; import Clone from "./Clone.vue"; import TabCard from "../core/TabCard.vue"; import { card } from "../core/tabcard.js"; import { AIS, aiOf } from "../core/ais.js";
 const root = ref(null), path = ref(""), busy = ref(false);
-watch(() => S.dialog, async (d) => { path.value = ""; busy.value = false; if (d) { await nextTick(); first(); } });
+watch(() => S.dialog, async (d) => { path.value = ""; busy.value = false; since = performance.now(); if (d) { await nextTick(); first(); } }); let since = 0;
 const first = () => (root.value?.querySelector("input,[autofocus]") || root.value?.querySelector("button"))?.focus();
 const close = () => { if (S.dialog?.name === "trust") A.trustSeen(S.dialog.project); else if (S.dialog?.name === "tab" && !S.tab?.job) A.act("tab.do", { what: "no" }); S.dialog = null; };
 // the faster Tab completion: in the middle of the window when he asked for it (the sparkle's menu, the title bar's button)
@@ -35,11 +35,13 @@ const useFolder = () => { const { project: id, repo, dir } = S.dialog; close(); 
 const still = () => { const { id } = S.dialog; close(); A.act("device.set", { id, set: { moves: false } }); }, onto = (d) => { const pid = S.dialog.project; close(); PC.terminal(d, pid); };
 // signing out of an AI ends its program's login, also in his terminal
 const busyChats = computed(() => Object.values(S.chats).filter((c) => !c.parent && (c.status === "run" || c.status === "ask") && aiOf(c.model) === S.dialog?.ai).length), signOut = () => { const { ai } = S.dialog; close(); A.act("ai.signOut", { ai }); };
+// a box came while he typed: that key presses none of its buttons
+const early = (e) => { if (e.key !== "Escape" && e.target.matches("button") && !meant(e, performance.now() - since, true)) { e.preventDefault(); e.stopPropagation(); } };
 // the keyboard stays inside
 const trap = (e) => { if (e.key !== "Tab") return; const l = [...root.value.querySelectorAll("button:not(:disabled),input")], i = l.indexOf(document.activeElement), n = (i + (e.shiftKey ? -1 : 1) + l.length) % l.length; e.preventDefault(); l[n]?.focus(); };
 </script>
 <template>
-  <div v-if="S.dialog" class="veil" @mousedown.self.prevent="S.dialog.name !== 'trust' && close()"><div ref="root" class="dlg" :class="{ wide: S.dialog.name === 'chip' && !S.dialog.secret }" role="dialog" aria-modal="true" aria-labelledby="dlg-h" @keydown="trap" @keydown.esc.stop.prevent="close">
+  <div v-if="S.dialog" class="veil" @mousedown.self.prevent="S.dialog.name !== 'trust' && close()"><div ref="root" class="dlg" :class="{ wide: S.dialog.name === 'chip' && !S.dialog.secret }" role="dialog" aria-modal="true" aria-labelledby="dlg-h" @keydown.capture="early" @keydown="trap" @keydown.esc.stop.prevent="close">
     <template v-if="S.dialog.name === 'tab'"><h2 id="dlg-h" class="t16">Tab completion</h2><p v-if="tabCard" class="s2 tabc"><TabCard :card="tabCard" big @done="done"><button v-if="S.tab?.job" type="button" class="btn q" autofocus @click="close">Close, keep downloading</button></TabCard></p><p v-else class="s2">Looking for Ollama...</p></template>
     <template v-else-if="S.dialog.name === 'project'"><h2 id="dlg-h" class="t16">New project</h2><p class="s2">A folder, or a folder that holds several repos. Your files stay where they are.</p>
       <form class="do" @submit.prevent="add(path.trim())"><input v-model="path" class="field grow" placeholder="/path/of/the/folder" aria-label="Path of the folder" spellcheck="false" /><button class="btn p" :disabled="busy || !path.trim()">Add</button><button type="button" class="btn q" @click="close">Cancel</button></form></template>

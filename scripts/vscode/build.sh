@@ -167,6 +167,6 @@ fi
 if [ "$PLATFORM" = win32-x64 ]; then
   [ -f "$BUILT/VSCodium.exe" ] && [ -f "$BUILT/resources/app/package.json" ] || die "$BUILT has no VSCodium.exe and resources/app"
 fi
-rm -rf "$OUT" && mkdir -p "$(dirname "$OUT")" && mv "$BUILT" "$OUT"
+rm -rf "$OUT" && mkdir -p "$(dirname "$OUT")" && move "$BUILT" "$OUT"
 echo "$want_build" > "$BUILD_STAMP"
 echo "Built $PLATFORM in $(( ($(date +%s) - START) / 60 )) min: $OUT ($(du -sh "$OUT" | awk '{print $1}'))"

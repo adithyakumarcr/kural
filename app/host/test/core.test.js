@@ -45,7 +45,7 @@ test("the same on a Mac and on Windows, where the system is asked when that proc
 test("a chat with big pictures in the draft stays small on disk and can be opened; one that can't be read is not called gone", async () => {
   const data = dir(); let h = await createHost({ data, areas: [], log() {} }); const c = h.ctx.chats.create({ title: "Big" }), f = path.join(data, "chats", c.id, "events.jsonl"), big = "x".repeat(2.8e6); let most = 0;
   for (let i = 0; i < 40; i++) { h.ctx.chats.set(c.id, { draft: { text: `t${i}`, chips: [{ k: "pic", data: big }] } }); most = Math.max(most, fs.statSync(f).size); } assert.ok(most < 15e6, String(most)); await h.close();
-  h = await createHost({ data, areas: [], log() {} }); assert.equal(h.ctx.chats.get(c.id).draft.text, "t39"); await h.close(); fs.chmodSync(f, 0); h = await createHost({ data, areas: [], log() {} }); if (process.getuid()) assert.throws(() => h.ctx.chats.get(c.id), /could not be read/); assert.equal(h.ctx.S.chats[c.id].title, "Big"); await h.close();
+  h = await createHost({ data, areas: [], log() {} }); assert.equal(h.ctx.chats.get(c.id).draft.text, "t39"); await h.close(); if (process.getuid) fs.chmodSync(f, 0); h = await createHost({ data, areas: [], log() {} }); if (process.getuid?.()) assert.throws(() => h.ctx.chats.get(c.id), /could not be read/); assert.equal(h.ctx.S.chats[c.id].title, "Big"); await h.close();
 });
 test("a full disk: nothing is half written, the text comes later", async () => {
   const data = dir(); let h = await createHost({ data, areas: [], log() {} }); const c = h.ctx.chats.create({ title: "Full" }), a = h.ctx.chats.add(c, { k: "ans", t: "", live: true }), real = fs.writeFileSync;

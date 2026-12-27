@@ -64,7 +64,7 @@ async function extensions(o, dir, off = new Set(), step = () => {}, stopped = ()
     const have = read()?.find((e) => e?.identifier?.id?.toLowerCase() === x.id.toLowerCase()), to = path.join(dir, x.name);
     if (!have || newer(x.version, have.version)) try {
       // beside it first, then renamed: a stop half way leaves no half extension
-      if (!fs.existsSync(to)) { const tmp = `${to}.importing`; fs.rmSync(tmp, { recursive: true, force: true }); await fs.promises.cp(x.folder, tmp, { recursive: true, verbatimSymlinks: true }); fs.renameSync(tmp, to); }
+      if (!fs.existsSync(to)) { const tmp = `${to}.importing`; fs.rmSync(tmp, { recursive: true, force: true }); await fs.promises.cp(x.folder, tmp, { recursive: true, verbatimSymlinks: true }); files.again(() => fs.renameSync(tmp, to)); }
       added.push({ ...x.entry, location: { $mid: 1, path: process.platform === "win32" ? `/${to.replace(/\\/g, "/")}` : to, scheme: "file" }, relativeLocation: x.name }); n++;
     } catch (e) { fs.rmSync(`${to}.importing`, { recursive: true, force: true }); failed.push(`${x.id} (${why(e)})`); full = why(e) !== e.message; }
     step(i + 1, theirs.length, x.id);

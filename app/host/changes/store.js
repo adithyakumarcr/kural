@@ -18,12 +18,12 @@ module.exports = (data, git = async () => "git") => {
   const get = (s) => { if (!s?.h) return Buffer.alloc(0); let b = null; try { b = fs.readFileSync(blob(s.h)); } catch (e) { if (e.code !== "ENOENT") throw e; } if (!b || (s.z !== undefined && b.length !== s.z)) throw Object.assign(new Error("Kural’s copy of this file is damaged. Nothing was written."), { why: "copy" }); return b; }, text = (s) => get(s).toString("latin1");
   const sigOf = (st) => `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`, isBin = (b) => b.subarray(0, 8000).includes(0);
   const make = (buf, m, more = {}) => ({ h: put(buf), m, z: buf.length, ...(isBin(buf) ? { b: 1 } : {}), ...more }), ofText = (t, m = 0o644) => make(Buffer.from(t, "latin1"), m);
-  /** What stands at a place now. light: only size and times (there are too many files to keep them all). */
-  async function snap(file, { safe = false, light = false } = {}) {
+  /** What stands at a place now. light: only size and times (there are too many files to keep them all). held: on Windows a file that somebody has open for himself is waited for. */
+  async function snap(file, { safe = false, light = false, held = safe } = {}) {
     let st; try { st = await fsp.lstat(file, { bigint: true }); } catch (e) { if (e.code === "ENOENT" || e.code === "ENOTDIR") return null; throw e; }
     const m = Number(st.mode & 0o777n), z = Number(st.size), sig = sigOf(st); if (st.isSymbolicLink()) { const buf = Buffer.from(await fsp.readlink(file)); return { h: put(buf), m: 0o777, z: buf.length, l: 1 }; }
     if (!st.isFile() || z > BIG || light) return { x: 1, m, z, sig, ...(st.isFile() ? {} : { d: 1 }) };
-    const old = seen.get(file); if (old?.sig === sig && fs.statSync(blob(old.s.h), { throwIfNoEntry: false })?.size === old.s.z) return old.s; const buf = await fsp.readFile(file), s = { h: put(buf, safe), m, z: buf.length, ...(isBin(buf) ? { b: 1 } : {}) };
+    const old = seen.get(file); if (old?.sig === sig && fs.statSync(blob(old.s.h), { throwIfNoEntry: false })?.size === old.s.z) return old.s; const read = () => fsp.readFile(file), buf = await (held ? againSoon(read) : read()), s = { h: put(buf, safe), m, z: buf.length, ...(isBin(buf) ? { b: 1 } : {}) };
     // a file that was written this very moment can change again within the same tick of the clock: not remembered
     if (Date.now() - Number(st.mtimeMs) > 50 && buf.length === z) { seen.set(file, { sig, s }); if (seen.size > 20000) seen.delete(seen.keys().next().value); } return s;
   }

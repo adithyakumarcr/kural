@@ -49,12 +49,14 @@ module.exports = (ctx, store, L) => {
    * only: these records, for a redo.
    */
   async function undo({ id, paths, item, force = false, since = false, only }, click) {
-    ctx.chats.need(id); await L.sift(id); const k = B.book(id), by = pickOf(id, item, since), pick = (r) => (only ? only.includes(r.r) : by(r) && !(item && r.of)), here = ([p]) => (!paths || paths.includes(p)) && L.at(id, p);
+    ctx.chats.need(id); if (L.unseen(id).length) await ctx.areas.projects.look?.(); await L.sift(id); const k = B.book(id), by = pickOf(id, item, since), pick = (r) => (only ? only.includes(r.r) : by(r) && !(item && r.of)), here = ([p]) => (!paths || paths.includes(p)) && L.at(id, p);
     const ask1 = item && !since && !only;
     const want = () => { const m = new Map([...L.openOf(k, pick)].filter(here)); if ((item && !since) || only) for (const p of new Set(k.recs.filter((r) => r.st === "done" && pick(r) && !B.gone(k, r)).map((r) => r.p))) if (here([p])) { const s = L.steps(k.recs.filter((r) => r.p === p && (r.st === "done" || r.st === "open") && pick(r) && !B.gone(k, r))); if (s.length) m.set(p, s); } return m; };
-    if (!want().size) { if ((item && !since) || only) throw ctx.no("none", "There is nothing left to undo here."); return { files: [], left: [] }; }
+    // a write whose end Kural could not see: nothing is said to be undone there
+    const dark = await Promise.all(L.unseen(id).filter((r) => pick(r) && here([r.p])).map(async ({ p }) => ({ path: p, t: (await L.away(id, p)) ? `${L.nameOf(id, p.split("/")[0])} isn’t where it was.` : `Kural can’t read ${L.base(p)} now, so it can’t undo it.` })));
+    if (!want().size) { if (dark.length) throw ctx.no("away", dark[0].t, { path: dark[0].path }); if ((item && !since) || only) throw ctx.no("none", "There is nothing left to undo here."); return { files: [], left: [] }; }
     return work(id, [...want().keys()], async () => {
-      const l = [], asks = [], left = [], stuck = [], brs = new Set();
+      const l = [], asks = [], left = [...dark], stuck = [], brs = new Set();
       for (const [p, steps] of want()) {
         const x = L.at(id, p), now = await store.snap(x.abs), recs = steps.flatMap((s) => s.recs), unsure = recs.find((r) => r.u), sent = recs.find((r) => r.st === "done"); if ([now, ...steps.flatMap((s) => [s.b, s.a])].some((s) => s?.x)) { left.push({ path: p, t: now?.d ? `${L.base(p)} is a folder now.` : big(p) }); continue; }
         if (sent && ask1) {      // it is in a commit: only where that commit is, or the lines of another branch would be taken out of this one (tester 3C15)

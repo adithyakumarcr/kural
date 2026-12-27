@@ -2,7 +2,7 @@
 // The window. Panes touch each other: title bar on top, one page below. Settings and Manage project float over the page he is on.
 import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import { S, front, floats, project, asked } from "./core/store.js";
-import { press, esc } from "./core/keys.js";
+import { press, esc } from "./core/keys.js"; import { intoBox } from "./core/asks.js";
 import { nativeShown, floating } from "./core/native.js"; import { release, away } from "./voice/voice.js";
 import FromEditor from "./core/FromEditor.vue"; import Bell from "./core/Bell.vue"; import WinButtons from "./core/WinButtons.vue"; import Tip from "./core/Tip.vue";
 import TitleBar from "./core/TitleBar.vue"; import QuickBox from "./core/QuickBox.vue"; import Toast from "./core/Toast.vue";
@@ -25,10 +25,12 @@ watch(() => [S.look.size, S.look.zoom], measure);
 watch([zz, () => S.ready], ([z, on]) => { if (on && S.os === "mac") window.kural?.frame?.call("win.zoom", { level: S.look.zoom || 0, bar: 40 * z }); }, { immediate: true });      // its three buttons stand in the middle of the bar
 watch(() => project.value.none ? "" : project.value.name, (n) => { document.title = n ? `${n} - Kural 2` : "Kural 2"; }, { immediate: true });      // the window's title, where the system lists its windows
 watch(() => S.tight, (on) => { if (on) { if (!S.hid) { S.gave = true; S.hid = true; } } else if (S.gave) { S.gave = false; S.hid = false; } });
-// a menu, a box or a floating window closes: if that left the keyboard on nothing, it goes into the chat box
+// a menu, a box or a floating window closes: if that left the keyboard on nothing, or on the button it came from, it goes into the chat box (asks.js)
+const over = () => !!(S.menu || S.dialog || asked.value || S.quick || floats(S.page)); let from = null;
+const before = (e) => { if (!over()) from = e.type === "pointerdown" && document.activeElement?.matches("[data-box] textarea") ? e.target.closest?.("button") : null; }; for (const n of ["pointerdown", "keydown"]) { onMounted(() => addEventListener(n, before, true)); onUnmounted(() => removeEventListener(n, before, true)); }
+watch(over, (open, was) => { if (was && !open) setTimeout(() => { if (!over() && intoBox(document.activeElement, from)) S.focusBox++; }); });
 // The middle button closes tabs. On Linux it would also paste the marked text into the chat box, wherever on the page he pressed it.
 const mid = (e) => { if (e.button === 1 && !e.target.closest?.("input, textarea, [contenteditable]")) e.preventDefault(); }; onMounted(() => addEventListener("mouseup", mid, true)); onUnmounted(() => removeEventListener("mouseup", mid, true));
-watch(() => !!(S.menu || S.dialog || asked.value || S.quick || floats(S.page)), (open, was) => { if (was && !open) setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) S.focusBox++; }); });
 </script>
 <template>
   <div ref="win" class="win" :class="S.os" :style="{ '--zz': zz, '--big': big }" @pointerdown="out"><div class="z" :style="{ zoom: zz }">

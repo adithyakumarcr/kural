@@ -70,7 +70,7 @@ async function start(vs) {
   });
 
   // ---------- the projects' workbenches
-  const projects = new Map(); let opening = null, chain = Promise.resolve(), onScreen = "";       // onScreen: the project whose Code he looks at, "" in Chat
+  const projects = new Map(), write = require("./paths")(); let opening = null, chain = Promise.resolve(), onScreen = "";       // onScreen: the project whose Code he looks at, "" in Chat
   // The page's own fonts, for the editor and VS Code's interface too: they are not installed on the system
   const fonts = () => { try { const dir = path.join(ui, "assets"); return fs.readdirSync(dir).filter((n) => n.endsWith(".css")).flatMap((n) => [...fs.readFileSync(path.join(dir, n), "utf8").matchAll(/@font-face\s*\{([^}]*)\}/g)]).map(([, t]) => { const v = (k) => new RegExp(`(?:^|;)\\s*${k}:([^;]*)`).exec(t)?.[1].trim() || ""; return { family: v("font-family").replace(/["']/g, ""), path: path.join(dir, path.basename(/url\(["']?([^)"']+)/.exec(t)?.[1] || "")), weight: v("font-weight") || "400", range: v("unicode-range") }; }).filter((x) => x.path.endsWith(".woff2")); } catch { return []; } };
   const layout = (p) => { if (p.f && p.layout) emit("code.layout", { project: p.id, ...p.layout }); if (p.f && p.bar) emit("code.bar", { project: p.id, ...p.bar }); };
@@ -82,7 +82,7 @@ async function start(vs) {
   const room = (p) => { if (p && onScreen === p.id && p.state === "ready") emit("code.room", { project: p.id }); };
   const parts = (p, was) => { const w = p.rect?.w ?? 1000; if (onScreen !== p.id || p.state !== "ready" || w >= 480) return; for (const [k, seen] of [["side", 168], ["panel", 340]]) { if (p.layout[k] && !was[k]) emit("code.room", { project: p.id, part: true }); else if (was[k] && !p.layout[k] && w < seen) p.f?.wc.send("vscode:kuralDo", k); } };
   const left = () => { const p = projects.get(onScreen); if (p) p.seen = Date.now(); };
-  const byFile = (f) => [...projects.values()].find((p) => path.resolve(p.file) === path.resolve(f)), state = (p, s, ms) => { p.state = s; p.up = s === "ready" ? Date.now() : 0; emit("code.state", { project: p.id, state: s, ...(ms ? { ms: Math.round(ms) } : {}) }); };
+  const byFile = (f) => [...projects.values()].find((p) => write.same(p.file, f)), state = (p, s, ms) => { p.state = s; p.up = s === "ready" ? Date.now() : 0; emit("code.state", { project: p.id, state: s, ...(ms ? { ms: Math.round(ms) } : {}) }); };
   const V = require("./facade")(electron, frame, {
     gone(f) { const p = projects.get(f.project); if (p?.f === f) { p.f = null; p.died?.(); if (f.quiet) p.state = ""; else state(p, "gone"); } },       // quiet: Kural closed it, the page has nothing to say about it
     wanted(f) { if (f.busy) return; const p = projects.get(f.project); if (!p || ending) return; frame.front(); if (onScreen !== p.id) emit("notify.click", { project: p.id }); },     // something in it asks to be seen: the page goes there
@@ -95,7 +95,7 @@ async function start(vs) {
   async function trusting(p, again = true) {
     let folders = []; try { folders = JSON.parse(fs.readFileSync(p.file, "utf8")).folders.map((x) => path.resolve(path.dirname(p.file), x.path)); } catch {}
     const yes = new Set((p.trust || []).map((x) => path.resolve(x))), ok = [...yes], no = folders.filter((x) => !yes.has(x)), back = (p.trusted || []).some((x) => no.includes(x)); p.trusted = ok;
-    await vs.trust(no.length ? ok : [p.file, ...ok], no.length ? [p.file, ...no] : []); if (back && p.f && !p.f.dead) p.f.wc.send("vscode:kuralDo", "untrust");
+    await vs.trust(...(no.length ? [ok, [p.file, ...no]] : [[p.file, ...ok], []]).map((l) => l.map(write.theirs))); if (back && p.f && !p.f.dead) p.f.wc.send("vscode:kuralDo", "untrust");
     if (no.length && again) setTimeout(() => { if (projects.get(p.id) === p && p.f && !p.f.dead) trusting(p, false).catch(() => {}); }, 1500);      // a folder he took out leaves the file a moment after his answer
   }
   function starts(p) {
@@ -131,6 +131,7 @@ async function start(vs) {
       frame.place(f.view, p.rect); const shown = () => { if (onScreen === p.id && p.f === f && !f.dead) V.show(f); }; if (!p.worn && last.bg) f.view.setBackgroundColor(last.bg); /* it is seen until the first picture is drawn */ p.worn ? shown() : theme.open(f.wc, last.dark, shown, () => p.up || 0).catch((e) => { log(`theme: ${e.stack}`); shown(); }); return f.window;
     },
     mayOpen({ folders, workspaces, files, dev }) {
+      [folders, workspaces, files] = [folders, workspaces, files].map((l) => l.map(write.ours));
       log(`asked to open: ${folders.length} folders, ${files.length} files, ${workspaces.length} workspaces`);
       if (dev || (opening && workspaces.some((w) => byFile(w) === opening))) return true;
       // Started with several folders: VS Code makes a workspace file of its own for them. The folders are what he chose

@@ -10,11 +10,11 @@ python3 -c '' >/dev/null 2>&1 || python3() { python "$@"; }      # (on Windows i
 APP="$(cd "${1:-$ROOT/build/kural-2/win32-x64}" 2>/dev/null && pwd)" && [ -f "$APP/Kural.exe" ] || { echo "There is no built program: scripts/app/build.sh, or name its folder." >&2; exit 1; }
 winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 MAKENSIS=makensis; if ! command -v makensis >/dev/null 2>&1; then MAKENSIS="/c/Program Files (x86)/NSIS/makensis.exe"; [ -x "$MAKENSIS" ] || { echo "NSIS is missing (makensis)." >&2; exit 1; }; fi
-VERSION="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8"))["kural"]["version"])' "$APP/resources/app/product.json")"
+VERSION="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8"))["kural"]["version"])' "$APP/resources/app/product.json" | tr -d '\r')"
 OUT="${KURAL_PACKAGES:-$ROOT/build/packages}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"; SETUP="$OUT/Kural-$VERSION-windows-x64-setup.exe"
 python3 -I "$ROOT/scripts/sbom.py" "$OUT/kural-$VERSION-windows-x64.cdx.json" --app-root "$APP/resources/app" --platform windows-x64
 # A copy gets the icon and the name (resedit, from the lock file, without any install script; VSCodium's program is not changed twice)
-S="$OUT/.stage"; rm -rf "$S"; mkdir "$S"; trap 'rm -rf "$S"' EXIT; cp -a "$APP" "$S/Kural"
+S="$OUT/.stage"; rm -rf "$S"; mkdir "$S"; trap 'rm -rf "$S" || true' EXIT; cp -a "$APP" "$S/Kural"
 (cd "$ROOT" && npm ci --ignore-scripts --no-audit --no-fund --silent >/dev/null)
 node "$ROOT/scripts/win-exe.js" "$S/Kural/Kural.exe" "$ROOT/assets/kural-2/kural.ico" "$VERSION" Kural
 echo "Making the setup, some minutes ..."

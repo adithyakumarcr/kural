@@ -143,7 +143,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
     add({ folders, name, closed = false }) {
       if (!folders.length) throw ctx.no("path", "Choose a folder."); folders = folders.map(own);
       // the folder of a project that is there opens that one, no copy
-      const at = (d) => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } }, want = folders.length === 1 && at(folders[0]);
+      const at = (d) => real(d), want = folders.length === 1 && at(folders[0]);
       const same = want && ctx.S.projects.find((x) => (x.folder && at(x.folder) === want) || (x.repos.length === 1 && at(x.repos[0].dir) === want));
       if (same) return same;
       // several folders: the project of them, if there is one; else named after the folder they share, or after the first

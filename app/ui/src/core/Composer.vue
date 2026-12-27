@@ -17,7 +17,7 @@ const q = computed({ get: () => c.value.draft.text, set: (v) => A.setDraft(c.val
 // above the box: what was added. The names that stand in the words (in) are drawn there
 const top = computed(() => chips.value.filter((x) => !x.in)), layer = ref(null), atBox = () => layer.value?.$el, names = mentionBox({ box: () => box.value, layer: atBox, text: () => q.value, chips: () => chips.value });
 watch(names.list, () => nextTick(() => names.scroll()));
-const caret = (n = q.value.length) => { box.value?.focus({ preventScroll: true }); box.value?.setSelectionRange(n, n); }, focus = () => nextTick(() => { if (document.activeElement !== box.value) caret(); });
+const caret = (n = q.value.length) => { box.value?.focus({ preventScroll: true }); box.value?.setSelectionRange(n, n); }, focus = () => nextTick(() => { if (!S.dialog && document.activeElement !== box.value) caret(); });
 const free = () => !S.dialog && !S.quick && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "");
 watch(() => S.focusBox, () => active.value && focus());
 const arrive = () => nextTick(() => { if (active.value && p.place !== "side" && free()) caret(); }); watch(uid, arrive); onMounted(arrive);

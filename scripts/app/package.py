@@ -59,14 +59,24 @@ end = text.rfind("export{")
 if not (cmd and uri and end > 0 and "lastResolvedFileStat" in text): sys.exit("package.py: the editor's text files aren't where they were (_kural.disk)")
 reg, files, URI = cmd.group(1), cmd.group(4), uri.group(1)
 # Three more, found by shape like the one above. A save that a clash refuses asks Kural's question (bridge/save.js), not
-# VS Code's "content is newer"; Ctrl+L in the Explorer needs to know what is chosen there; Ctrl+P also lists the files
+# VS Code's "content is newer" (that one only when the bridge can't ask), also for text that came back after a crash; Ctrl+L in the Explorer needs to know what is chosen there; Ctrl+P also lists the files
 # beside the repositories (bridge/beside.js hands them over)
 ids = {n: re.search(rf'({W})={W}\("{n}"\)', text) for n in ("explorerService", "commandService")}
 save_error = re.compile(rf'onSaveError\(({W}),({W}),({W})\)\{{(?=let {W}=\1,{W}=\2\.resource,)')
 quick = re.compile(rf'_reason:"openFileHandler",extraFileResources:(this\.instantiationService\.invokeFunction\({W}\)),')
 if not (all(ids.values()) and len(save_error.findall(text)) == 1 and len(quick.findall(text)) == 1): sys.exit("package.py: VS Code's save errors, Explorer or file search aren't where they were")
 explorer, commands = ids["explorerService"].group(1), ids["commandService"].group(1)
-text = save_error.sub(lambda m: m.group(0) + f'if({m.group(2)}?.lastResolvedFileStat?.etag==="kural-clash"){{this.instantiationService.invokeFunction(k=>k.get({commands}).executeCommand("kuralBridge.clashSave",{m.group(2)}.resource.toString(),{m.group(3)}?.reason));return}}', text)
+text = save_error.sub(lambda m: "onSaveError({0},{1},{2},own){{if(!own&&({1}?.lastResolvedFileStat?.etag===\"kural-clash\"||{0}?.fileOperationResult===3&&{1}.resource.scheme===\"file\")){{this.instantiationService.invokeFunction(k=>k.get(%s)).executeCommand(\"kuralBridge.clashSave\",{1}.resource.toString(),{2}?.reason).catch(()=>this.onSaveError({0},{1},{2},!0));return}}".format(*m.groups()) % commands, text)
+# Closing (the window: the tracker of VS Code's safety copies; one tab: its group) goes on by itself when a save was refused and he answered Kural's
+# question with one of the texts; a question that stands already when he closes is the one that counts. Without an answer of the bridge within 2 s it is as always.
+# Text that came into another file meanwhile breaks it off. And a closing that is broken off: VS Code hears of no save while it closes, so the
+# copy of a file that was saved then stayed, and came back over newer work at a later start. All that was unsaved before is looked at again
+for name, own, js in (
+    ("confirmBeforeShutdown", "_kuralConfirm", 'async confirmBeforeShutdown(l){const i=this.editorService.instantiationService,had=new Set(this.workingCopyService.modifiedWorkingCopies),on=await kuralClash(i,l,!1),left=()=>l.filter(x=>x.isModified()),e=left();if(e.some(x=>on.includes(`${x.resource}`))||e.length&&await this._kuralConfirm(e)&&(!(await kuralClash(i,e,!0)).length||left().length)||this.workingCopyService.modifiedWorkingCopies.some(x=>!had.has(x)))return!0;return this.noVeto(l)}'),
+    ("onFinalBeforeShutdown", "_kuralFinal", 'async onFinalBeforeShutdown(r){const now=()=>this.workingCopyService.modifiedWorkingCopies,l=now();let no=!0;try{no=await this._kuralFinal(r)}finally{if(no)for(const x of new Set([...l,...now()]))x.isModified()?this.scheduleBackup(x):this.discardBackup(x)}return no}'),
+    ("doHandleCloseConfirmation", "_kuralClose", 'async doHandleCloseConfirmation(e,o){const no=await this._kuralClose(e,o);return no&&e.isDirty()&&(await kuralClash(this.instantiationService,[e.primary??e],!0)).length?e.isDirty():no}')):
+    if text.count(f"async {name}(") != 1 or not all(f"{x}(" in text for x in ("noVeto", "scheduleBackup", "discardBackup")): sys.exit(f"package.py: VS Code's closing isn't what it was ({name})")
+    text = text.replace(f"async {name}(", f"{js}async {own}(")
 text = quick.sub(lambda m: f'_reason:"openFileHandler",extraFileResources:[...{m.group(1)}??[],...globalThis.kuralBeside??[]],', text)
 # A file that changed on disk comes into an open editor as ONE piece from the first changed line to the last, and the cursor lands behind
 # it. Taken in place by place (the same comparison of lines as in bridge/save.js) it stays in its line. 600 and
@@ -77,7 +87,7 @@ parts = [re.search(p, merge, re.M | re.S) for p in (r"^const lines = .*?;$", r"^
 if not (all(parts) and len(whole.findall(text)) == 1): sys.exit("package.py: VS Code's way to take in a changed file, or merge.js, isn't what it was")
 text = whole.sub("static _computeEdits(m,b){return kuralPlaces(m,this._kuralWhole(m,b))}static _kuralWhole(", text)
 end = text.rfind("export{")
-text = text[:end] + "const kuralPlaces=(()=>{const MOST=600;" + "\n".join(m.group(0) for m in parts) + """
+text = text[:end] + 'const kuralClash=async(i,l,saved)=>{try{const run=(...a)=>i.invokeFunction(k=>k.get(%s)).executeCommand("kuralBridge.clashOver",l.map(x=>`${x.resource}`),saved,...a),on=await Promise.race([run(),new Promise(r=>setTimeout(r,2e3))]);return on?.length?await run(!0):[]}catch{return[]}};' % commands + "const kuralPlaces=(()=>{const MOST=600;" + "\n".join(m.group(0) for m in parts) + """
 return(m,all)=>all.flatMap(whole=>{const{range:r,text}=whole,a=lines(m.getValueInRange(r)),l=fine(ops(a,lines(text)));if(l.length>1000)return whole;
 const at=(n,t)=>{const l=(t.match(/\\n/g)||[]).length,c=t.length-t.lastIndexOf("\\n")-1;return[n+l,c+(l||n>r.startLineNumber?1:r.startColumn)]};
 return l.map(o=>{const x=a.slice(o.s,o.e).join(""),y=o.l.join(""),[i,j]=ends(x,y),[s,c]=at(r.startLineNumber+o.s,x.slice(0,i)),[e,d]=at(r.startLineNumber+o.s,x.slice(0,x.length-j));

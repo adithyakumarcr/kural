@@ -1,6 +1,6 @@
 // The eleventh round: what the finders of faults saw in the policy. Most of them had no barrier to lean on, or a path that wasn't plain.
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), os = require("os"), path = require("path"), { execFileSync } = require("child_process");
-const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-eleventh-"))), home = path.join(top, "home"); fs.mkdirSync(home); process.env.HOME = home; test.after(() => fs.rmSync(top, { recursive: true, force: true }));
+const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-eleventh-"))), home = path.join(top, "home"); fs.mkdirSync(home); process.env.HOME = process.env.USERPROFILE = home; test.after(() => fs.rmSync(top, { recursive: true, force: true }));
 const { decide } = require("../policy/permission-policy"), put = (d, l) => { for (const [f, t] of Object.entries(l)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t, { mode: 0o755 }); } };
 const git = (d, ...a) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...a], { cwd: d, stdio: "pipe" }).toString().trim(), api = path.join(top, "code/api"); fs.mkdirSync(api, { recursive: true }); git(api, "init", "-q", "-b", "main"); put(api, { "a.txt": "a\n" }); git(api, "add", "."); git(api, "commit", "-qm", "one"); git(api, "switch", "-qc", "feat/x");
 /** One command in the project api; more: what differs from "Auto, with the barrier". */
@@ -18,7 +18,7 @@ test("a device at a cable is one on a Mac and on Windows too: tty.usbmodem1, COM
   put(api, { "tty.py": "import os\nf = os.open('/dev/tty.usbserial-1410', os.O_RDWR)\nos.write(f, b'G0')\n", "com.py": "f = open('COM3', 'wb')\nf.write(b'G0')\n", "com.js": "const f = fs.openSync('\\\\\\\\.\\\\COM12', 'w');\n", "fine.py": "print('COM port'); x = 'COM'\n" });
   for (const watched of [true, false]) { for (const c of ["echo G0 > /dev/tty.usbmodem14101", "echo G0 > /dev/cu.usbmodem14101", "echo G0 > COM3", "echo G0 > //./COM12", "stty -f /dev/tty.usbserial-1410 9600", "mode COM3", "python3 tty.py", "python3 com.py", "node com.js", "echo G0 > /dev/ttyUSB0"]) assert.ok(v(c, { watched }).remote, c); for (const c of ["python3 fine.py", "echo x > /dev/tty", "echo COM3", "ls /dev/tty.usbmodem1"]) assert.ok(!v(c, { watched }).remote, c); }
 });
-test("on a Mac: a private folder in the command hides no robot, no main, no locked repository", () => {
+test("on a Mac: a private folder in the command hides no robot, no main, no locked repository", { skip: process.platform === "win32" && "only a Mac asks for these folders and disks" }, () => {
   const lib = path.join(top, "code/lib"), docs = path.join(home, "Documents/w"), own = path.join(home, "Documents/my work/api"); for (const d of [lib, docs, own, path.join(home, "Downloads"), path.join(home, "Desktop"), path.join(home, "Library/CloudStorage/Drive")]) fs.mkdirSync(d, { recursive: true }); git(docs, "init", "-q", "-b", "main"); put(home, { "Desktop/send.py": "import requests\nrequests.post('http://192.168.0.10/start')\n" });
   const mac = (c, more = {}) => v(c, { privateFolders: true, watched: false, repos: [{ id: "api", dir: api, access: "edit" }, { id: "lib", dir: lib, access: more.access || "context" }], writeRoots: [api, lib], readRoots: [api, lib], ...more });
   for (const mode of ["auto", "agent"]) {
@@ -81,5 +81,11 @@ test("the second look: without the barrier his own program is seen however it is
     for (const c of ["cd $WHERE && ./mine", "PATH=.:$PATH mine", "export PATH=$PWD:$PATH; mine", "cargo run --release", "go run .", "dotnet run --project x", "./gradlew :app:bootRun", "java -cp . Main", "python3 -m unittest discover ut"]) assert.ok(own(c).remote, c);
     for (const c of ["node js.js", "cd $WHERE && node js.js", "cargo build", "cargo test", "go run main.go", "java -version", "./gradlew build", "export PATH=$PWD:$PATH; ls"]) assert.ok(!own(c).remote, `${c}: ${own(c).risky?.why}`); assert.ok(!own("node js.js", { cwd: home }).remote, "his folder is no project");
   } finally { process.env.PATH = was; }
-  for (const f of ["/Applications/Docker.app/Contents/Resources/bin/docker", "/opt/homebrew/Cellar/jo/1/bin/jo", "/opt/local/bin/jo"]) assert.match(f, require("../policy/far").OWNS);
+  const { owns, OWNS } = require("../policy/far"), port = "/opt/local/bin/jo"; assert.equal(String(OWNS), String(owns(process.platform))); for (const f of ["/Applications/Docker.app/Contents/Resources/bin/docker", "/opt/homebrew/Cellar/jo/1/bin/jo", port]) assert.match(f, owns("darwin"));
+  for (const f of ["C:\\Program Files\\Docker\\docker.exe", "C:\\msys64\\usr\\bin\\make.exe", "C:\\ProgramData\\chocolatey\\bin\\make.exe", "C:\\Users\\ö ä\\scoop\\shims\\make.exe"]) assert.match(f, owns("win32")); assert.doesNotMatch("C:\\msys64\\home\\ö\\mover.exe", owns("win32"));
+  assert.match("/usr/bin/jo", owns("linux")); assert.doesNotMatch(port, owns("linux"), "MacPorts' folder says nothing on Linux");
+});
+test("a compiled program in /opt/local, started with sudo on Linux, asks", { skip: process.platform !== "linux" }, (t) => {
+  const real = [fs.realpathSync, fs.statSync], at = (p) => (p === "/opt/local/bin/mover" ? process.execPath : p); t.after(() => { [fs.realpathSync, fs.statSync] = real; }); const open = fs.openSync; fs.realpathSync = Object.assign((p, ...a) => (p === "/opt/local/bin/mover" ? p : real[0](p, ...a)), real[0]); fs.statSync = (p, ...a) => real[1](at(p), ...a); fs.openSync = (p, ...a) => open(at(p), ...a); t.after(() => { fs.openSync = open; });
+  assert.match(require("../policy/far").remote("sudo /opt/local/bin/mover 1", api, { watched: true }), /it runs as root/);
 });

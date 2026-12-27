@@ -62,9 +62,11 @@ function blind({ what, port, argv = [] }, { cwd, dirs, bin }) {
 
 /** repos: the folders of all projects. test: 127.0.0.66 is a machine (only in tests: it holds more, never less). */
 function makeBarrier(ctx, { repos = () => [], env = process.env } = {}) {
-  const f = path.join(ctx.data, "claude-hosts.json"); let known = files.readJson(f) || {}; const cache = new Map();
+  const f = path.join(ctx.data, "claude-hosts.json"), cache = new Map(), fresh = {}; let known = null, tried = 0;
+  /** What stands in the file. While it can't be opened nothing is known (then he is asked), and nothing is written over it: what a repository says now may come from a chat. */
+  function knows() { if (known || Date.now() - tried < 5000) return known || {}; try { known = { ...fresh, ...files.readJson(f) }; if (tried && Object.keys(fresh).length) files.writeJson(f, known); } catch (e) { if (!tried) ctx.log(`barrier: ${e.message}`); tried = Date.now(); } return known || {}; }
   /** Repositories Kural hasn't seen yet: before a chat can write into them. */
-  function meet() { let n = 0; for (const d of repos()) if (!known[d] && fs.existsSync(d)) { known[d] = firstly(d); n++; } if (n) files.writeJson(f, known); }
+  function meet() { let n = 0; const all = knows(), to = known || fresh; for (const d of repos()) if (!all[d] && !to[d] && fs.existsSync(d)) { to[d] = firstly(d); n++; } if (n && known) files.writeJson(f, known); }
   const look = async (h) => { if (/^[\d.]+$|:/.test(h)) return [h]; const c = cache.get(h); if (c && Date.now() - c.at < 60000) return c.l; const l = await dns.promises.lookup(h, { all: true }).then((x) => x.map((y) => y.address), () => []); cache.set(h, { at: Date.now(), l }); return l; };
   const among = async (what, hosts) => { for (const h of new Set(hosts)) if (h === what || (await look(h)).includes(what)) return h; return ""; };
   /** "" : he is asked. Else why not. claude: the process of this chat's Claude. */
@@ -73,7 +75,7 @@ function makeBarrier(ctx, { repos = () => [], env = process.env } = {}) {
       if (Object.values(os.networkInterfaces()).flat().some((x) => x.address === r.what)) return "this computer";
       if (r.port === 53 && ["/etc/resolv.conf", "/run/systemd/resolve/resolv.conf"].some((x) => new RegExp(`^\\s*nameserver\\s+${r.what.replace(/\./g, "\\.")}(?:%\\S+)?\\s*$`, "m").test(text(x)))) return "name server";
       for (const [k, v] of Object.entries(env)) if (/^(https?|all)_proxy$/i.test(k) && v) { let u; try { u = new URL(/:\/\//.test(v) ? v : `http://${v}`); } catch { continue; } if (+(u.port || (u.protocol === "https:" ? 443 : /^socks/.test(u.protocol) ? 1080 : 80)) === r.port && (await among(r.what, [u.hostname.replace(/^\[|\]$/g, "")]))) return "proxy"; }
-      const dirs = repos(), t = tool(me, l[1], dirs); if (t) { const k = { git: ["git"], npm: ["npm", "git"], pip: ["pip"], uv: ["pip"], cargo: ["cargo", "git"], apt: ["apt"] }[t], mine = his(env), in_ = dirs.filter((d) => within(me.cwd, [d])).map((d) => known[d]).filter(Boolean), h = await among(r.what, k.flatMap((x) => [...(mine[x] || []), ...in_.flatMap((y) => y[x] || [])])); if (h) return `${t} to ${h}`; }
+      const dirs = repos(), t = tool(me, l[1], dirs); if (t) { const k = { git: ["git"], npm: ["npm", "git"], pip: ["pip"], uv: ["pip"], cargo: ["cargo", "git"], apt: ["apt"] }[t], mine = his(env), all = knows(), in_ = dirs.filter((d) => within(me.cwd, [d])).map((d) => all[d]).filter(Boolean), h = await among(r.what, k.flatMap((x) => [...(mine[x] || []), ...in_.flatMap((y) => y[x] || [])])); if (h) return `${t} to ${h}`; }
     }
     if (!idOf(r, l) && claude && l.some((p) => p.pid === claude)) return "Claude Code's own"; return "";
   }

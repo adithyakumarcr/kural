@@ -3,7 +3,8 @@ const { execFileSync } = require("child_process");
 const { createHost } = require("../../host"), { ask, pair } = require("../../../protocol/link.mjs");
 const { search, entry } = require("../files"), { addressIn, portIn, localUrl } = require("../apps"), { isSecret } = require("../../core/secrets");
 
-const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-p-")));
+const WIN = process.platform === "win32", sh = (p) => p.split(path.sep).join("/");
+const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "kural-p-")));
 const put = (dir, f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { stdio: "pipe" }).toString();
 const repo = (dir, files) => { fs.mkdirSync(dir, { recursive: true }); git(dir, "init", "-q", "-b", "main"); for (const [f, t] of Object.entries(files)) put(dir, f, t); git(dir, "add", "-A"); git(dir, "commit", "-qm", "first"); };
@@ -109,7 +110,7 @@ test("an app starts, shows its address, stops with its whole group; a broken one
   await t.call("app.set", { project: id, app: "web", set: { cmd: "no-such-program-x" } }); await t.call("app.start", { project: id, app: "web" }); await until(() => app("web").state === "crash"); assert.match(app("web").note, /wasn't found/);
   assert.equal((await t.call("app.set", { project: id, app: "web", set: { url: "http://example.com" } })).why, "url");
   // the host ends: nothing is left running
-  await t.call("app.set", { project: id, app: "web", set: { cmd: `node -e '${SERVER.replace(/\\\\u001b\[\d*m/g, "")}' & wait` } }); await t.call("app.start", { project: id, app: "web" }); await until(() => app("web").state === "run", 20000); const last = app("web").url;
+  await t.call("app.set", { project: id, app: "web", set: { cmd: WIN ? "node server.js" : `node -e '${SERVER.replace(/\\\\u001b\[\d*m/g, "")}' & wait` } }); await t.call("app.start", { project: id, app: "web" }); await until(() => app("web").state === "run", 20000); const last = app("web").url;
   await t.h.close(); await assert.rejects(fetch(last)); await assert.rejects(fetch(at));
 });
 
@@ -117,7 +118,8 @@ test("the bridge: token, dirty and save, drafts, a lost one comes back", async (
   const top = tmp(), r = path.join(top, "r"); repo(r, { "a.py": "1", ".env": "K" });
   const t = await start(), { id } = await t.call("project.add", { folders: [r] }), B = t.P.bridge, fired = [];
   for (const n of ["bridge:saved", "bridge:dirty"]) t.h.ctx.on(n, (x) => fired.push([n, x]));
-  assert.equal(fs.statSync(path.join(t.data, "bridge.json")).mode & 0o777, 0o600); assert.equal(fs.statSync(JSON.parse(fs.readFileSync(path.join(t.data, "bridge.json"))).socket).mode & 0o777, 0o600);
+  if (!WIN) assert.equal(fs.statSync(path.join(t.data, "bridge.json")).mode & 0o777, 0o600);      // (Windows has no such rights: his profile folder is his alone, and the token counts)
+  if (!WIN) assert.equal(fs.statSync(JSON.parse(fs.readFileSync(path.join(t.data, "bridge.json"))).socket).mode & 0o777, 0o600);
   const wrong = fakeBridge(t.data, id, "guess"); await until(() => wrong.closed()); assert.ok(!B.connected(id));
   await t.call("files.open", { project: id, path: "r/a.py", line: 3 }); assert.ok(t.events.some(([n]) => n === "code.open"));
   const br = fakeBridge(t.data, id); await until(() => B.connected(id)); assert.equal(t.S.bridge[id], true); await until(() => br.got.some((m) => m.name === "open" && m.args.line === 3));
@@ -164,14 +166,20 @@ test("an app left behind by a killed host is stopped at the next start, and only
   const ledger = path.join(data, "apps-running.json"); await until(() => { try { return Object.values(JSON.parse(fs.readFileSync(ledger))).some((x) => x.command.includes("server.js")); } catch { return false; } });
   await new Promise((done) => { host.once("exit", done); host.kill("SIGKILL"); });
   // somebody else's process under a number in the list stays
-  const other = spawn("sleep", ["30"], { detached: true, stdio: "ignore" }), list = JSON.parse(fs.readFileSync(ledger)); list[other.pid] = { started: "another", command: "sleep" }; fs.writeFileSync(ledger, JSON.stringify(list));
+  const other = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { detached: true, stdio: "ignore" }), list = JSON.parse(fs.readFileSync(ledger)); list[other.pid] = { started: "another", command: "node" }; fs.writeFileSync(ledger, JSON.stringify(list));
   const t = await start(data); await assert.rejects(fetch(url)); assert.equal(other.exitCode, null); assert.doesNotThrow(() => process.kill(other.pid, 0)); assert.deepEqual(JSON.parse(fs.readFileSync(ledger)), {});
   other.kill(); await t.h.close();
 });
 
+test("the list of running apps can't be opened: Kural starts, writes nothing over it, and stops what was left behind once it can", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (x) => {
+  const data = tmp(), ledger = path.join(data, "apps-running.json"), { spawn } = require("child_process"), app = spawn("sleep", ["60"], { detached: true, stdio: "ignore" }); x.after(() => { try { app.kill("SIGKILL"); } catch { /* gone */ } });
+  fs.writeFileSync(ledger, JSON.stringify({ [app.pid]: await require("../apps").identity(app.pid) })); fs.chmodSync(ledger, 0);
+  const t = await start(data), top = tmp(), r = path.join(top, "web"); repo(r, { "server.js": SERVER }); const { id } = await t.call("project.add", { folders: [r] }); await t.call("project.trust", { id, yes: true }); await t.call("app.set", { project: id, app: "web", set: { cmd: "node server.js" } }); await t.call("app.start", { project: id, app: "web" }); await until(() => t.S.apps[id]?.[0]?.state === "run"); const { url } = t.S.apps[id][0]; assert.equal(app.signalCode, null);
+  fs.chmodSync(ledger, 0o600); assert.ok(JSON.parse(fs.readFileSync(ledger))[app.pid], "written over"); await until(() => app.signalCode === "SIGTERM"); await until(() => { const l = Object.values(JSON.parse(fs.readFileSync(ledger))); return l.length === 1 && l[0].command.includes("server.js"); }); assert.equal(await (await fetch(url)).text(), "hello", "his new one goes on"); await t.h.close(); assert.deepEqual(JSON.parse(fs.readFileSync(ledger)), {});
+});
 test("trust: nothing is answered for him, one answer per real folder, and Git runs nothing of an untrusted one", async () => {
   const top = tmp(), r = path.join(top, "zip"), other = path.join(top, "other"), marker = path.join(top, "ran"); repo(r, { "a.c": "x\n", ".gitattributes": "*.c filter=x\n" }); repo(other, { b: "1" });
-  git(r, "config", "filter.x.clean", `sh -c 'echo ran >> ${marker}; cat'`); const touch = () => fs.utimesSync(path.join(r, "a.c"), new Date(), new Date(Date.now() + Math.random() * 1e7)); touch();
+  git(r, "config", "filter.x.clean", `sh -c 'echo ran >> ${sh(marker)}; cat'`); const touch = () => fs.utimesSync(path.join(r, "a.c"), new Date(), new Date(Date.now() + Math.random() * 1e7)); touch();
   const t = await start(), { id } = await t.call("project.add", { folders: [r] }), x = () => t.P.get(id).repos[0];
   await until(() => x().branch === "main"); touch(); await t.P.refresh(id); assert.equal(x().trust, ""); assert.ok(!fs.existsSync(marker), "a filter of an unpacked folder ran");
   assert.ok((await t.P.quietGit(r)).includes("filter.x.clean="));
@@ -297,7 +305,7 @@ test("a taken port: the app moves to the next one when its command can, else one
 });
 
 test("an app that ends and leaves a program holding its output is seen as ended, and that program is stopped", async (test_) => {
-  const top = tmp(), r = path.join(top, "left"); repo(r, { "s.js": `require("child_process").spawn("sleep",["30"],{stdio:"inherit"}).unref(); setTimeout(()=>process.exit(3),200)`, "package.json": '{"scripts":{"start":"node s.js"}}' });
+  const top = tmp(), r = path.join(top, "left"); repo(r, { "s.js": `require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},20000)"],{stdio:"inherit"}).unref(); setTimeout(()=>process.exit(3),200)`, "package.json": '{"scripts":{"start":"node s.js"}}' });
   const t = await start(), { id } = await t.call("project.add", { folders: [r] }); test_.after(() => t.h.close());
   await t.call("project.trust", { id, yes: true }); await t.call("app.start", { project: id, app: "left" });
   await until(() => (t.S.apps[id] || [])[0]?.state === "crash", 6000);
@@ -307,7 +315,8 @@ test("2D10: a folder that was moved is found again, only the same repository, an
   const top = tmp(), was = path.join(top, "work"), now = path.join(top, "moved"), [a, b, c] = ["api", "panel", "docs"].map((n) => path.join(was, n)); repo(a, { x: "1" }); repo(b, { y: "1" }); fs.mkdirSync(c, { recursive: true }); put(c, "z", "1"); git(b, "remote", "add", "origin", "https://mira@example.com/cell/panel.git");
   const t = await start(tmp(), { round: 100 }), { id } = await t.call("project.add", { folders: [a, b, c] }), of = (n) => t.P.get(id).repos.find((r) => r.id === n), find = (n, dir) => t.call("repo.find", { id, repo: n, dir }); await t.call("project.trust", { id, yes: true }); await t.call("project.set", { id, set: { repos: [{ id: "api", access: "ask" }] } }); await until(() => of("api").head && of("panel").home);
   assert.deepEqual((({ why, t: s }) => [why, s])(await find("api", a)), ["there", "api is where it was."]); assert.equal((await find("api", b)).why, "in");
-  fs.renameSync(was, now); await until(() => ["api", "panel", "docs"].every((n) => of(n).missing)); const other = path.join(top, "other"), clone = path.join(top, "clone"); repo(other, { x: "1", q: "other" });
+  // (Windows lets nobody move a folder in which Kural watches a repository: there it is copied and deleted)
+  if (WIN) { fs.cpSync(was, now, { recursive: true }); fs.rmSync(was, { recursive: true, maxRetries: 9 }); } else fs.renameSync(was, now); await until(() => ["api", "panel", "docs"].every((n) => of(n).missing)); const other = path.join(top, "other"), clone = path.join(top, "clone"); repo(other, { x: "1", q: "other" });
   assert.deepEqual((({ why, t: s }) => [why, s])(await find("api", other)), ["other", "other is not the same repository as api."]); assert.equal((await find("api", path.join(top, "nowhere"))).why, "missing"); assert.equal((await find("docs", other)).why, "other"); assert.equal(of("api").missing, true);
   assert.equal((await find("api", path.join(now, "api"))).ok, true); assert.deepEqual(["api", "panel", "docs"].map((n) => [of(n).dir, of(n).missing]), ["api", "panel", "docs"].map((n) => [path.join(now, n), false])); assert.equal(of("api").access, "ask"); assert.equal(of("api").trust, "", "a new place: he is asked again"); await until(() => of("api").branch === "main");
   const ws = JSON.parse(fs.readFileSync(t.P.get(id).workspace)); assert.deepEqual(ws.folders.map((f) => f.path), ["api", "panel", "docs"].map((n) => path.join(now, n))); assert.equal((await t.call("files.read", { project: id, path: "api/x" })).text, "1"); put(path.join(now, "api"), "x", "2"); git(path.join(now, "api"), "commit", "-qam", "two"); await until(() => of("api").head === git(path.join(now, "api"), "rev-parse", "HEAD").trim());

@@ -47,7 +47,7 @@ class Repo {
   /** mounts: [{id, dir}], the repositories of the project. */
   constructor(mounts) {
     this.mounts = [];
-    for (const m of mounts) { try { const dir = fs.realpathSync(m.dir); if (fs.statSync(dir).isDirectory()) this.mounts.push({ id: m.id, dir }); } catch { /* not there */ } }
+    for (const m of mounts) { try { const dir = fs.realpathSync.native(m.dir); if (fs.statSync(dir).isDirectory()) this.mounts.push({ id: m.id, dir }); } catch { /* not there */ } }
     if (!this.mounts.length) throw new Error("No folder of this project is there.");
   }
 
@@ -78,7 +78,7 @@ class Repo {
     if (rest && isSecret(rest)) return { error: PRIVATE };
     if (!fs.existsSync(abs)) return { error: `${rel} doesn't exist in the project.` };
     let real;
-    try { real = fs.realpathSync(abs); } catch { return { error: `${rel} can't be read.` }; }
+    try { real = fs.realpathSync.native(abs); } catch { return { error: `${rel} can't be read.` }; }
     if (real !== mount.dir && !real.startsWith(mount.dir + path.sep)) return { error: `${rel} is a link that points outside the project.` };
     if (real !== mount.dir && isSecret(posix(path.relative(mount.dir, real)))) return { error: PRIVATE };
     return { abs: real, rel, mount };
@@ -99,7 +99,7 @@ class Repo {
         if (isSecret(own)) continue;
         if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) sub.push({ d: abs, m }); continue; }
         if (e.isSymbolicLink()) {                  // counts only when it points at a file inside the repository
-          try { const real = fs.realpathSync(abs); if (!real.startsWith(m.dir + path.sep) || isSecret(posix(path.relative(m.dir, real))) || !fs.statSync(real).isFile()) continue; } catch { continue; }
+          try { const real = fs.realpathSync.native(abs); if (!real.startsWith(m.dir + path.sep) || isSecret(posix(path.relative(m.dir, real))) || !fs.statSync(real).isFile()) continue; } catch { continue; }
         } else if (!e.isFile()) continue;
         if (++n > max) return;
         yield { rel: `${m.id}/${own}`, abs };

@@ -2,7 +2,8 @@
 const test = require("node:test"), assert = require("node:assert"), Module = require("node:module"), path = require("node:path");
 
 const on = {}, event = (name) => (f) => { on[name] = f; return { dispose() {} }; };
-const uri = (p) => ({ path: p, fsPath: p, toString: () => p });
+const own = (p) => p.replaceAll("/", path.sep), plain = (p) => p.replace(/^[A-Z]:/, "").replaceAll("\\", "/");      // a path as VS Code writes it on this system, and as it stands here
+const uri = (p) => ((p = plain(p)), { path: p, fsPath: own(p), toString: () => p });
 const tree = new Map();     // path -> "file" | [names]
 const repo = { state: { HEAD: { commit: "a" }, mergeChanges: [], indexChanges: [], workingTreeChanges: [], untrackedChanges: [], onDidChange: event("git") } };
 let launch = [], provider = null, active = null;
@@ -58,9 +59,11 @@ test("discarded in Source Control, and nothing for a commit or a new .gitignore"
   assert.deepEqual(await take(), []);
 });
 
+/** The debugger's paths are the system's own; here they stand as everywhere in this file. */
+const debug = (config) => { const all = (c, f) => ({ ...c, ...Object.fromEntries(["program", "cwd"].filter((k) => c[k]).map((k) => [k, f(c[k])])) }); return all(provider.resolveDebugConfigurationWithSubstitutedVariables(vscode.workspace.workspaceFolders[0], all(config, own)), plain); };
 test("F5 without a launch.json starts in the folder of the file; a written one stays", () => {
   require("../debug")({ subscriptions: [] });
-  const resolve = (config) => provider.resolveDebugConfigurationWithSubstitutedVariables(vscode.workspace.workspaceFolders[0], config).cwd;
+  const resolve = (config) => debug(config).cwd;
   assert.equal(resolve({ request: "launch", cwd: "/w/one", program: "/w/two/src/s.js" }), "/w/two");
   assert.equal(resolve({ request: "launch", cwd: "/w/one", program: "/w/one/../two/s.js" }), "/w/two");
   active = "/w/two/main.py";
@@ -73,7 +76,7 @@ test("F5 without a launch.json starts in the folder of the file; a written one s
 
 test("F5 starts the open file, not the program of another folder's package.json", () => {
   require("../debug")({ subscriptions: [] }); launch = [];
-  const run = (config) => provider.resolveDebugConfigurationWithSubstitutedVariables(vscode.workspace.workspaceFolders[0], config);
+  const run = debug;
   active = "/w/two/serve.js";
   const c = run({ type: "pwa-node", request: "launch", program: "/w/one/src/server.js", cwd: "/w/one", preLaunchTask: "build" });
   assert.deepEqual([c.program, c.cwd, c.preLaunchTask], ["/w/two/serve.js", "/w/two", undefined]);

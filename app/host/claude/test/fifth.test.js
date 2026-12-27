@@ -22,6 +22,14 @@ test("5D3: git over http works, on main too, in Auto and after his Run in Agent;
 test("5A10: Claude hears once that Kural put the chat on a branch", async (t) => {
   const { ctx, k, log } = await make(t); await k.say("say One."); ctx.chats.set(k.id, { branch: "feature/raise" }); await k.say("say Two."); await k.say("say Three."); const l = log().filter((x) => x.got).map((x) => JSON.stringify(x.got)); assert.equal(l.filter((x) => /on the branch `feature\/raise`/.test(x)).length, 1, l.join("\n")); assert.match(l.find((x) => /Two\./.test(x)), /feature\/raise/);
 });
+test("what it hears about the branch is so: only the repositories that stand on it are named", async (t) => {
+  const w = place(t), g = (d, ...a) => execFileSync("git", ["-C", d, "-c", "user.name=a", "-c", "user.email=a@b.c", ...a]); for (const d of [w.a, w.b]) { g(d, "init", "-q", "-b", "main"); g(d, "add", "."); g(d, "commit", "-qm", "a"); } const { ctx, k, got } = await make(t, { w }), heard = async (branch) => { ctx.chats.set(k.id, { branch }); await k.say("say Go."); return got().map((x) => JSON.stringify(x)).at(-1); };
+  let s = await heard("feature/none"); assert.match(s, /on the branch `feature\/none`[^"]*No repository stands on it now/); g(w.a, "switch", "-qc", "feature/one"); s = await heard("feature/one"); assert.match(s, /`a` stands on it now[^"]*The other repositories don't stand on it/); g(w.a, "switch", "-qc", "feature/two"); g(w.b, "switch", "-qc", "feature/two"); s = await heard("feature/two"); assert.match(s, /`a` and `b` stand on it now/); assert.doesNotMatch(s, /other repositories/);
+});
+test("a repository that comes to the branch later is said then, once; in a folder inside a repository the branch is known, too", async (t) => {
+  const w = place(t), g = (d, ...a) => execFileSync("git", ["-C", d, "-c", "user.name=a", "-c", "user.email=a@b.c", ...a]); for (const d of [path.dirname(w.a), w.b]) { g(d, "init", "-q", "-b", "main"); g(d, "commit", "-qm", "a", "--allow-empty"); } const { ctx, k, got } = await make(t, { w }), heard = async () => { await k.say("say Go."); return got().map((x) => JSON.stringify(x)).at(-1); };
+  g(path.dirname(w.a), "switch", "-qc", "feature/one"); ctx.chats.set(k.id, { branch: "feature/one" }); assert.match(await heard(), /`a` stands on it now[^"]*The other repositories don't stand on it/); assert.doesNotMatch(await heard(), /on the branch/); g(w.b, "switch", "-qc", "feature/one"); assert.match(await heard(), /`a` and `b` stand on it now/); assert.doesNotMatch(await heard(), /on the branch/);
+});
 test("5A1: a message that isn't from the box leaves the box as it is", async (t) => {
   const { k } = await make(t), draft = { text: "half a thought", chips: [] }; await k.do("set", { set: { draft } }); await k.do("send", { text: "say Yes.", keep: true }); await k.idle(); assert.deepEqual(k.c().draft, draft); await k.do("send", { text: "say Yes." }); await k.idle(); assert.equal(k.c().draft.text, "");
 });

@@ -2,9 +2,10 @@
 const test = require("node:test"), assert = require("node:assert/strict"), Module = require("module");
 
 const commands = new Map(), context = {}, sent = []; let provider, fired = [], repo;
+const at = (p) => p.replaceAll("/", require("path").sep);      // as VS Code writes a path on this system
 class FileDecoration { constructor(badge, tooltip) { this.badge = badge; this.tooltip = tooltip; } }
 const vscode = {
-  Uri: { file: (fsPath) => ({ scheme: "file", fsPath }) },
+  Uri: { file: (p) => ({ scheme: "file", fsPath: at(p) }) },
   EventEmitter: class { constructor() { this.event = () => {}; } fire(x) { fired.push(...x.map((u) => u.fsPath)); } dispose() {} },
   ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } }, ThemeColor: class { constructor(id) { this.id = id; } }, FileDecoration,
   window: { registerFileDecorationProvider: (p) => { provider = p; return { dispose() {} }; } },
@@ -12,7 +13,7 @@ const vscode = {
   extensions: { getExtension: () => ({ activate: async () => ({ getAPI: () => ({ repositories: [repo], onDidOpenRepository: () => {}, onDidCloseRepository: () => {} }) }) }) },
 };
 const load = Module._load; Module._load = (name, ...rest) => (name === "vscode" ? vscode : load(name, ...rest));
-repo = { state: { mergeChanges: [], indexChanges: [], workingTreeChanges: [{ uri: { fsPath: "/p/api/a.js" }, status: 5 }], untrackedChanges: [{ uri: { fsPath: "/p/web/new.js" }, status: 7 }], onDidChange: () => ({ dispose() {} }) } };
+repo = { state: { mergeChanges: [], indexChanges: [], workingTreeChanges: [{ uri: { fsPath: at("/p/api/a.js") }, status: 5 }], untrackedChanges: [{ uri: { fsPath: at("/p/web/new.js") }, status: 7 }], onDidChange: () => ({ dispose() {} }) } };
 
 test("a sign for each folder, in Git's colour; the menu's choice goes to the host", async () => {
   const access = require("../access")({ subscriptions: [] }, (name, args) => sent.push([name, args]));
@@ -23,9 +24,9 @@ test("a sign for each folder, in Git's colour; the menu's choice goes to the hos
   assert.deepEqual([of("/p/web").badge.id, of("/p/web").tooltip, of("/p/web").color.id], ["eye", "Not trusted, Kural only reads it", "gitDecoration.untrackedResourceForeground"]);
   assert.deepEqual([of("/p/doc").badge.id, of("/p/doc").badge.color.id, of("/p/doc").color], ["question", "descriptionForeground", undefined]);
   assert.equal(of("/p/api/a.js"), undefined);
-  assert.deepEqual(context["kuralBridge.can.context"], ["/p/web"]);
-  commands.get("kuralBridge.access.ask.on")(vscode.Uri.file("/p/api")); assert.deepEqual(sent, [["access", { dir: "/p/api", access: "ask" }]]);
-  fired = []; access.messages.access({ folders: [] }); assert.deepEqual(fired.sort(), ["/p/api", "/p/doc", "/p/web"]); assert.equal(of("/p/api"), undefined);
+  assert.deepEqual(context["kuralBridge.can.context"], [at("/p/web")]);
+  commands.get("kuralBridge.access.ask.on")(vscode.Uri.file("/p/api")); assert.deepEqual(sent, [["access", { dir: at("/p/api"), access: "ask" }]]);
+  fired = []; access.messages.access({ folders: [] }); assert.deepEqual(fired.sort(), ["/p/api", "/p/doc", "/p/web"].map(at)); assert.equal(of("/p/api"), undefined);
 });
 
 test("on Windows VS Code writes the drive small, the host large: the signs, the ticks and the choice are there all the same", () => {

@@ -1,16 +1,17 @@
 <script setup>
 // The microphone in the chat box; idle: this box isn't the one he is in, pressing it goes there first. Off: a small offer. While voice is fetched: a ring. He talks: it is filled, and the disc behind it is as large as he is loud.
-import { computed, nextTick, ref, watch } from "vue"; import { S } from "./store.js"; import { Ic } from "../parts/index.js";
+import { computed, nextTick, ref, watch } from "vue"; import { S } from "./store.js"; import { meant } from "./asks.js"; import { Ic } from "../parts/index.js";
 import { ready, loading, loaded, filesSize, talkKey, down, turnOn, cancelLoad } from "../voice/voice.js";
-const p = defineProps({ up: Boolean, idle: Boolean }), T = S.talk, on = computed(() => !p.idle && T.on), open = computed(() => !p.idle && S.menu === "talk"), box = ref(null), btn = ref(null);
+const p = defineProps({ up: Boolean, idle: Boolean }), T = S.talk, on = computed(() => !p.idle && T.on), open = computed(() => !p.idle && S.menu === "talk"), box = ref(null);
 const starts = computed(() => S.voice.on && S.voice.state === "start"), bad = computed(() => (S.voice.state === "bad" ? S.voice.t || "Voice stopped." : T.err));
 const tip = computed(() => (on.value ? "Stop listening" : ready.value ? `Talk (${talkKey.value}). A click keeps listening` : loading.value ? loaded.value : starts.value ? "Voice is starting" : "Talk to Kural"));
-const click = () => (ready.value ? down("click") : (S.menu = open.value ? null : "talk")), first = () => nextTick(() => box.value?.querySelector("button")?.focus());
+const click = () => (ready.value ? down("click") : (S.menu = open.value ? null : "talk")), first = () => nextTick(() => { since = performance.now(); box.value?.querySelector("button")?.focus(); }); let since = 0;
 watch(open, (on) => on && first()); watch(loading, () => open.value && first());
-const key = (e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); S.menu = null; btn.value?.focus(); };
+// "Turn on" fetches a lot: a key he was typing doesn't press it. After Escape the keyboard is in the chat box again (App.vue)
+const key = (e) => { const out = e.key === "Escape"; if (!out && meant(e, performance.now() - since, true)) return; e.preventDefault(); e.stopPropagation(); if (out) S.menu = null; };
 </script>
 <template>
-  <button ref="btn" type="button" class="ib mic" :class="{ on }" :title="tip" :aria-label="tip" :aria-pressed="ready ? on : undefined" :aria-expanded="ready ? undefined : open" @mousedown="ready && $event.preventDefault()" @click="click"><i v-if="on" class="lv" :style="{ transform: `scale(${0.3 + T.level * 0.7})` }" />
+  <button type="button" class="ib mic" :class="{ on }" :title="tip" :aria-label="tip" :aria-pressed="ready ? on : undefined" :aria-expanded="ready ? undefined : open" @mousedown="ready && $event.preventDefault()" @click="click"><i v-if="on" class="lv" :style="{ transform: `scale(${0.3 + T.level * 0.7})` }" />
     <svg v-if="loading || starts" class="ring" :class="{ turn: starts }" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11" /><circle cx="14" cy="14" r="11" pathLength="100" :stroke-dasharray="(starts ? 25 : Math.max(4, S.voice.load)) + ' 100'" /></svg><i v-if="on" class="ci" aria-hidden="true">&#xec1c;</i><Ic v-else n="mic" :s="loading || starts ? 14 : 16" /></button>
   <div v-if="open && !ready" ref="box" class="menu off" :class="{ down: !p.up }" role="dialog" aria-label="Talk to Kural" @keydown="key" @mousedown.stop>
     <b>Talk to Kural</b>

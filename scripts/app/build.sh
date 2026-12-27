@@ -9,6 +9,7 @@
 # Runs under macOS's old bash 3.2 and with BSD tools: no lower case in ${}, no arrays that may be empty, no GNU options outside the Linux branch.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; cd "$ROOT"; mkdir -p build; B="$(cd build && pwd -P)"
+. scripts/vscode/lock.sh      # move
 SRC="$B/${KURAL_VSCODE:-vscode-src}"; VSOUT="$B/vscode-out"; if [ "${KURAL_VSCODE:-vscode-src}" != vscode-src ]; then VSOUT="$SRC-out"; fi
 python3 -c '' >/dev/null 2>&1 || python3() { python "$@"; }      # (on Windows it is called python)
 QUICK=""; case "${1:-}" in "") ;; --quick) QUICK=1 ;; -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;; *) echo "Unknown option: $1 (try --help)" >&2; exit 1 ;; esac
@@ -49,5 +50,5 @@ if [ -L build ] && [ ! -e downloads ]; then mkdir -p "$(dirname "$B")/downloads"
 python3 -I scripts/electron_runtime.py "$OUT.new$IN" "$P"      # the pinned Electron, as in 1.x; before package.py: it looks for VSCodium's names
 python3 -I scripts/app/package.py "$ROOT" "$OUT.new$IN"
 if [ "$P" = darwin-arm64 ]; then say "signature"; scripts/app/sign-mac.sh "$OUT.new$IN"; fi      # last: every change after it breaks it
-rm -rf "$OUT.old"; if [ -d "$OUT" ]; then mv "$OUT" "$OUT.old"; fi; mv "$OUT.new" "$OUT"; rm -rf "$OUT.old"
+rm -rf "$OUT.old"; if [ -d "$OUT" ]; then move "$OUT" "$OUT.old"; fi; move "$OUT.new" "$OUT"; rm -rf "$OUT.old" || echo "$OUT.old stays: something in it is still open"
 say "done: $EXE ($(du -sh "$OUT" | cut -f1))"

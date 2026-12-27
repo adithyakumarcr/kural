@@ -9,7 +9,7 @@
 // are looked at (the first because it runs; the second is a false alarm we accept: asking is cheap).
 
 const path = require("path");
-const os = require("os");
+const os = require("os"), { expand } = require("./paths");
 
 // Split on ; && || | & and newlines that are not inside quotes. Each part keeps the separator before it.
 function split(cmd) {
@@ -65,7 +65,7 @@ const WRITERS = new Set(["cp", "mv", "rm", "ln", "tee", "touch", "mkdir", "rmdir
 function target(p, cwd) {
   if (/[$`]/.test(p) && !HOME.test(p)) return null;
   if (HOME.test(p)) p = path.join(os.homedir(), p.replace(HOME, ""));
-  return path.resolve(cwd, p.replace(/[*?[].*$/, ""));
+  return path.resolve(cwd, expand(p.replace(/[*?[].*$/, "")));
 }
 
 // Deleting `a` (a path in the command, relative to `dir`, the folder the command runs in after any `cd`): why it should

@@ -16,9 +16,12 @@ function repository() {
 }
 /** VS Code's own words (modelService.ts, minified): what changed on disk comes into an editor as one piece. */
 const VSCODE_TAKES = 'class j{constructor(a,b,c,d){Object.assign(this,{startLineNumber:a,startColumn:b,endLineNumber:c,endColumn:d})}}const _r={replaceMove:(r,t)=>({range:r,text:t,forceMoveMarkers:!0})};class P1{static _commonPrefix(e,t,i,n,r,a){let c=Math.min(t,r),l=0;for(let u=0;u<c&&e.getLineContent(i+u)===n.getLineContent(a+u);u++)l++;return l}static _commonSuffix(e,t,i,n,r,a){let c=Math.min(t,r),l=0;for(let u=0;u<c&&e.getLineContent(i+t-u)===n.getLineContent(a+r-u);u++)l++;return l}static _computeEdits(e,t){let i=e.getLineCount(),n=t.getLineCount(),r=this._commonPrefix(e,i,1,t,n,1);if(i===n&&r===i)return[];let a=this._commonSuffix(e,i-r,r,t,n-r,r),c,l;return a>0?(c=new j(r+1,1,i-a+1,1),l=new j(r+1,1,n-a+1,1)):r>0?(c=new j(r,e.getLineMaxColumn(r),i,e.getLineMaxColumn(i)),l=new j(r,1+t.getLineLength(r),n,1+t.getLineLength(n))):(c=new j(1,1,i,e.getLineMaxColumn(i)),l=new j(1,1,n,1+t.getLineLength(n))),[_r.replaceMove(c,t.getValueInRange(l,0))]}}';
+/** And how it closes (the tracker of its safety copies, and one editor's tab), as far as Kural changes it. */
+const VSCODE_CLOSES = 'class T1{constructor(o){Object.assign(this,o)}scheduleBackup(e){this.suspended||this.copies.add(e)}discardBackup(e){this.suspended||this.copies.delete(e)}async onFinalBeforeShutdown(e){this.suspended=!0;try{let i=this.workingCopyService.modifiedWorkingCopies;return i.length?await this.confirmBeforeShutdown(i):await this.noVeto([])}finally{this.suspended=!1}}async confirmBeforeShutdown(e){let t=await this.fileDialogService.showSaveConfirm(e.map(i=>i.name));if(t===0){let i=this.workingCopyService.modifiedWorkingCopies.length;await this.saveAll(e);return i-this.workingCopyService.modifiedWorkingCopies.length<e.length?!0:this.noVeto(e)}return!0}async noVeto(e){for(let t of e)this.copies.delete(t);return!1}}'
+  + 'class G1{constructor(o){Object.assign(this,o)}async doHandleCloseConfirmation(e,t){if(this.answer===2)return!0;await e.save();return e.isDirty()}}';
 /** What VS Code's build writes into resources/app, as far as package.py reads it. */
 const WB = 'var a=1;R.registerCommand("_workbench.colorizeTextMateTokens",async(e,t)=>{let i=e.get(TF),r=t?(await i.files.resolve(t)):0});R.registerCommand("_workbench.changes",async(e)=>({resource:U.revive(e)}));'
-  + 'XE=mk("explorerService"),CS=mk("commandService");class S{onSaveError(e,t,i){let r=e,n=t.resource,o=1;t.lastResolvedFileStat}};q={_reason:"openFileHandler",extraFileResources:this.instantiationService.invokeFunction(gg),x:1};' + VSCODE_TAKES + 'export{a as main};';
+  + 'XE=mk("explorerService"),CS=mk("commandService");class S{onSaveError(e,t,i){let r=e,n=t.resource,o=1;t.lastResolvedFileStat;globalThis.own=(globalThis.own||0)+1}};q={_reason:"openFileHandler",extraFileResources:this.instantiationService.invokeFunction(gg),x:1};' + VSCODE_TAKES + VSCODE_CLOSES + 'export{a as main};';
 const inside = {
   "product.json": { nameShort: "VSCodium", nameLong: "VSCodium", applicationName: "codium", dataFolderName: ".vscode-oss", updateUrl: "https://x", win32AppUserModelId: "VSCodium.VSCodium", checksums: { "vs/workbench/workbench.desktop.main.js": "old" } },
   "package.json": { name: "VSCodium", version: "1.140.0" }, "out/nls.messages.json": ["Welcome to VSCodium", "https://vscodium.com/VSCodium"], "out/main.js": 'p={applicationName:"codium",nameShort:"VSCodium"}',
@@ -87,4 +90,42 @@ test("a file that changed on disk comes into an open editor place by place: the 
   const abc = ["a", "b", "ab", "", "c", "\u{1F7E2}", "\u{1F534} a", "\u{1F634}"]; let seed = 7; const any = (n) => (seed = (seed * 48271) % 2147483647) % n;      // every kind of change, with and without a last line end
   for (let i = 0; i < 3000; i++) { const one = () => Array.from({ length: any(9) }, () => abc[any(8)]), nl = i % 2 ? "\n" : "\r\n"; take(one().join(nl), one().join(nl)); }
   const big = Array.from({ length: 100000 }, (_, i) => `line ${i}`), t0 = Date.now(); take(big.join("\n"), big.map((x, i) => (i % 99999 ? x : x + "!")).join("\n")); take(big.join("\n"), big.map((x) => x + "!").join("\n")); assert(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);
+});
+
+/** The classes above as package.py leaves them, with a stand-in for the bridge: asks(command, ...). */
+function closing(asks) {
+  const out = path.join(T, "closes"); if (!there(out)) { put(out, Object.fromEntries(Object.entries(inside).map(([f, t]) => [`resources/app/${f}`, t]))); put(out, { codium: "x", "bin/codium": "#!/usr/bin/env sh\necho", "resources/app/resources/linux/code.png": "old" }); run(out); }
+  const text = read(out, "resources/app/out/vs/workbench/workbench.desktop.main.js").replace(/export\{[^}]*\};?/, ""), i = { invokeFunction: (f) => f({ get: () => ({ executeCommand: async (...a) => asks(...a) }) }) };
+  const { T1, G1, S } = new Function("R", "U", "TF", "mk", "gg", "q", `${text};return{T1,G1,S}`.replace("var a=1;", "var a=1,XE,CS;")).call({ instantiationService: { invokeFunction() {} } }, { registerCommand() {} }, {}, 0, (n) => n, 0, 0); return { T1, G1, S, i };
+}
+const file = (name) => ({ name, resource: `file:///${name}`, dirty: true, isModified() { return this.dirty; }, isDirty() { return this.dirty; } });
+
+test("closing goes on by itself after a clash was answered with one of the texts, not after Cancel; one that is broken off leaves no copy of a file that is saved", { skip }, async () => {
+  for (const [answer, no] of [["text", false], ["", true]]) for (const how of ["save", "stands"]) {
+    const a = file("a"), b = file("b"), c = file("c"), copies = new Set([a, b]), boxes = []; let open = how === "stands";      // stands: b's question is there when he closes. c: he typed just now, its copy isn't made yet
+    const { T1, i } = closing(async (n, l, saved, wait) => { assert.equal(n, "kuralBridge.clashOver"); if (!open || saved === (how === "stands")) return []; if (!wait) return [b.resource]; open = false; if (answer) b.dirty = false; return [b.resource]; });
+    const all = [a, b, c], t = new T1({ copies, workingCopyService: { get modifiedWorkingCopies() { return all.filter((x) => x.dirty); } }, editorService: { instantiationService: i }, fileDialogService: { showSaveConfirm: async (l) => (boxes.push(l.join()), 0) }, saveAll: async (l) => { for (const x of l) if (x !== b) x.dirty = false; else open = true; } });
+    assert.equal(await t.onFinalBeforeShutdown(2), no, `${how} ${answer}`); assert.deepEqual(boxes, how === "save" ? ["a,b,c"] : answer ? ["a,c"] : [], "no box about a file that was just saved");
+    assert.deepEqual([...copies], no ? (how === "save" ? [b] : [a, b, c]) : []);
+  }
+});
+test("text that came into another file while the question stood is never lost by the closing", { skip }, async () => {
+  for (const saved of [false, true]) {      // the question stood before he closed, or came with his Save
+    const a = file("a"), b = file("b"), copies = new Set([a]); b.dirty = false; let open = true;
+    const { T1, i } = closing(async (n, l, of, wait) => { if (!open || of !== saved) return []; if (wait) { open = false; a.dirty = false; b.dirty = true; } return [a.resource]; });
+    const t = new T1({ copies, workingCopyService: { get modifiedWorkingCopies() { return [a, b].filter((x) => x.dirty); } }, editorService: { instantiationService: i }, fileDialogService: { showSaveConfirm: async () => 0 }, saveAll: async () => {} });
+    assert.equal(await t.onFinalBeforeShutdown(2), true); assert.deepEqual([...copies], [b], "and it has its safety copy");
+  }
+});
+test("closing without the bridge, and a plain Cancel, are as always", { skip, timeout: 20000 }, async () => {
+  for (const asks of [() => { throw new Error("no such command"); }, () => new Promise(() => {})]) {
+    const a = file("a"), copies = new Set([a]), { T1, G1, i } = closing(asks), t = (box, saved) => new T1({ copies, workingCopyService: { get modifiedWorkingCopies() { return a.dirty ? [a] : []; } }, editorService: { instantiationService: i }, fileDialogService: { showSaveConfirm: async () => box }, saveAll: async () => { a.dirty = !saved; } });
+    assert.equal(await t(2).onFinalBeforeShutdown(2), true); assert.equal(await t(0, false).onFinalBeforeShutdown(2), true); assert.deepEqual([...copies], [a]); assert.equal(await new G1({ instantiationService: i, answer: 2 }).doHandleCloseConfirmation(a), true); assert.equal(await t(0, true).onFinalBeforeShutdown(2), false); assert.equal(copies.size, 0);
+  }
+});
+test("Ctrl+W: the tab closes once the clash is answered; a save VS Code refuses asks Kural's question, also after a crash, and VS Code's own only without the bridge", { skip }, async () => {
+  for (const answer of [true, false]) { const a = Object.assign(file("a"), { save: async () => false }), { G1, i } = closing(async (n, l, saved, wait) => { assert.deepEqual([l, saved], [[a.resource], true]); if (wait && answer) a.dirty = false; return l; }); assert.equal(await new G1({ instantiationService: i }).doHandleCloseConfirmation(a), !answer); }
+  const said = []; let gone = false; const { S, i } = closing(async (...a) => { if (gone) throw new Error("gone"); said.push(a); }), s = Object.assign(new S(), { instantiationService: i }), of = (etag, scheme = "file") => ({ resource: { scheme, toString: () => "file:///a" }, lastResolvedFileStat: { etag } }), refused = async (...a) => { globalThis.own = 0; s.onSaveError(...a); await new Promise((r) => setTimeout(r, 5)); return globalThis.own; };
+  assert.deepEqual([await refused({}, of("kural-clash"), { reason: 1 }), await refused({ fileOperationResult: 3 }, of("x"), { reason: 1 })], [0, 0]); assert.deepEqual(said, Array(2).fill(["kuralBridge.clashSave", "file:///a", 1]));
+  assert.equal(await refused({ fileOperationResult: 6 }, of("x"), {}), 1); assert.equal(await refused({ fileOperationResult: 3 }, of("x", "vscode-remote"), {}), 1); gone = true; assert.equal(await refused({ fileOperationResult: 3 }, of("x"), {}), 1);
 });

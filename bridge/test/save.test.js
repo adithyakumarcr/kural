@@ -5,10 +5,10 @@ const events = {}, on = (n) => (f) => ((events[n] = f), { dispose() {} });
 const subs = [], shown = [], warned = [], tabs = [], front = [], renewed = [], known = new Map();      // known: what VS Code has of each file (scripts/app/package.py)
 let docs = [], lists = 0;
 const byUri = (u) => docs.find((d) => d.uri === u);
-/** VS Code's own check before it writes: a newer file of another size (or one marked as unknown) is compared, and refused when it differs. */
+/** VS Code's own check before it writes: a newer file of another size (or of any, once Kural has told it what is on disk) is compared, and refused when it differs. */
 function refuses(d) {
   const k = known.get(d.uri.fsPath), s = fs.statSync(d.uri.fsPath, { throwIfNoEntry: false });
-  if (!k || !s || !(k.mtime < s.mtimeMs) || (!k.poisoned && k.size === s.size)) return false;
+  if (!k || !s || !(k.mtime < s.mtimeMs) || (!k.told && k.size === s.size)) return false;
   return fs.readFileSync(d.uri.fsPath, "utf8") !== d.text;
 }
 function apply(d, list) {      // ranges are offsets here
@@ -33,7 +33,7 @@ const stub = {
     registerCommand: (n, f) => ((events[n] = f), { dispose() {} }),
     executeCommand: async (name, ...a) => {
       if (name === "_kural.disk" && a[1] === true) { const d = byUri(a[0]); if (!d.isDirty) { d.text = read(d); d.version++; events.change({ document: d }); } return true; }      // VS Code reads it again
-      if (name === "_kural.disk") { known.set(a[0].fsPath, a[1] ? { ...a[1] } : { mtime: 0, poisoned: true }); return true; }
+      if (name === "_kural.disk") { known.set(a[0].fsPath, a[1] ? { ...a[1], told: true } : { mtime: 0, told: true, poisoned: true }); return true; }
       if (name === "notifications.showList") lists++;
       if (name === "vscode.diff") { shown.push(a); if (!tabs.some((t) => t.input.original === a[0])) tabs.push({ label: a[2], isActive: true, group: { isActive: true }, input: { original: a[0], modified: a[1] } }); }
       assert.notEqual(name, "workbench.action.files.revert", "Kural never reverts an editor");
@@ -41,7 +41,7 @@ const stub = {
   },
 };
 const load = Module._load; Module._load = function (n, ...a) { return n === "vscode" ? stub : load.call(this, n, ...a); };
-const save = require("../save");
+const save = require("../save"), readFile = stub.workspace.fs.readFile;
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kural-save-")), START = "DEFAULT_S = 0.5\nb = 1\nc = 2\nd = 3\ne = 4\n";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -152,6 +152,10 @@ test("the question goes away when nothing is left to decide: the disk is as it w
   assert.equal(over(e) || over(f), false); await other(e, START); f.isDirty = false; await wait(1700); assert.equal(over(e), true); assert.equal(over(f), true);
   assert.equal(await e.save(), true); assert.equal(read(e), START.replace("0.5", "0.7")); assert.equal(warned.length, n, "and none in VS Code's look instead"); ui.init(null);
 });
+test("nobody answers for a long time: the question stands in one place only, an answer to the page's would go nowhere", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] }); const ui = require("../ui"), sent = [], real = stub.window.showWarningMessage; ui.init(require("../ai")((name, a) => sent.push([name, a.a]))); stub.window.showWarningMessage = async () => "Compare";
+  const q = ui.ask("Which one?", "Compare"); t.mock.timers.tick(10 * 60000); assert.equal(await q, "Compare"); assert.deepEqual(sent, [["ui", 1], ["ui.end", 1]]); ui.init(null); stub.window.showWarningMessage = real;
+});
 test("a clash is over while its question still waits, then comes another: he is asked about that one", async () => {
   await start(["n.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs, n = warned.length, type = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) events.change({ document: d }); };
   await other(d, START.replace("0.5", "0.6")); await type(900); await other(d, START); await type(900); await other(d, START.replace("0.5", "0.8")); await type(900); assert.equal(warned.length, n); await wait(1800); assert.equal(warned.length, n + 1);
@@ -168,6 +172,32 @@ test("a file in clash was deleted and its place can't be written: one try, then 
   await start(["k.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs; await other(d, START.replace("0.5", "0.6")); await wait(900); fs.unlinkSync(d.uri.fsPath); let tries = 0, told = 0;
   d.save = async () => { if (++tries > 20) return false; if (known.get(d.uri.fsPath).poisoned) await events["kuralBridge.clashSave"](d.uri.fsPath, 1); else told++; return false; };      // as VS Code does (scripts/app/package.py)
   stub.window.activeTextEditor = { document: d }; await events["kuralBridge.clashSave"](); assert.deepEqual([tries, told], [1, 1]); assert.equal(d.isDirty, true); assert.match(d.text, /0\.7/); stub.window.activeTextEditor = undefined;
+});
+test("closing waits for his answer: it hears which files have a question, and when what he chose is done", async () => {
+  await start(["w1.py", "w2.py"], (t) => t.replace("0.5", "0.7")); const [d, e] = docs, over = events["kuralBridge.clashOver"], all = docs.map((x) => x.uri.fsPath), n = warned.length; let answer, done = false; stub.window.showWarningMessage = (m) => (warned.push(m), new Promise((r) => { answer = r; }));
+  assert.deepEqual(await over(all, false), []); await other(d, START.replace("0.5", "0.6")); await wait(900); assert.equal(warned.length, n, "it still waits until he is calm");
+  assert.deepEqual([await over(all, false), await over(all, true)], [[all[0]], []], "no save was refused yet"); const w = over(all, false, true).then((l) => { done = true; return l; }); await wait(150); assert.equal(warned.length, n + 1, "he closes: it is asked at once");
+  events["kuralBridge.clashSave"](all[0], 1); assert.deepEqual(await over(all, true), [all[0]], "his save, over the question that stands"); const s = over(all, true, true); assert.equal(done, false); answer("Save my text"); assert.deepEqual(await w, [all[0]]); await s; assert.equal(read(d), START.replace("0.5", "0.7"), "it is saved by then"); assert.equal(d.isDirty, false); assert.deepEqual([await over(all, false), await over(all, true)], [[], []]);
+  events["kuralBridge.clashSave"](all[1], 1); assert.deepEqual(await over(all, true), [all[1]], "known before the disk is read"); stub.window.showWarningMessage = async (m) => { warned.push(m); }; answer(); await wait(50); assert.equal(e.isDirty, false);
+});
+test("text that came back after a crash, and the file changed on disk: Kural's own question, and it says what goes", async () => {
+  await start(["cr.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs; subs.splice(0).forEach((x) => x.dispose()); save({ subscriptions: subs }, { virtual: (p, t) => ({ text: t }) }); await other(d, START.replace("d = 3", "d = 30")); await wait(900); const n = warned.length;
+  stub.window.showWarningMessage = async (m) => { warned.push(m); return "Save my text"; }; await events["kuralBridge.clashSave"](d.uri.fsPath, 1); assert.equal(warned.length, n + 1); assert.match(warned.at(-1), /takes back everything else/); assert.equal(read(d), START.replace("0.5", "0.7"));
+  d.text = START; d.isDirty = true; stub.workspace.fs.readFile = async () => { throw new Error("no permission"); }; try { await assert.rejects(events["kuralBridge.clashSave"](d.uri.fsPath, 1), /read/, "then VS Code says it, never nobody"); } finally { stub.workspace.fs.readFile = readFile; stub.window.showWarningMessage = async (m) => { warned.push(m); }; }
+});
+test("the disk changed elsewhere in the very moment of the save: both are saved, without a question", async () => {
+  await start(["mo.py"]); const [d] = docs, n = warned.length; await other(d, START.replace("0.5", "0.6")); await events["kuralBridge.clashSave"](d.uri.fsPath, 1); assert.equal(read(d), START.replace("0.5", "0.6").replace("e = 4", "e = 40")); assert.equal(warned.length, n);
+});
+for (const how of ["written again with the same text", "changed while he typed, and as it was again"]) test(`the disk was ${how}: his save is taken, not refused and tried for ever`, async () => {
+  await start([`lo${how.length}.py`]); const [d] = docs, f = d.uri.fsPath, plain = d.save, n = warned.length; let tries = 0, disk = START;
+  d.save = async function () { if (await plain.call(this)) return true; if (++tries < 20) events["kuralBridge.clashSave"](f, 1); return false; };      // as VS Code does (scripts/app/package.py)
+  if (how.startsWith("written")) { await other(d, (disk = START.replace("0.5", "0.6"))); await wait(900); await other(d, disk); } else known.set(f, { mtime: 0, told: true, poisoned: true });
+  await d.save(); await wait(300); assert.equal(tries, 1); assert.equal(read(d), disk.replace("e = 4", "e = 40")); assert.equal(d.isDirty, false); assert.equal(warned.length, n);
+});
+test("the clash is over by itself while he reads the compare: it goes, its left side isn't what is on disk any more", async () => {
+  await start(["co.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs; await other(d, START.replace("0.5", "0.6")); await wait(900); stub.window.activeTextEditor = { document: d };
+  stub.window.showWarningMessage = async (m) => { warned.push(m); return "Compare"; }; await events["kuralBridge.clashSave"](); stub.window.showWarningMessage = async (m) => { warned.push(m); }; stub.window.activeTextEditor = undefined; assert.equal(tabs.length, 1);
+  await wait(1600); front.length = 0; await other(d, START); await wait(900); assert.equal(tabs.length, 0); assert.deepEqual(front, [d.uri], "the keyboard is in his file"); assert.equal(d.isDirty, true);
 });
 test("Use the file on disk", async () => {
   await start(["u.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs; await other(d, START.replace("0.5", "0.6")); await wait(900);

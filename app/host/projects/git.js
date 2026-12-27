@@ -2,12 +2,13 @@
 // and no locks, or our own status would wake our own watch for ever.
 const fs = require("fs"), path = require("path"), { execFile } = require("child_process"), { junk } = require("../core/files"), { settled } = require("../core/path");
 
-async function findGit(env = process.env, platform = process.platform) {   // as 1.x lib/git.js
+async function findGit(env = process.env, platform = process.platform, there = (g) => fs.accessSync(g, fs.constants.X_OK)) {   // as 1.x lib/git.js
   const exe = platform === "win32" ? "git.exe" : "git";
-  const list = [...(platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin"] : []), ...String(env.PATH || "").split(path.delimiter).filter(Boolean)].map((d) => path.join(d, exe));
+  const p = platform === "win32" ? path.win32 : path, setup = platform !== "win32" ? [] : [env.ProgramFiles || "C:\\Program Files", ...(env.LOCALAPPDATA ? [`${env.LOCALAPPDATA}\\Programs`] : [])].map((d) => p.join(d, "Git", "cmd"));      // where its setup puts it: a Kural that runs already never hears of the new PATH
+  const list = [...(platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin"] : []), ...String(env.PATH || "").split(p.delimiter).filter(Boolean), ...setup].map((d) => p.join(d, exe));
   for (const g of new Set(list)) {
     if (platform === "darwin" && g === "/usr/bin/git") continue;
-    try { fs.accessSync(g, fs.constants.X_OK); return g; } catch { /* not here */ }
+    try { there(g); return g; } catch { /* not here */ }
   }
   if (platform === "darwin" && fs.existsSync("/usr/bin/git") && await new Promise((r) => execFile("/usr/bin/xcode-select", ["-p"], { timeout: 5000 }, (e) => r(!e)))) return "/usr/bin/git";
   return null;

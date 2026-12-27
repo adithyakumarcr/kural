@@ -75,7 +75,7 @@ async function hello() {
   sync(); for (const id of Object.keys(S.inner)) if (!chats[id] || !chats[S.inner[id]]) delete S.inner[id];
   const seen = S.projectId ? P.panes(rowsOf(S.projectId)).flatMap((p) => [p.on, S.inner[p.on]]).filter(Boolean) : [];
   for (const id of Object.keys(S.open)) if (!seen.includes(id)) { if (drafts.isDirty(id)) seen.push(id); else delete S.open[id]; }      // words the host never took: read again with them, read() sends them
-  for (const id of unsent.old) if (chats[id] && !seen.includes(id)) seen.push(id);      // and words from the window before
+  for (const id of unsent.old) if (!chats[id]) S.faults.some((f) => f.id === "damaged") || unsent.gone(id); else if (!seen.includes(id)) seen.push(id);      // and words from the window before, not of a chat that is deleted since (one that can't be read isn't)
   if (!S.projectId && !["welcome", "settings"].includes(S.page)) S.page = "chat";      // nothing is open: the Welcome page, also when he was in Code
   if (!S.projectId) { S.spares[""] ||= blank({ model: lastModel(), at: Date.now() }); await Promise.all(seen.map(load)); S.ready = true; return; }
   await Promise.all(seen.map(load)); if (!S.chatId || !S.chats[S.chatId]) await openProject(S.projectId, S.page);
@@ -129,7 +129,7 @@ export function onEvent(name, a) {
     S.editor[pid] = chip && { chip, left: !!was?.left && was.chip.t === chip.t && was.chip.path === path };
   } else if (name === "changes") S.touched[a.project] = Date.now();
   else if (name === "chat.gone") {
-    delete S.chats[a.id]; delete S.open[a.id]; clearNotice(a.id); delete S.inner[a.id]; for (const k in S.inner) if (S.inner[k] === a.id) delete S.inner[k];
+    delete S.chats[a.id]; delete S.open[a.id]; unsent.gone(a.id); clearNotice(a.id); delete S.inner[a.id]; for (const k in S.inner) if (S.inner[k] === a.id) delete S.inner[k];
     const here = S.chatId === a.id; for (const l of Object.values(S.rows)) P.remove(l, a.id);
     if (here) { sync(); if (!S.chatId) openProject(S.projectId); }
   } else if (name === "chat.event") {

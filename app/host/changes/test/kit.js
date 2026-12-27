@@ -1,7 +1,7 @@
 // A host with real temporary repositories, and an engine that only says what it does: edit() and command() of a chat.
 const fs = require("fs"), os = require("os"), path = require("path"), { execFileSync, spawnSync } = require("child_process"), { createHost } = require("../../host");
 process.env.GIT_CONFIG_GLOBAL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kural-home-")), "gitconfig"); process.env.GIT_CONFIG_NOSYSTEM = "1"; fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = Mira\n\temail = mira@example.com\n[init]\n\tdefaultBranch = main\n");
-const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-c-"))), T = (...l) => l.map((x) => x + "\n").join("");
+const WIN = process.platform === "win32", tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "kural-c-"))), T = (...l) => l.map((x) => x + "\n").join("");
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString().replace(/\n$/, ""), put = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
 function repo(dir, files) { fs.mkdirSync(dir, { recursive: true }); git(dir, "init", "-q"); for (const [f, t] of Object.entries(files)) put(dir, f, t); git(dir, "add", "-A"); git(dir, "commit", "-qm", "feat: first"); return dir; }
 /** files: {repo: {path: text}} */
@@ -23,4 +23,6 @@ async function start(repos, { options, data = tmp(), top = tmp(), log, trust = t
   };
 }
 const why = (p) => p.then(() => { throw new Error("it went through"); }, (e) => { if (!e.why) throw e; return { why: e.why, t: e.message, ...e.more }; });
-module.exports = { start, git, tmp, T, put, repo, why, spawnSync, fs, path };
+/** For a script of sh: a path in it, and how it is started as a program (Windows starts none by itself). */
+const posix = (p) => p.split(path.sep).join("/"), script = (f) => (WIN ? ["sh", posix(f)] : f);
+module.exports = { WIN, posix, script, start, git, tmp, T, put, repo, why, spawnSync, fs, path };

@@ -8,12 +8,15 @@ const older = (a, b) => { const x = String(a).split(".").map(Number), y = String
 /** What went wrong with another AI. kind: login | limit (until: when it is free, or 0) | stop | other. t: a sentence for him. */
 class Trouble extends Error { constructor(kind, t, o = {}) { super(t); this.kind = kind; this.t = t; Object.assign(this, o); } }
 
+/** npm puts a .cmd beside these there, which can't be started as a program: the script it stands for. */
+const NPM = { codex: ["@openai", "codex", "bin", "codex.js"] };
 const shell = {};                                              // where his terminal finds it (nvm and others change PATH there)
 /** Absolute path of the program, or "". The usual places first: an app started from a menu doesn't have the terminal's PATH. */
 function find(name, chosen = "") {
   if (chosen) return there(chosen) ? chosen : ""; const h = os.homedir(), exe = WIN ? `${name}.exe` : name, l = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
   l.push(...(WIN ? [path.join(process.env.LOCALAPPDATA || h, name, "bin"), path.join(process.env.LOCALAPPDATA || h, "Programs", name), path.join(h, ".local", "bin")] : [path.join(h, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", path.join(h, ".npm-global/bin"), path.join(h, ".volta/bin"), path.join(h, ".bun/bin")]));
-  return l.map((d) => path.join(d, exe)).find(there) || (shell[name] && there(shell[name]) ? shell[name] : "");
+  const npm = WIN && NPM[name] ? [...l, path.join(process.env.APPDATA || h, "npm")].map((d) => path.join(d, "node_modules", ...NPM[name])) : [];
+  return [...l.map((d) => path.join(d, exe)), ...npm].find(there) || (shell[name] && there(shell[name]) ? shell[name] : "");
 }
 /** Asks his login shell, in the background: nobody waits for a shell. */
 const askShell = (name) => WIN ? Promise.resolve() : new Promise((done) => { const p = execFile(process.env.SHELL || "/bin/bash", ["-ilc", `command -v ${name}`], { cwd: os.tmpdir(), timeout: 8000, encoding: "utf8" }, (e, out) => { const l = String(out || "").trim().split("\n").pop() || ""; shell[name] = path.isAbsolute(l) ? l : ""; done(); }); p.stdin?.end(); });

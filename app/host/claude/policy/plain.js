@@ -2,7 +2,7 @@
 // programs AND of their options, every word a plain literal, every path inside the project and no secret file, links followed.
 // Whatever is not on the list is no plain read and goes the normal way: rather one card too many.
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
-const { within, expand, real, same } = require("./paths"), { read, starts, base, pattern } = require("./shell"), { isSecret } = require("../../core/secrets"), { gitSafe } = require("../process");
+const { within, expand, real, same } = require("./paths"), { read, starts, base, pattern } = require("./shell"), { isSecret } = require("../../core/secrets"), { gitSafe } = require("../process"), { gitExe } = require("../find");
 const NUM = /^[+-]?[\d,-]+[kKmMgGbB]?$/, TEXT = /^[^\0]*$/;
 /** f: letters without a value. v: letters with a value {letter: what it may be}. l: long options without a value. lv: with one, as --name=value. Written out in full: a shortened one is not on the list. */
 const O = (f = "", v = {}, l = "", lv = {}) => ({ f, v, l: new Set(l.split(" ").filter(Boolean)), lv }), COLOR = { color: /^(auto|never|always)$/ };
@@ -61,7 +61,7 @@ function test(w, ok) { return w.slice(1).every((x) => /^(-[fdesnzLrwx]|=|==|!=|!
 
 /** Is this folder in a real working copy? A folder with HEAD, objects and refs in it is a repository of its own, with settings that can start programs. */
 function working(at) { for (let d = real(at); ; d = path.dirname(d)) { const has = (n) => fs.existsSync(path.join(d, n)); if (path.basename(d) === ".git" || (has("HEAD") && has("objects") && has("refs"))) return false; if (has(".git")) return true; if (path.dirname(d) === d) return false; } }
-const ask = (at, args) => { try { return execFileSync("git", args, { cwd: at, env: { ...process.env, ...gitSafe(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" }, timeout: 2000, maxBuffer: 8 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString(); } catch { return null; } };
+const ask = (at, args) => { try { return execFileSync(gitExe(), args, { cwd: at, env: { ...process.env, ...gitSafe(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" }, timeout: 2000, maxBuffer: 8 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString(); } catch { return null; } };
 /** git's own options that change nothing: --no-pager, -C folder. {i: where the command stands, at} */
 function before(w, at) { let i = 1; for (;;) { if (w[i]?.t === "--no-pager") i++; else if (w[i]?.t === "-C" && w[i + 1]) { at = path.resolve(at, expand(w[i + 1].t)); i += 2; } else return { i, at }; } }
 const DRAWS = /^(-p|-s|-w|-b|-M|-U.*|--(stat.*|name-only|name-status|numstat|shortstat|summary|patch|no-patch|check|word-diff|minimal|unified.*|format.*|pretty.*|oneline|graph|(no-)?decorate.*|color.*|no-color|abbrev.*))$/;
@@ -125,13 +125,13 @@ function touches(cmd, { cwd, dir }) {
   for (const { w, at, cmd: c, bad, text } of starts(cmd, cwd)) {
     // (a word may be one path with a space or a quote in it, or a text with paths in it: both are looked at)
     const names = (t) => {
-      if (!t || t.length > 4000) return false; if (/[\s'"();]/.test(t) && [...t.split(/[\s'"();=,]+/), ...[...t.matchAll(/(["'`])([^"'`\n]+)\1/g)].map((m) => m[2])].some((x) => x && x !== t && (/[/\\]/.test(x) || same(x) === name) && names(x))) return true; if (/[$`]/.test(t)) return has(t);
+      if (!t || t.length > 4000) return false; if (/[\s'"();]/.test(t) && [...new Set([...t.split(/[\s'"();=,]+/), ...[...t.matchAll(/(["'`])([^"'`\n]+)\1/g)].map((m) => m[2])])].some((x) => x && x !== t && (/[/\\]/.test(x) || same(x) === name) && names(x))) return true; if (/[$`]/.test(t)) return has(t);
       if (at === null && !path.isAbsolute(expand(t))) return has(t) || /[*?[{]/.test(t); const f = path.resolve(at || "/", expand(t)); if (!/[*?[{]/.test(f)) return inside(f);
       const seg = f.split(path.sep); return [home, dir].some((d) => { const n = d.split(path.sep).length; return (seg.length >= n ? glob(seg.slice(0, n).join(path.sep)) : glob(f)).test(d); });
     };
     if (bad && text !== undefined) { if (same(text).includes(name)) return true; continue; }
     const out = (c?.redir || []).filter((r) => />/.test(r.op) && r.op !== ">&" && r.to.t !== "/dev/null").map((r) => r.to.t); if (out.some(names)) return true; if (!w.length || /^(cd|pushd|popd)$/.test(base(w[0].t)) || only(w)) continue; if (at === null || inside(at)) return true;
-    const parts = w.slice(1).flatMap((x) => [x.t, ...(/^-\w./.test(x.t) ? [x.t.slice(2)] : []), ...(/[=:,]/.test(x.t) ? x.t.split(/[=:,]/) : [])]).filter(Boolean); if (parts.some(names)) return true;
+    const parts = [...new Set(w.slice(1).flatMap((x) => [x.t, ...(/^-\w./.test(x.t) ? [x.t.slice(2)] : []), ...(/[=:,]/.test(x.t) ? x.t.split(/[=:,]/) : [])]).filter(Boolean))]; if (parts.some(names)) return true;
     // a folder around it: "rm -rf ..", "find .. -delete", "make -C ..", and programs that go through everything where they run
     const above = (p) => within(dir, [p]); if (parts.some((t) => /^\.{1,2}$|[/\\]|^~/.test(t) && !/[*?[{$`]/.test(t) && above(path.resolve(at, expand(t)))) || (above(at) && WIDE.test(base(w[0].t)))) return true;
   }

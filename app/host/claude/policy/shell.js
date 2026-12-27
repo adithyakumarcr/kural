@@ -1,6 +1,6 @@
 // Reads a shell command as text, for the permission policy. One reader for every rule: plain.js (does it only read?), far.js (does it
 // work on another computer?), main.js (does it change main?). It never guesses in silence: what it can't be sure of is marked.
-const fs = require("fs"), path = require("path"), { expand } = require("./paths"), F = require("./scripts");
+const fs = require("fs"), path = require("path"), { expand, unix } = require("./paths"), F = require("./scripts"), { tool, DECODES } = require("./inner");
 
 /** Where a "(" that opens before i closes. Knows quotes, comments, here-documents (a commit message with "don't" in one) and the patterns of case. -1: nowhere. */
 function closes(s, i, deep = 0) {
@@ -97,7 +97,7 @@ function behind(p, w) {
   return [];
 }
 // A variable, or a setting of Git, whose value is a command that something starts.
-const RUNS = /^(?:GIT_SSH_COMMAND|GIT_SSH|GIT_PROXY_COMMAND|GIT_EXTERNAL_DIFF|GIT_(?:SEQUENCE_)?EDITOR|GIT_PAGER|GIT_ASKPASS|SSH_ASKPASS|RSYNC_RSH|RSYNC_CONNECT_PROG|CVS_RSH|EDITOR|VISUAL|PAGER|MANPAGER|BROWSER|LESSOPEN|PROMPT_COMMAND|SHELL|MAKESHELL)=/;
+const RUNS = /^(?:GIT_SSH_COMMAND|GIT_SSH|GIT_PROXY_COMMAND|GIT_EXTERNAL_DIFF|GIT_(?:SEQUENCE_)?EDITOR|GIT_ASKPASS|SSH_ASKPASS|RSYNC_RSH|RSYNC_CONNECT_PROG|CVS_RSH|EDITOR|VISUAL|\w*PAGER|BROWSER|LESSOPEN|PROMPT_COMMAND|SHELL|MAKESHELL)=/;
 const SET = /^(?:--config=)?(core\.(?:sshcommand|pager|editor|fsmonitor|askpass|gitproxy)|alias\.[\w-]+|diff\.external|sequence\.editor|gpg\.program|gpg\..+\.program|pager\.[\w-]+|credential\.(?:.*\.)?helper|(?:filter|diff|merge|difftool|mergetool|browser|man)\..+\.(?:clean|smudge|process|command|textconv|driver|cmd)|remote\..+\.(?:uploadpack|receivepack)|protocol\.ext\.allow)(?:=([\s\S]*))?$/i;
 const HIDES = /^(base64|base32|basenc|uudecode|xxd|od|hexdump|openssl|gpg|rev|tac|tr|sed|awk|gawk|perl|python[\d.]*|node|ruby|gunzip|gzip|zcat|bunzip2|bzcat|xz|xzcat|unxz|zstd|zstdcat|tar|cut|paste|jq|iconv|dd)$/, PASS = /^(cat|tee|head|tail|sort|uniq|grep|egrep|fgrep|nl|shuf|envsubst|tac|sponge|pv)$/;
 
@@ -121,27 +121,27 @@ class Reader {
       let e = i; while (e < w.t.length && w.t[e] !== "$" && !subs.has(e)) e++; if (e > i) { add([w.t.slice(i, e)]); i = e; continue; }
       const s = subs.has(i) ? subs.get(i) : -1; if (s >= 0) { const o = deep < 6 ? this.said(w.subs[s], at, deep + 1) : { l: [], sure: false }; if (w.t[i] === "<" || w.t[i] === ">") { sure = false; add(["/dev/fd/9"]); } else { if (!o.sure) sure = false; hidden ||= o.hidden; add(o.l.length ? o.l : ["$"]); } i++; continue; }
       const m = /^\$(?:\{([A-Za-z_]\w*)([^}]*)\}|([A-Za-z_]\w*))/.exec(w.t.slice(i, i + 2000)); if (!m) { if (w.t[i] === "$") sure = false; add([w.t[i++]]); continue; }
-      const n = m[1] || m[3], v = [...(this.vars.get(n) || [])]; if (n === "HOME") v.push(expand("~")); if (n === "PWD" && at) v.push(at); const or = /^:?[-=]([\s\S]*)$/.exec(m[2] || ""); if (or) v.push(or[1].replace(/^["']|["']$/g, "")); else if (m[2]) sure = false; if (!v.length) sure = false; add(v.length ? v.map((x) => (x.includes("$") && deep < 6 ? this.deep(x, at, deep + 1) : x)) : [m[0]]); i += m[0].length;
+      const n = m[1] || m[3], v = [...(this.vars.get(n) || [])]; if (n === "HOME") v.push(unix(expand("~"))); if (n === "PWD" && at) v.push(unix(at)); const or = /^:?[-=]([\s\S]*)$/.exec(m[2] || ""); if (or) v.push(or[1].replace(/^["']|["']$/g, "")); else if (m[2]) sure = false; if (!v.length) sure = false; add(v.length ? v.map((x) => (x.includes("$") && deep < 6 ? this.deep(x, at, deep + 1) : x)) : [m[0]]); i += m[0].length;
     }
     l = [...new Set(l.flatMap((t) => (/\{[^{}]*,/.test(t) ? [braces(t).join(" ")] : [t])))]; if (l.some((t) => /[*?[]/.test(t))) sure = false; return { l, sure, hidden };
   }
   /** What a command prints, as far as one can read it. */
   said(cmd, at, deep = 0) {
     const { bad, list } = read(cmd), out = { l: [], sure: !bad, hidden: false }; let from = null, d = at; this.know(list, at, deep);
-    for (const x of list) { if (x.k !== "cmd") continue; const n = this.skip(x.w), w = x.w.slice(n), p = w[0] ? base(w[0].t) : ""; if (p === "cd") { d = this.to(w, d, deep); continue; } const o = this.prints(x, w, p, d, from, deep); if (x.end === "|" || x.end === "|&") { from = o; continue; } from = null; if (!w.length || p === "true" || p === ":" ) continue; out.l.push(...o.l); if (!o.sure) out.sure = false; if (o.hidden) out.hidden = true; }
+    for (const x of list) { if (x.k !== "cmd") continue; const n = this.skip(x.w), w = x.w.slice(n), p = w[0] ? base(w[0].t) : ""; if (p === "cd") { d = this.to(w, d, deep); continue; } const o = this.prints(x, w, p, d, from, deep); if (x.end === "|" || x.end === "|&") { from = o; continue; } from = null; if (!w.length || p === "true" || p === ":" ) continue; out.l.push(...o.l); if (!o.sure) out.sure = false; out.hidden ||= o.hidden; }
     if (out.l.length > 1) out.sure = false; out.l = [...new Set([...out.l, ...(out.l.length > 1 ? [out.l.join("\n")] : [])])].slice(0, 12); return out;
   }
   prints(x, w, p, at, from, deep) {
-    const no = { l: [], sure: false, hidden: !!from?.hidden }, docs = [...x.docs, ...x.redir.filter((r) => r.op === "<<<").flatMap((r) => this.fill(r.to, at, deep + 1).l)], a = w.slice(1);
+    const was = from?.hidden || false, no = { l: [], sure: false, hidden: was }, docs = [...x.docs, ...x.redir.filter((r) => r.op === "<<<").flatMap((r) => this.fill(r.to, at, deep + 1).l)], a = w.slice(1);
     if (p === "echo" || p === "print" || p === "printf") {
-      const l = a.map((v) => this.fill(v, at, deep + 1)), t = l.map((v) => v.l[0] ?? ""), sure = l.every((v) => v.sure && v.l.length === 1), hidden = l.some((v) => v.hidden); let s = t.join(" "); if (p !== "printf") return { l: [...new Set([s.replace(/^(?:-[neE]+ )+/, ""), ansi(s.replace(/^(?:-[neE]+ )+/, "")), ...l.flatMap((v) => v.l.slice(1))])], sure, hidden };
+      const l = a.map((v) => this.fill(v, at, deep + 1)), t = l.map((v) => v.l[0] ?? ""), sure = l.every((v) => v.sure && v.l.length === 1), hidden = l.find((v) => v.hidden)?.hidden || false; let s = t.join(" "); if (p !== "printf") return { l: [...new Set([s.replace(/^(?:-[neE]+ )+/, ""), ansi(s.replace(/^(?:-[neE]+ )+/, "")), ...l.flatMap((v) => v.l.slice(1))])], sure, hidden };
       const f = ansi((t[0] === "--" ? t.slice(1) : t)[0] || ""), rest = (t[0] === "--" ? t.slice(2) : t.slice(1)); if (!/%[-\d.]*[sbcqd]/.test(f)) return { l: [f], sure, hidden }; const q = [...rest]; s = ""; do s += f.replace(/%%|%[-\d.]*([sbcqd])/g, (m, c) => (c ? (c === "b" ? ansi(q.shift() ?? "") : c === "c" ? (q.shift() ?? "")[0] ?? "" : q.shift() ?? "") : "%")); while (q.length && s.length < 1e5); return { l: [s], sure, hidden };
     }
-    if (p === "crontab" && a.some((v) => v.t === "-l")) return { ...no, own: true }; if (p === "pwd") return { l: at ? [at] : [], sure: !!at }; if (p === "dirname" && /^\$(0|\{BASH_SOURCE|\{0)/.test(a.at(-1)?.t || "")) return { l: this.here ? [this.here] : [], sure: !!this.here }; if (p === "dirname") return { l: this.fill(a.at(-1) || { t: "" }, at, deep + 1).l.map((t) => path.dirname(t)), sure: false };
+    if (p === "crontab" && a.some((v) => v.t === "-l")) return { ...no, own: true }; if (p === "pwd") return { l: at ? [unix(at)] : [], sure: !!at }; if (p === "dirname" && /^\$(0|\{BASH_SOURCE|\{0)/.test(a.at(-1)?.t || "")) return { l: this.here ? [this.here] : [], sure: !!this.here }; if (p === "dirname") return { l: this.fill(a.at(-1) || { t: "" }, at, deep + 1).l.map((t) => path.dirname(t)), sure: false };
     if (p === "git" && a.map((v) => v.t).join(" ") === "rev-parse --show-toplevel" && at) { for (let d = at; ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, ".git"))) return { l: [d], sure: true }; if (path.dirname(d) === d) return no; } }
     if (p === "mktemp" && a.every((v) => /^-[dqu]+$/.test(v.t))) return { l: [path.join(require("os").tmpdir(), "tmp.new")], sure: false }; if ((p === "which" || (p === "command" && /^-[vV]$/.test(a[0]?.t))) && a.length) return { l: [a.at(-1).t], sure: true };
-    if (PASS.test(p)) { const f = a.filter((v) => !/^-./.test(v.t)).flatMap((v) => this.fill(v, at, deep + 1).l).flatMap((t) => (/^(\/dev\/(stdin|fd\/\d+)|-)$/.test(t) ? [] : [this.get(path.resolve(at || "/", expand(t)))])).filter((t) => t != null), l = [...docs, ...(from?.l || []), ...f]; return { l, sure: !!l.length && p === "cat" && from?.sure !== false, hidden: !!from?.hidden, own: !f.length && !!(from?.own || from?.sure) }; }
-    if (HIDES.test(p)) return { l: [...docs, ...(from?.l || [])], sure: false, hidden: true }; return { l: docs, sure: false, hidden: !!from?.hidden };
+    if (PASS.test(p)) { const f = a.filter((v) => !/^-./.test(v.t)).flatMap((v) => this.fill(v, at, deep + 1).l).flatMap((t) => (/^(\/dev\/(stdin|fd\/\d+)|-)$/.test(t) ? [] : [this.get(path.resolve(at || "/", expand(t)))])).filter((t) => t != null), l = [...docs, ...(from?.l || []), ...f]; return { l, sure: !!l.length && p === "cat" && from?.sure !== false, hidden: was, own: !f.length && !!(from?.own || from?.sure) }; }
+    if (HIDES.test(p)) return { l: [...docs, ...(from?.l || [])], sure: false, hidden: `${was || ""} ${p}` }; return { l: docs, sure: false, hidden: was };        // (hidden: the names of the programs that did it)
   }
   /** What a file holds: what this command wrote there, else what is on the disk. */
   get(f) { if (this.wrote.has(f)) return this.wrote.get(f).join("\n"); return this.files ? F.text(f) : null; }
@@ -157,13 +157,13 @@ class Reader {
   *walk(cmd, at, deep, more = {}) {
     if (deep > 9 || ++this.n > 1500) { if (!this.over) { this.over = true; yield { w: [], at: null, sure: false, bad: true, text: `${cmd}\n${this.full}` }; } return; }
     const { bad, list } = read(cmd), up = [], words = [], sum = []; let from = null; this.know(list, at, deep);        // sum: what the commands in the open brackets print, together
-    const all = () => { const g = sum.pop() || []; return { l: g.some((o) => o.l.length) ? [g.map((o) => o.l[0] ?? "").join("\n"), ...g.flatMap((o) => o.l.slice(1))] : [], sure: g.every((o) => o.sure), hidden: g.some((o) => o.hidden), own: g.every((o) => o.sure || o.own) }; }, next = (o, end) => { from = end === "|" || end === "|&" ? o : null; if (!from && o) sum.at(-1)?.push(o); };
+    const all = () => { const g = sum.pop() || []; return { l: g.some((o) => o.l.length) ? [g.map((o) => o.l[0] ?? "").join("\n"), ...g.flatMap((o) => o.l.slice(1))] : [], sure: g.every((o) => o.sure), hidden: g.find((o) => o.hidden)?.hidden || false, own: g.every((o) => o.sure || o.own) }; }, next = (o, end) => { from = end === "|" || end === "|&" ? o : null; if (!from && o) sum.at(-1)?.push(o); };
     for (const x of list) {
       if (x.k === "(") { up.push(at); sum.push([]); continue; } if (x.k === ")") { if (up.length) { at = up.pop(); const o = all(); if (x.end) next(o, x.end); else from = o; } continue; }        // (no end: "(…) 2>/dev/null | …")
       for (const v of [...x.w, ...x.redir.map((r) => r.to)]) for (const sub of v.subs) yield* this.walk(sub, at, deep + 1, more);
       for (const v of x.w) if (RUNS.test(v.t)) for (const t of this.fill({ ...v, t: v.t.slice(v.t.indexOf("=") + 1), at: v.at.map((a) => a - v.t.indexOf("=") - 1) }, at).l) yield* this.walk(t, at, deep + 1, more);
       const w = x.w.slice(this.skip(x.w)), p = w[0] ? base(w[0].t) : ""; words.push(...x.w); if (w.length || x.redir.length || x.w.length) yield { w, at, sure: true, cmd: x, bad, ...more };
-      const inp = { l: [...x.docs, ...x.redir.filter((r) => r.op === "<<<").flatMap((r) => { const f = this.fill(r.to, at); if (f.hidden) from = { l: [], hidden: true }; return f.l; }), ...x.redir.filter((r) => r.op === "<").flatMap((r) => this.input(r.to, at)), ...(from?.l || [])], sure: from ? from.sure : true, hidden: !!from?.hidden, own: !!from?.own }; for (const v of x.w.slice(0, this.skip(x.w))) if (v.t === "{") sum.push([]);
+      const inp = { l: [...x.docs, ...x.redir.filter((r) => r.op === "<<<").flatMap((r) => { const f = this.fill(r.to, at); if (f.hidden) from = { l: [], hidden: f.hidden }; return f.l; }), ...x.redir.filter((r) => r.op === "<").flatMap((r) => this.input(r.to, at)), ...(from?.l || [])], sure: from ? from.sure : true, hidden: from?.hidden || false, own: !!from?.own }; for (const v of x.w.slice(0, this.skip(x.w))) if (v.t === "{") sum.push([]);
       if (w.length) yield* this.one(w, x, at, deep, inp, more, true);
       if (p === "cd" || p === "pushd") at = this.to(w, at, 0); else if (p === "popd") at = null; const o = x.w[0]?.t === "}" && sum.length ? all() : !x.w.length && from ? from : this.prints(x, w, p, at, from, 1);
       for (const r of x.redir) if (/>/.test(r.op) && r.op !== ">&") for (const t of this.fill(r.to, at).l) this.keep(t, at, o); if (p === "tee") for (const v of w.slice(1)) if (!/^-/.test(v.t)) for (const t of this.fill(v, at).l) this.keep(t, at, o);
@@ -172,7 +172,7 @@ class Reader {
     }
     if (bad) yield { w: words, at: null, sure: false, bad, text: String(cmd), ...more };
   }
-  keep(t, at, o) { const f = path.resolve(at || "/", expand(t)); if (/^\/dev\//.test(f)) return; this.wrote.set(f, [...(this.wrote.get(f) || []), ...o.l]); if (o.hidden) (this.dark ||= new Set()).add(f); else if (!o.sure) (this.dim ||= new Set()).add(f); }
+  keep(t, at, o) { const f = path.resolve(at || "/", expand(t)); if (/^\/dev\//.test(f)) return; this.wrote.set(f, [...(this.wrote.get(f) || []), ...o.l]); if (o.hidden) (this.dark ||= new Map()).set(f, o.hidden); else if (!o.sure) (this.dim ||= new Set()).add(f); }
   /** What stands in a <(…) or a file that a command reads as its input. */
   input(v, at) { if (/^</.test(v.t) && v.subs.length) return v.subs.flatMap((s) => this.said(s, at, 1).l); return this.fill(v, at).l.flatMap((t) => { const g = this.get(path.resolve(at || "/", expand(t))); return g == null ? [] : [g]; }); }
 
@@ -182,8 +182,9 @@ class Reader {
     const mine = more.file ? [...x.w.map((v) => v.t), ...x.docs, ...inp.l].join(" ") : this.full, blind = (text = mine) => ({ w: [], at, sure: false, opaque: true, text, ...more }), dark = () => ({ w: [], at, sure: false, hidden: true, text: this.full, ...more });
     if (w[0].raw) {                                                                    // the program itself is made by the shell
       const f = this.fill(w[0], at), last = w[0].t.slice(w[0].t.lastIndexOf("/") + 1), cut = w[0].t.length - last.length, clear = w[0].t.includes("/") && !/[$`*?[{]/.test(last) && !w[0].at.some((i) => i >= cut); if (f.hidden) yield dark();
+      const one = (t) => [unix(expand("~")), unix(at || "")].sort((a, b) => b.length - a.length).reduce((s, d) => (/\s/.test(d) ? s.replaceAll(d, d.replace(/[\s\\'"()&;|]/g, "\\$&")) : s), t);      // (his name may have a space: "$HOME/bin/x" is one word. The longer one first: his project may lie in it)
       for (let i = 1; i < w.length; i++) if (more.unseen || /^\/./.test(w[i].t)) yield { w: w.slice(i), at, sure: false, cmd: x, ...more };       // (a plain name: the guard sees what it is)
-      for (const t of f.l) { const l = /[*?[]/.test(t) ? (/[$`]/.test(w[0].t) ? [] : match(t, at)) : [t]; for (const y of l) { const n = read(y).list.find((k) => k.k === "cmd")?.w || []; if (!n.length || (n[0].raw && !clear)) continue; const all = [...n.map((k) => ({ ...k, raw: false, made: true })), ...w.slice(1)]; yield { w: all, at, sure: f.sure, cmd: x, ...more }; yield* this.one(all, x, at, deep + 1, inp, more, false); } }
+      for (const t of f.l) { const l = /[*?[]/.test(t) ? (/[$`]/.test(w[0].t) ? [] : match(t, at)) : [t]; for (const y of l) { const n = read(one(y)).list.find((k) => k.k === "cmd")?.w || []; if (!n.length || (n[0].raw && !clear)) continue; const all = [...n.map((k) => ({ ...k, raw: false, made: true })), ...w.slice(1)]; yield { w: all, at, sure: f.sure, cmd: x, ...more }; yield* this.one(all, x, at, deep + 1, inp, more, false); } }
       if (!f.sure && !clear) yield { ...blind(), w }; return;
     }
     const p = base(w[0].t), a = w.slice(1), words = (v) => this.fill(v, at).l; if (deep > 9) return void (yield blind());
@@ -191,6 +192,7 @@ class Reader {
     if (OWN.has(p)) { if (p === "alias") for (const v of a) if (/^[^=\s]+=/.test(v.t)) yield* this.walk(v.t.slice(v.t.indexOf("=") + 1), at, deep + 1, more); return; }
     const shell = SHELL.test(p), c = shell && a.findIndex((v) => /^-\w*c/.test(v.t)), feed = function* (r) { if (inp.hidden) yield dark(); else if (!inp.sure) yield blind(); for (const t of inp.l) yield* r.walk(t, at, deep + 1, more); if (inp.l.length > 1) yield* r.walk(inp.l.join("\n"), at, deep + 1, more); };
     const text = function* (r, v) { const f = r.fill(v, at); if (f.hidden) yield dark(); else if (!f.sure) yield blind(); for (const t of f.l) yield* r.walk(t, at, deep + 1, more); };
+    const own = tool(p); if (own) yield* this.inner(own, a, at, deep, more, inp);
     if (WRAP.has(p)) {
       if (p === "command" && /^-[vV]$/.test(a[0]?.t)) return; const fed = /^(xargs|parallel)$/.test(p); if (ROOT.test(p)) more = { ...more, unseen: true }; if (AWAY.test(p)) more = { ...more, away: true };
       if (DOCKER.test(p)) { const c = docker(p, w).cmd; if (!c?.length) return; more = { ...more, box: true }; yield { w: c, at, sure, cmd: x, ...more }; return void (yield* this.one(c, x, at, deep + 1, inp, more, sure)); }
@@ -242,6 +244,16 @@ class Reader {
     if (BUILD.test(p)) return void (yield* this.build(p, a, at, deep, more, inp));
     if (this.files && /[\\/]/.test(w[0].t)) { const f = path.resolve(at || "/", expand(w[0].t)); let r = f; try { r = fs.realpathSync(f); } catch { /* not there (yet) */ } if (base(r) !== p) { const s = [{ t: r, raw: false, subs: [], at: [] }, ...a]; yield { w: s, at, sure, cmd: x, ...more }; if (SHELL.test(base(r)) || F.CODE.test(base(r)) || base(r) === "git") return void (yield* this.one(s, x, at, deep + 1, inp, more, sure)); } if (at !== null || path.isAbsolute(expand(w[0].t))) { if (!F.SYSTEM.test(r) || this.wrote.has(f)) yield* this.file(w[0], "", at, deep, more, inp); } }
   }
+  /** What a tool gives to the shell inside it (inner.js): by its words, its files and what comes in. */
+  *inner(o, a, at, deep, more, inp) {
+    const said = [], files = [], dark = () => ({ w: [], at, sure: false, hidden: true, text: this.full, ...more }), cut = (t) => /^(--?[\w-]+)=([^]*)$|^(-\w)([^]+)$/.exec(t)?.slice(1).filter((x) => x !== undefined) || [];
+    for (let i = 0; i < a.length; i++) for (const t of this.fill(a[i], at).l) {
+      const [k, rest = ""] = cut(t), c = o.opt?.exec(t); if (c) said.push(...(c[1] ?? c[2] ? [c[1] ?? c[2]] : a[i + 1] ? this.fill(a[i + 1], at).l.map((x) => x.replace(/^exec=/, "")) : [])); if (o.file && (o.file.test(a[i - 1]?.t) || o.file.test(k))) files.push(o.file.test(k) ? rest : t); if (o.sh) said.push(o.sh(t), o.sh(rest));
+    }
+    const s = said.filter(Boolean).join("\n"); if (s) yield* this.walk(s, at, deep + 1, more); if (!o.sh) return;
+    let fed = !!o.fed?.(a.map((v) => v.t)); for (const t of files) { fed ||= /^(-|\/dev\/(stdin|fd\/0))$/.test(t); const f = at === null && !path.isAbsolute(expand(t)) ? null : path.resolve(at || "/", expand(t)), x = f && o.sh(this.get(f) || "", path.dirname(f)); if (f && DECODES.test(this.dark?.get(f) || "")) yield dark(); if (x) yield* this.walk(x, at, deep + 1, { ...more, file: f }); }
+    if (!fed) return; if (DECODES.test(inp.hidden || "")) yield dark(); for (const t of inp.l) { const x = o.sh(t); if (x) yield* this.walk(x, at, deep + 1, more); }
+  }
   /** A table for cron: of every line the command behind its time (in his home, when a file it names lies there). Nothing of this chat goes with it. What can't be read is said (table). */
   *table(a, x, at, deep, inp, more) {
     let f = null; for (let i = 0; i < a.length; i++) { const t = a[i].t; if (/^-[lre]$/.test(t)) return; if (t === "-u") i++; else if (!/^-./.test(t)) f = a[i]; }
@@ -264,7 +276,7 @@ class Reader {
     else for (const t of this.fill(v, at).l.flatMap((t) => (/[*?[]/.test(t) ? (/[$`]/.test(v.t) ? [] : match(t, at)) : [t]))) {
       if (/^(-|\/dev\/(stdin|fd\/\d+))$/.test(t)) { for (const s of inp?.l || []) got.push(["-", s]); if (inp?.hidden) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more }; continue; } if (at === null && !path.isAbsolute(expand(t))) { yield lost(this.full); continue; }
       const f = path.resolve(at || "/", expand(t)); if ((F.SYSTEM.test(f) || ((v.raw || v.made) && /(\.(md|ya?ml|json|lock|html|css|svg|xml|toml|patch)|[\\/]\.[\w-]+)$/i.test(f))) && !this.wrote.has(f)) continue; const s = this.get(f); if (this.dark?.has(f)) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more }; if (this.dim?.has(f)) yield lost(this.full); if (s != null) { got.push([f, s]); continue; }
-      yield lost(this.full); if (by === "sh" || !by) for (const x of read(this.full).list) for (const y of x.w || []) if (/[./]/.test(y.t) && !y.raw && at) { const s2 = F.text(path.resolve(at, expand(y.t))); if (s2) yield lost(s2); }        // it comes from somewhere: a copy, an archive
+      const again = `gone ${!!more.file} ${!!more.unseen} ${!!more.away} ${f}`; if (this.seen.has(again)) continue; this.seen.add(again); yield lost(this.full); if (by === "sh" || !by) for (const x of read(this.full).list) for (const y of x.w || []) if (/[./]/.test(y.t) && !y.raw && at) { const s2 = F.text(path.resolve(at, expand(y.t))); if (s2) yield lost(s2); }        // it comes from somewhere: a copy, an archive
     }
     if (this.fill(v, at).sure === false && !v.subs.length && !got.length) yield lost(this.full);
     for (const [f, s] of got) {
@@ -295,10 +307,10 @@ class Reader {
   *build(p, a, at, deep, more, inp) {
     if (!this.files) return; const val = (v) => this.fill(v, at).l[0] ?? "", t = a.map(val); let dir = at; const go = (d) => { if (dir !== null || path.isAbsolute(expand(d))) dir = path.resolve(dir || "/", expand(d)); };
     if (/^(g?make|bmake|just)$/.test(p)) {
-      const f = [], want = [], given = {}; for (let i = 0; i < t.length; i++) { const m = /^(?:-C|--directory=?|-f|--file=?|--makefile=?|--justfile=?|--working-directory=?)/.exec(t[i]); if (m) { const v = t[i].slice(m[0].length) || t[++i] || ""; if (/C|dir/.test(m[0])) go(v); else f.push(a[i].subs.length ? this.input(a[i], at).join("\n") : v === "-" || v === "/dev/stdin" ? inp.l.join("\n") : { v }); } else if (VAR.test(t[i])) given[t[i].slice(0, t[i].indexOf("="))] = t[i].slice(t[i].indexOf("=") + 1); else if (/^-[jloIW]$/.test(t[i])) i++; else if (!/^-/.test(t[i])) want.push(t[i]); }
-      if (dir === null) return void (yield { w: [], at, sure: false, opaque: true, text: this.full, ...more }); const own = p === "just" ? ["justfile", "Justfile", ".justfile"] : ["GNUmakefile", "makefile", "Makefile"], l = f.length ? f : own.map((n) => ({ v: n })); let any = false;
+      const f = [], evals = [], want = [], given = {}; for (let i = 0; i < t.length; i++) { const m = /^(?:-C|--directory=?|-f|--file=?|--makefile=?|--justfile=?|--working-directory=?)/.exec(t[i]); if (m) { const v = t[i].slice(m[0].length) || t[++i] || ""; if (/C|dir/.test(m[0])) go(v); else f.push(a[i].subs.length ? this.input(a[i], at).join("\n") : v === "-" || v === "/dev/stdin" ? inp.l.join("\n") : { v }); } else if (/^--eval(=|$)/.test(t[i])) evals.push(t[i].slice(7) || t[++i] || ""); else if (VAR.test(t[i])) given[t[i].slice(0, t[i].indexOf("="))] = t[i].slice(t[i].indexOf("=") + 1); else if (/^-[jloIW]$/.test(t[i])) i++; else if (!/^-/.test(t[i])) want.push(t[i]); }
+      if (dir === null) return void (yield { w: [], at, sure: false, opaque: true, text: this.full, ...more }); const own = p === "just" ? ["justfile", "Justfile", ".justfile"] : ["GNUmakefile", "makefile", "Makefile"], l = [...(f.length ? f : own.map((n) => ({ v: n }))), ...evals]; let any = false;
       if (inp.hidden && f.some((y) => typeof y === "string")) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more };
-      for (const y of l) { const s = typeof y === "string" ? y : this.get(path.resolve(dir, expand(y.v))); if (s == null || (any && !f.length)) continue; any = true; if (this.seen.has(`${dir} ${want} ${s.length}`)) continue; this.seen.add(`${dir} ${want} ${s.length}`); for (const c of p === "just" ? s.split("\n").filter((r) => /^\s/.test(r)).map((r) => r.trim().replace(/^[@-]+/, "")) : F.make(s, want, given, (n) => this.get(path.resolve(dir, n)))) if (c) yield* this.walk(c, dir, deep + 1, { ...more, file: "make" }); }
+      for (const y of l) { const s = typeof y === "string" ? y : this.get(path.resolve(dir, expand(y.v))); if (s == null || (any && !f.length && typeof y !== "string")) continue; any = true; if (this.seen.has(`${dir} ${want} ${s.length}`)) continue; this.seen.add(`${dir} ${want} ${s.length}`); for (const c of p === "just" ? s.split("\n").filter((r) => /^\s/.test(r)).map((r) => r.trim().replace(/^[@-]+/, "")) : F.make(s, want, given, (n) => this.get(path.resolve(dir, n)))) if (c) yield* this.walk(c, dir, deep + 1, { ...more, file: "make" }); }
       if (!any && f.length) yield { w: [], at, sure: false, opaque: true, text: this.full, ...more }; return;
     }
     const l = []; for (let i = 0; i < t.length; i++) { const m = /^(?:--prefix|--cwd|--dir|-C)(=|$)/.exec(t[i]); if (m) go(m[1] ? t[i].slice(m[0].length) : t[++i] || "."); else if (/^(-w|--workspace|--filter|-F)$/.test(t[i])) i++; else if (t[i] === "--") break; else if (!/^-/.test(t[i])) l.push(t[i]); }

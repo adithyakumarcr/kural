@@ -12,6 +12,8 @@ const norm = (p) => process.platform === "win32" ? p.toLowerCase() : p;
 // Git Bash on Windows writes C:\Users as /c/Users, and /tmp is Windows' own folder for temporary files.
 const msys = (p) => process.platform !== "win32" ? p : p.replace(/^\/(?:cygdrive\/)?([a-z])(?=$|\/)\/?/i, (m, d) => `${d.toUpperCase()}:/`).replace(/^\/tmp(?=$|\/)/, () => os.tmpdir());
 const expand = (p) => msys(String(p).replace(/^~(?=$|[\\/])/, () => os.homedir()));
+/** The other way: a folder as Git Bash itself writes it in $PWD, $HOME and PATH. ("C:" would be a computer for rsync, and end a folder in PATH.) */
+const unix = (p) => process.platform !== "win32" ? p : String(p).replace(/^([A-Za-z]):(?=[\\/]|$)/, (m, d) => `/${d.toLowerCase()}`).replace(/\\/g, "/");
 /** Two names of one file: on a Mac and on Windows the case doesn't count. */
 const same = (p) => process.platform === "linux" ? String(p) : String(p).normalize("NFC").toLowerCase();
 
@@ -169,4 +171,4 @@ function privateTmp(sub) {
   return d;
 }
 
-module.exports = { runsLater, privateTmp, real, within, isProtected, isHomeOrAbove, hasControl, expand, same, HOME_PROTECTED, PRIVATE, privateFolder, privateUse, privateWords };
+module.exports = { runsLater, privateTmp, real, within, isProtected, isHomeOrAbove, hasControl, expand, unix, same, HOME_PROTECTED, PRIVATE, privateFolder, privateUse, privateWords };

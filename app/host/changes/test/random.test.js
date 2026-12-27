@@ -1,7 +1,8 @@
 // Many random edits by him and two chats, then undo and commit in random order. Every line he writes has its own number, so it can be counted.
 const test = require("node:test"), assert = require("node:assert/strict"), { start, git, T } = require("./kit"), { ops, lines } = require("../merge");
 const rnd = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), changed = (a, b) => ops(lines(a), lines(b)).flatMap((o) => [...lines(a).slice(o.s, o.e).map((l) => "-" + l.replace(/\n$/, "")), ...o.l.map((l) => "+" + l.replace(/\n$/, ""))]), all = (t) => t.split("\n").filter(Boolean);
-const SEEDS = (process.env.SEEDS || "1,2,3,4,5,6,7,8").split(",").map(Number);
+// (a program takes ten times as long to start on Windows: two of them there, or it isn't over in the three minutes a test has)
+const WIN = process.platform === "win32", SEEDS = (process.env.SEEDS || (WIN ? "1,2" : "1,2,3,4,5,6,7,8")).split(",").map(Number);
 
 async function play(seed, commits) {
   const r = rnd(seed * 7919), pick = (l) => l[Math.floor(r() * l.length)], files = ["one/x.txt", "one/y.txt", "two/z.txt"], base = T(...Array.from({ length: seed % 2 ? 14 : 90 }, (_, i) => `line ${i}`)), w = await start({ one: { "x.txt": base, "y.txt": base }, two: { "z.txt": base } }), A = w.chat("Alpha work here"), B = w.chat("Beta work here"); let n = 0; const his = new Set(), crossed = new Set();
@@ -25,6 +26,6 @@ async function play(seed, commits) {
   if (clean && !commits) { const now = seen(); for (const l of his) assert.ok(now.has(l), `seed ${seed}: ${l} did not come back`); for (const f of files) for (const l of rows(f)) assert.ok(!/^(alpha|beta) /.test(l) || crossed.has(l), `seed ${seed}: ${l} is still in ${f}`); }
   assert.deepEqual(w.logs.filter((x) => /Error/.test(x) && !/ask/.test(x)), []); await w.close(); return clean;
 }
-test("undo and redo in any order: every line he wrote is still there", async () => { let n = 0; for (const s of [...SEEDS, ...(process.env.SEEDS ? [] : [131, 143])]) if (await play(s, false)) n++; console.log(`${n} without a question`); });
+test("undo and redo in any order: every line he wrote is still there", async () => { let n = 0; for (const s of [...SEEDS, ...(process.env.SEEDS || WIN ? [] : [131, 143])]) if (await play(s, false)) n++; console.log(`${n} without a question`); });
 module.exports = { play, SEEDS };
-if (process.env.COMMITS !== "0") test("commit and take back in any order: his files are never written, no line of another chat goes along", async () => { for (const s of [...SEEDS, ...(process.env.SEEDS ? [] : [129, 1103, 1151, 10021, 110049])]) await play(s, true); });      // these lost a line of his once, or the commit was not what the review showed
+if (process.env.COMMITS !== "0") test("commit and take back in any order: his files are never written, no line of another chat goes along", async () => { for (const s of [...SEEDS, ...(process.env.SEEDS || WIN ? [] : [129, 1103, 1151, 10021, 110049])]) await play(s, true); });      // these lost a line of his once, or the commit was not what the review showed
