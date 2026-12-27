@@ -260,15 +260,17 @@ export function answerClose(how) {
   S.dialog.how = how; S.dialog = null;
 }
 
+/** The same folder: a slash at its end doesn't count, and on Windows neither does C or c, / or \. */
+export const sameFolder = (a, b) => { const l = [a, b].map((f) => { f = (f || "").replace(/(.)[\\/]+$/, "$1"); return S.os === "win" ? f.replaceAll("/", "\\").toLowerCase() : f; }); return l[0] === l[1]; };
 /** A folder that VS Code or the command line wants and that is no project: offer to make one of it. */
 function offer({ folders = [], files = [], workspaces = [] }) {
   const under = (f) => f.replace(/[\\/][^\\/]*$/, "");
   const list = folders.length ? folders : [...workspaces, ...files].slice(0, 1).map(under);
   if (!list.length) return;
   // a folder that is a project already, or is in one, opens it without a question
-  const clean = (f) => (f || "").replace(/[\\/]+$/, ""), holds = (p, f) => p.repos.some((r) => clean(r.dir) === clean(f));
-  const has = (list.length === 1 && S.projects.find((p) => clean(p.folder || p.top) === clean(list[0]))) || S.projects.find((p) => list.every((f) => holds(p, f)))
-    || (list.length === 1 && S.projects.find((p) => p.repos.length > 1 && p.repos.every((r) => under(clean(r.dir)) === clean(list[0]))));
+  const holds = (p, f) => p.repos.some((r) => sameFolder(r.dir, f));
+  const has = (list.length === 1 && S.projects.find((p) => sameFolder(p.folder || p.top, list[0]))) || S.projects.find((p) => list.every((f) => holds(p, f)))
+    || (list.length === 1 && S.projects.find((p) => p.repos.length > 1 && p.repos.every((r) => sameFolder(under(r.dir), list[0]))));
   if (has) return void openProject(has.id);
   go(front() === "code" ? "code" : "chat");
   S.dialog = { name: "open", folders: list };
@@ -583,9 +585,9 @@ export async function addFolders(pid = S.projectId, folders) {
   const p = S.projects.find((x) => x.id === pid); S.menu = null; if (!p) return openFolder();
   if (!folders && !S.app) return void (go("project"));                     // without the program: Manage project has a box for the path
   folders ||= (await frame().call("ask.folder", { many: true, title: "Add folder to project" }))?.folders || [];
-  const clean = (f) => f.replace(/(.)[\\/]+$/, "$1"), name = (f) => f.split(/[\\/]/).filter(Boolean).pop() || f, there = [], added = [];
-  for (const f of folders.map(clean)) {
-    if (S.projects.find((x) => x.id === pid)?.repos.some((r) => clean(r.dir || "") === f) || added.includes(f)) there.push(name(f));
+  const name = (f) => f.split(/[\\/]/).filter(Boolean).pop() || f, there = [], added = [];
+  for (const f of folders) {
+    if (S.projects.find((x) => x.id === pid)?.repos.some((r) => sameFolder(r.dir, f)) || added.some((a) => sameFolder(a, f))) there.push(name(f));
     else if ((await act("project.addRepo", { id: pid, folder: f })).ok) added.push(f);
   }
   if (there.length) toast(there.length === 1 ? `${there[0]} is already in this project.` : `Already in this project: ${there.join(", ")}.`);

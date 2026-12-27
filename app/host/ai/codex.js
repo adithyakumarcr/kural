@@ -81,6 +81,6 @@ async function ask(bin, env, { dir, task, kind, files = [], signal, limits = () 
   } catch (e) { throw e instanceof Trouble ? e : new Trouble("other", e.message); } finally { signal.removeEventListener("abort", stop); if (!signal.aborted) s.close(); }
 }
 // OpenAI's own installer (github.com/openai/codex), only after a click on "Add"
-const INSTALL = { unix: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", win: "irm https://chatgpt.com/codex/install.ps1 | iex", env: { CODEX_NON_INTERACTIVE: "1" }, page: "https://github.com/openai/codex" };
+const INSTALL = { unix: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", win: "irm https://chatgpt.com/codex/install.ps1 | iex", url: "https://chatgpt.com/codex/install", hosts: ["chatgpt.com", "openai.com"], sh: "sh", env: { CODEX_NON_INTERACTIVE: "1" } };
 // (0.180: the first one that was looked at with `isolatedDynamicTools`, which a chat needs: ../chatgpt/process.js)
 module.exports = { check, signIn, signOut, ask, INSTALL, OLDEST: "0.180.0", Server, wrong, limitsOf, test: { limitsOf, wrong, flags, modelsOf } };

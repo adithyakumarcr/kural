@@ -3,7 +3,7 @@
 // against requirements.lock. They are compiled at once (--compile-bytecode): the helper may write nothing (helper.js) and would
 // translate them at every start, 0.4 s. What is there stays: a second start fetches only what is missing, a half file goes on where it stopped.
 // KURAL_VOICE_PYTHON and KURAL_VOICE_MODELS point at a ready environment (development, tests).
-const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { spawn } = require("../claude/kids"), { held, HELD } = require("../core/hold");
 const { FILES, uvOf, PYTHON } = require("./files"), { download, isOffline, TooBig } = require("./net"), { killTree } = require("../claude/killtree"), { again } = require("../core/files");
 
 const LOCK = path.join(__dirname, "helper", "requirements.lock"), WIN = process.platform === "win32";
@@ -33,7 +33,7 @@ module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = ()
   function run(file, args, signal, more = {}) {
     if (exec) return exec(file, args, more);
     return new Promise((ok, no) => {
-      const p = spawn(file, args, { ...more, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !WIN }); let out = ""; const add = (d) => { out = (out + d).slice(-4000); }, stop = () => killTree(p); p.stdout.on("data", add); p.stderr.on("data", add); signal?.addEventListener("abort", stop);
+      const p = spawn(file, args, { ...more, stdio: ["ignore", "pipe", "pipe"] }); let out = ""; const add = (d) => { out = (out + d).slice(-4000); }, stop = () => killTree(p); p.stdout.on("data", add); p.stderr.on("data", add); signal?.addEventListener("abort", stop);
       p.on("error", no); p.on("close", (code) => { signal?.removeEventListener("abort", stop); if (signal?.aborted) no(signal.reason); else if (code) no(Object.assign(new Error(`${path.basename(file)} ${args[0]}: ${out.trim().split("\n").slice(-4).join(" ")}`), { out })); else ok(); });
     });
   }
@@ -57,7 +57,7 @@ module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = ()
   const base = uv?.size || 17e6, arrived = () => { const n = weight(path.join(dir, "cache")) + weight(path.join(dir, "python")); return n ? base + Math.min(PACKAGES - base, n * ((PACKAGES - base) / UNPACKED)) : fs.existsSync(path.join(dir, "uv")) ? base : 0; };
   async function python({ signal, on }) {
     const u = uv, box = path.join(dir, "uv"), bin = path.join(box, WIN ? "uv.exe" : "uv"), pack = path.join(dir, u.file), e = { env: await tools(uvEnv(), signal) };
-    if (!fs.existsSync(bin)) { await one(u, pack, { signal, on }); fs.rmSync(box, { recursive: true, force: true }); fs.mkdirSync(box, { recursive: true, mode: 0o700 }); await run(platform === "win32" ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe") : "tar", /* (the tar of Git Bash knows no .zip) */ ["-xf", pack, "-C", box, ...(u.file.endsWith(".zip") ? [] : ["--strip-components=1"])], signal); fs.rmSync(pack, { force: true }); }
+    if (!fs.existsSync(bin)) { await one(u, pack, { signal, on }); const half = `${box}.new`; for (const d of [box, half]) fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(half, { recursive: true, mode: 0o700 }); await run(platform === "win32" ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe") : "tar", /* (the tar of Git Bash knows no .zip) */ ["-xf", pack, "-C", half, ...(u.file.endsWith(".zip") ? [] : ["--strip-components=1"])], signal); again(() => fs.renameSync(half, box)); /* whole, or not there */ fs.rmSync(pack, { force: true }); }
     const watch = setInterval(() => on(arrived() || base), 500);
     try {
       await run(bin, ["python", "install", PYTHON], signal, e); fs.rmSync(venv, { recursive: true, force: true });
@@ -70,7 +70,7 @@ module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = ()
   const missing = () => (have() ? 0 : (packed() ? 0 : PACKAGES - arrived()) + files.reduce((n, f) => n + (good(f) || sizeOf(at(f)) === f.size ? 0 : f.size - Math.min(f.size, Math.max(0, sizeOf(`${at(f)}.part`)))), 0));
   /** Fetches what is missing. onProgress(bytes, of all bytes). Throws an Error whose message is a sentence for him; .stopped when he cancelled. */
   async function get({ signal, onProgress = () => {} } = {}) {
-    if (ready()) return; if (!uv) throw new Error("Voice doesn’t run on this kind of computer yet.");
+    if (ready()) return; if (files === FILES && held()) throw new Error(HELD); if (!uv) throw new Error("Voice doesn’t run on this kind of computer yet.");
     if (platform === "darwin" && parseInt(release, 10) < 23) throw new Error("Voice needs macOS 14 or newer.");      // its packages exist for no older one: said before anything is fetched
     fs.mkdirSync(models, { recursive: true, mode: 0o700 }); const total = PACKAGES + files.reduce((n, f) => n + f.size, 0); let done = 0; const on = (n) => onProgress(done + n, total);
     try {

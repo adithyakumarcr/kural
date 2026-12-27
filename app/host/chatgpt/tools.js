@@ -2,10 +2,10 @@
 // clean: only what the tool knows, whole paths, so that what is judged is exactly what runs. run() does it, after the policy's answer (process.js).
 //   run(input, x) -> {text, pics: [{type, data}], response: what Claude Code's hook would say} · an Error is what the AI is told went wrong
 //   x: {id, cwd, signal, cmds: Commands, seen: Map of the files it knows, strange(): folders whose authors he doesn't trust}
-const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { within } = require("../claude/policy/paths"), { names } = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { search, glob } = require("./search"), { cut } = require("./commands"), { TOOLS: AGENTS } = require("../claude/policy/agents");
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), { within, expand } = require("../claude/policy/paths"), { names } = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { search, glob } = require("./search"), { cut } = require("./commands"), { TOOLS: AGENTS } = require("../claude/policy/agents");
 const LINES = 2000, WIDE = 2000, MOST = 36000, BIG = 20 << 20, hash = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const str = (d) => ({ type: "string", description: d }), num = (d) => ({ type: "integer", description: d }), yes = (d) => ({ type: "boolean", description: d }), obj = (properties, required) => ({ type: "object", properties, required, additionalProperties: false });
-const full = (p, cwd) => path.resolve(cwd, String(p).replace(/^~(?=$|[\\/])/, os.homedir())), real = (f) => { try { return fs.realpathSync(f); } catch { return f; } };
+const full = (p, cwd) => path.resolve(cwd, expand(p)), real = (f) => { try { return fs.realpathSync.native(f); } catch { return f; } };
 const kind = (b) => (b.length < 12 ? "" : b.readUInt32BE(0) === 0x89504e47 ? "image/png" : b[0] === 0xff && b[1] === 0xd8 ? "image/jpeg" : /^GIF8/.test(b.toString("latin1", 0, 4)) ? "image/gif" : b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP" ? "image/webp" : "");
 
 /** An ordinary file, whole. (A pipe or a device would keep Kural waiting for ever.) */

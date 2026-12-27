@@ -4,7 +4,7 @@
 // allow rules can't skip the policy or the checkpoint (D4). A hook answers at once: allow, deny, or "ask", and then Claude asks
 // with can_use_tool, which may wait for hours. onFailure "block": a hook that fails stops the tool. (Checked with 2.1.326.)
 const fs = require("fs"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process"), { StringDecoder } = require("string_decoder");
-const { killTree } = require("./killtree"), { cleanEnv, WIN } = require("./find"), { rest } = require("./family");
+const { killTree } = require("./killtree"), kids = require("./kids"), { cleanEnv, WIN } = require("./find"), { rest } = require("./family");
 const HOOKS = { PreToolUse: [{ matcher: "*", hookCallbackIds: ["pre"], timeout: 600, onFailure: "block" }], PostToolUse: [{ matcher: "*", hookCallbackIds: ["post"], timeout: 60 }], PostToolUseFailure: [{ matcher: "*", hookCallbackIds: ["post"], timeout: 60 }] };
 
 // Git in Claude's commands: a folder inside a repository that only looks like one (HEAD, config, objects, refs as ordinary files) is
@@ -35,8 +35,8 @@ class Claude {
     // CLAUDE_CODE_TMPDIR: Claude Code writes the output of running commands there, which is how the chat shows them live
     const own = cleanEnv({ CLAUDE_CODE_TMPDIR: o.tmp, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0" /* a call that waits for agents stays a call */, ...o.env }), env = { ...own, ...gitSafe(own) }, dec = new StringDecoder("utf8"), since = Date.now(); let buf = "";
     const end = (x) => { if (this.gone) return; this.gone = true; for (const f of this.open.values()) f(null); this.open.clear(); for (const a of this.asks.values()) a.abort(); this.asks.clear(); if (this.pid && (!this.told || x.signal === "SIGKILL")) this.rest = rest({ pid: this.pid, since, dir: o.tmp }).catch((e) => this.h.log?.(`what it left: ${e.message}`)); /* it ended by itself: nothing it started goes on alone. When Kural asks it to end it ends its commands, and what it had opened for him (a browser) stays */ this.h.exit?.({ code: null, error: "", stderr: this.stderr, ...x }); };
-    // its own process group, so that stopping it stops the commands it started too
-    try { this.p = spawn(o.bin, args, { cwd: o.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: !WIN }); } catch (e) { queueMicrotask(() => end({ error: e.message, why: e.code })); return this; }
+    // its own process group, so that stopping it stops the commands it started too (a chat's conversation is kept, and its program ends with the chat: index.js. Every other one is a short question)
+    try { this.p = (o.persist ? spawn : kids.spawn)(o.bin, args, { cwd: o.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: !WIN }); } catch (e) { queueMicrotask(() => end({ error: e.message, why: e.code })); return this; }
     this.pid = this.p.pid; this.p.on("error", (e) => end({ error: e.message, why: e.code })); this.p.on("close", (code, signal) => end({ code, signal })); this.p.on("exit", (code, signal) => setTimeout(() => end({ code, signal }), 500).unref()); this.p.stdin.on("error", () => {});
     this.p.stderr.on("data", (d) => { this.stderr = (this.stderr + d).slice(-8000); });
     this.p.stdout.on("data", (d) => { buf += dec.write(d); let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (!l.trim()) continue; let m; try { m = JSON.parse(l); } catch { continue; } try { this.got(m); } catch (e) { this.h.log?.(`claude: ${e.stack}`); } } });

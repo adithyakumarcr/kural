@@ -1,6 +1,6 @@
 // "Clone a repository": git clone into a new folder, over https or SSH only, without ever asking for a password in a place
 // nobody sees. How far it is goes to state.clone. A half clone is removed: only the folder made here.
-const fs = require("fs"), path = require("path"), os = require("os"), { spawn } = require("child_process");
+const fs = require("fs"), path = require("path"), os = require("os"), { spawn } = require("../claude/kids"), { killTree } = require("../claude/killtree");
 const git = require("./git"), { settled } = require("../core/path");
 
 /** "" when the address may be cloned, else why not. */
@@ -56,7 +56,7 @@ function cloner(ctx) {
       delete env.GIT_ASKPASS; delete env.SSH_ASKPASS;
       const { code, err } = await new Promise((done) => {
         let err = "", pct = 0;
-        child = spawn(bin, ["clone", "--progress", "--", url, dir], { env, cwd: os.tmpdir(), stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+        child = spawn(bin, ["clone", "--progress", "--", url, dir], { env, cwd: os.tmpdir(), stdio: ["ignore", "ignore", "pipe"] });
         child.stderr.setEncoding("utf8");
         child.stderr.on("data", (d) => {
           err = (err + d).slice(-4000);
@@ -73,6 +73,6 @@ function cloner(ctx) {
       return { folder: dir };
     } finally { busy = false; }
   }
-  return { clone, stop() { child?.kill(); } };
+  return { clone, stop() { killTree(child); } };
 }
 module.exports = Object.assign(cloner, { refused, nameOf, percent, why });

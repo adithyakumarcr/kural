@@ -94,7 +94,7 @@ async function start(vs) {
   // ok: all he said yes to, not only what the file names now: a folder he just added gets into the file a moment later, and joins trusted
   async function trusting(p, again = true) {
     let folders = []; try { folders = JSON.parse(fs.readFileSync(p.file, "utf8")).folders.map((x) => path.resolve(path.dirname(p.file), x.path)); } catch {}
-    const yes = new Set((p.trust || []).map((x) => path.resolve(x))), ok = [...yes], no = folders.filter((x) => !yes.has(x)), back = (p.trusted || []).some((x) => no.includes(x)); p.trusted = ok;
+    const ok = write.once((p.trust || []).map((x) => path.resolve(x))), no = folders.filter((x) => !write.has(ok, x)), back = (p.trusted || []).some((x) => write.has(no, x)); p.trusted = ok;
     await vs.trust(...(no.length ? [ok, [p.file, ...no]] : [[p.file, ...ok], []]).map((l) => l.map(write.theirs))); if (back && p.f && !p.f.dead) p.f.wc.send("vscode:kuralDo", "untrust");
     if (no.length && again) setTimeout(() => { if (projects.get(p.id) === p && p.f && !p.f.dead) trusting(p, false).catch(() => {}); }, 1500);      // a folder he took out leaves the file a moment after his answer
   }
@@ -135,7 +135,7 @@ async function start(vs) {
       log(`asked to open: ${folders.length} folders, ${files.length} files, ${workspaces.length} workspaces`);
       if (dev || (opening && workspaces.some((w) => byFile(w) === opening))) return true;
       // Started with several folders: VS Code makes a workspace file of its own for them. The folders are what he chose
-      if (!workspaces.some(byFile)) workspaces = workspaces.filter((w) => { try { const all = JSON.parse(fs.readFileSync(w, "utf8")).folders.map((x) => path.resolve(path.dirname(w), x.path)); folders = [...new Set([...folders, ...all])]; return !all.length; } catch { return true; } });
+      if (!workspaces.some(byFile)) workspaces = workspaces.filter((w) => { try { const all = JSON.parse(fs.readFileSync(w, "utf8")).folders.map((x) => write.ours(path.resolve(path.dirname(w), x.path))); folders = write.once([...folders, ...all]); return !all.length; } catch { return true; } });
       const p = workspaces.map(byFile).find(Boolean); if (p) { if (onScreen === p.id) starts(p); else emit("notify.click", { project: p.id }); }           // after a crash of its page, or from the list of recent folders
       else if (folders.length || files.length || workspaces.length) emit("open.ask", { folders, files, workspaces });
       frame.front(); return false;

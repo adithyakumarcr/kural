@@ -1,13 +1,13 @@
 // Ask, beside VS Code's Search: the questions about the project live here (the view in the workbench only draws them:
 // contrib/kural/browser/find.ts, "_kural.find.state"), the host asks Claude (app/host/quick/find.js).
 const vscode = require("vscode"), fs = require("fs"), path = require("path");
-const ui = require("./ui");
+const ui = require("./ui"), { under } = require("./paths");
 
 const KEPT = 10;
-/** "api/a.js L3-L9" (also "#L3", ":3") -> {file, from, to} */
+/** "api/a.js L3-L9" (also "#L3", ":3") -> {file, from, to}. On Windows the AI may write api\a.js, /C:/… or /c/… (Git's bash): one way for all. */
 function placeOf(text) {
   const m = String(text).trim().replace(/^file:\/\//, "").match(/^(.*?)(?:(?: L|#L|:L?)(\d+)(?:-L?(\d+))?)?$/);
-  return { file: m[1], from: +m[2] || 0, to: +m[3] || +m[2] || 0 };
+  return { file: path.sep === "\\" ? m[1].replace(/^\/([a-z]):?(?=\/)/i, "$1:").replaceAll("\\", "/") : m[1], from: +m[2] || 0, to: +m[3] || +m[2] || 0 };
 }
 
 module.exports = (context, ai, send) => {
@@ -36,7 +36,7 @@ module.exports = (context, ai, send) => {
   }
   async function open(text) {
     const { file, from, to } = placeOf(text), folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === "file");
-    const within = (f) => folders.some((d) => !path.relative(d.uri.fsPath, f).startsWith("..") && !path.isAbsolute(path.relative(d.uri.fsPath, f)));
+    const within = (f) => folders.some((d) => under(d.uri.fsPath, f) !== null);
     const tries = path.isAbsolute(file) ? [file] : folders.flatMap((d) => [path.join(d.uri.fsPath, file), ...(file.startsWith(`${d.name}/`) ? [path.join(d.uri.fsPath, file.slice(d.name.length + 1))] : [])]);
     let at = tries.find((f) => within(f) && fs.existsSync(f) && fs.statSync(f).isFile());
     if (!at && !path.isAbsolute(file) && !file.includes("..")) at = (await vscode.workspace.findFiles(`**/${file.replace(/[*?[\]{}]/g, "?")}`, "**/node_modules/**", 1))[0]?.fsPath;

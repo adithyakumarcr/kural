@@ -1,6 +1,6 @@
 // F5 without a launch.json: VS Code starts the program in the project's first folder. It starts in the folder of the
 // project that holds the file, as it would if that folder were open alone.
-const vscode = require("vscode"), path = require("path");
+const vscode = require("vscode"), path = require("path"), { under } = require("./paths");
 
 /** Did he write launch configurations of his own? Then they say where to start. */
 const written = () => [undefined, ...(vscode.workspace.workspaceFolders || []).map((f) => f.uri)].some((uri) => {
@@ -55,7 +55,7 @@ module.exports = (context) => context.subscriptions.push(vscode.debug.onDidTermi
       return config;
     }
     const at = from || home;
-    if (at && at !== folder?.uri.fsPath && (!config.cwd || config.cwd === folder?.uri.fsPath)) config.cwd = at;
+    if (at && at !== folder?.uri.fsPath && (!config.cwd || (folder && under(folder.uri.fsPath, config.cwd) === "")) /* (VS Code fills in ${workspaceFolder} with a large letter for the drive) */) config.cwd = at;
     return config;
   },
 }));

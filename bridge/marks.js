@@ -3,7 +3,7 @@
 // (message "marks") and does the undoing; nothing is written here. While he types, the places move with the lines until
 // the next "marks".
 const vscode = require("vscode");
-const { pathOf, uriOf } = require("./paths"), ui = require("./ui");
+const { pathOf, uriOf, docOf } = require("./paths"), ui = require("./ui");
 
 const PLACES = 40, OLD = 200;     // no more places with their old lines, and lines at one: a rewritten file would be nothing but red
 const icon = (body) => vscode.Uri.parse("data:image/svg+xml;base64," + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${body}</svg>`).toString("base64"));
@@ -30,9 +30,9 @@ function shifted(p, ops) {
 }
 const { lines, ops } = (() => { try { return require("../app/host/changes/merge"); } catch { return require("../../kural/app/host/changes/merge"); } })();
 function inEditorLines(path, list) {
-  const uri = uriOf(path), doc = uri && vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  const doc = docOf(path);
   if (!doc?.isDirty) return list;
-  try { const d = ops(lines(require("fs").readFileSync(uri.fsPath, "utf8").replace(/\r\n/g, "\n").replace(/^\uFEFF/, "")), lines(doc.getText().replace(/\r\n/g, "\n"))); return list.map((p) => shifted(p, d)); }
+  try { const d = ops(lines(require("fs").readFileSync(doc.uri.fsPath, "utf8").replace(/\r\n/g, "\n").replace(/^\uFEFF/, "")), lines(doc.getText().replace(/\r\n/g, "\n"))); return list.map((p) => shifted(p, d)); }
   catch { return []; }      // no disk text to count from: better no marks than wrong ones
 }
 

@@ -15,7 +15,7 @@
 //   ctx.disk.failed(error)         core/disk.js: the plain words when the disk refused, else "". ctx.disk.full: it does now. "disk:free" is fired afterwards
 const path = require("path"), fs = require("fs");
 const { ACTIONS, EVENTS, STATE } = require("../protocol/messages.mjs"), { serve, no } = require("../protocol/link.mjs");
-const files = require("./core/files"), chats = require("./core/chats"), disk = require("./core/disk"), { killTree } = require("./claude/killtree");
+const files = require("./core/files"), chats = require("./core/chats"), disk = require("./core/disk"), { killTree } = require("./claude/killtree"), kids = require("./claude/kids");
 
 const AREAS = ["projects", "devices", "claude", "changes", "quick", "voice", "import", "enhance", "ai", "update"];              // folders beside this file
 const KEEP = ["projects", "tabs", "look", "prefs", "place", "notices"];   // the parts of S that are saved. The rest is found again at the start
@@ -31,7 +31,7 @@ function damaged(ctx) {
 }
 
 async function createHost({ data, areas = AREAS, log = () => {}, options = {} }) {
-  fs.mkdirSync(data, { recursive: true, mode: 0o700 }); const lock = files.lock(path.join(data, "host.lock"));
+  fs.mkdirSync(data, { recursive: true, mode: 0o700 }); const lock = files.lock(path.join(data, "host.lock")); kids.open(data);
   const S = STATE(), file = path.join(data, "state.json"), read = files.readJson(file), old = read || {}; for (const k of KEEP) if (old[k] !== undefined) S[k] = Array.isArray(S[k]) ? old[k] : { ...S[k], ...old[k] };
   if (!old.tabs && Array.isArray(old.pins)) S.tabs = old.pins;      // saved while tabs were only the pinned projects
   const pages = new Set(), ears = {}, handlers = {}, ctx = { data, S, log, no, options, areas: {}, lost: !read };      // lost: the list of projects is not there. The first start, or it was damaged: projects/ makes it again
@@ -61,7 +61,7 @@ async function createHost({ data, areas = AREAS, log = () => {}, options = {} })
     ctx, handlers,
     /** A page connects. wire: see protocol/link.mjs. Returns a function that lets it go. */
     connect(wire) { const p = serve(wire, { actions: ACTIONS, events: EVENTS, handlers: said, log }); pages.add(p); return () => pages.delete(p); },
-    async close() { for (const a of [...areas].reverse()) try { await ctx.areas[a].stop?.(); } catch (e) { log(`${a}: ${e.stack}`); } await killTree.over(); ctx.chats.flush(); try { save.now(); } catch (e) { log(`state: ${e.message}`); } ctx.disk.stop(); lock(); pages.clear(); },
+    async close() { kids.shut(); for (const a of [...areas].reverse()) try { await ctx.areas[a].stop?.(); } catch (e) { log(`${a}: ${e.stack}`); } await kids.close(); await killTree.over(); ctx.chats.flush(); try { save.now(); } catch (e) { log(`state: ${e.message}`); } ctx.disk.stop(); lock(); pages.clear(); },
   };
 }
 module.exports = { createHost };

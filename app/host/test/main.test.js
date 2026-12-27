@@ -6,7 +6,7 @@ test("the frame's side: a page that connects early is answered, {quit} ends with
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "kural-main-")), parent = new EventEmitter(), got = []; parent.postMessage = (m) => got.push(m); let code = null;
   const up = main(parent, data, (c) => (code = c)), { port1, port2 } = new MessageChannel(); parent.emit("message", { data: { port: "page" }, ports: [electron(port1)] });
   const call = ask({ send: (m) => port2.postMessage(m), on: (f) => port2.on("message", f) }); await up; const r = await call("app.hello"); assert.equal(r.ok, true); assert.equal(typeof r.state.chats, "object");
-  parent.emit("message", { data: { quit: true } }); await new Promise((r) => setTimeout(r, 150)); assert.deepEqual(got, [{ ready: true }, { working: { run: [], ask: [] } }, { bye: true }]); assert.equal(code, 0); assert.equal(fs.existsSync(path.join(data, "host.lock")), false); port2.close();
+  parent.emit("message", { data: { quit: true } }); for (let i = 0; i < 100 && code === null; i++) await new Promise((r) => setTimeout(r, 50)); /* (a check that has just begun is ended first) */ assert.deepEqual(got, [{ ready: true }, { working: { run: [], ask: [] } }, { bye: true }]); assert.equal(code, 0); assert.equal(fs.existsSync(path.join(data, "host.lock")), false); port2.close();
 });
 test("the frame hears which chats work and which wait for him", async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "kural-main-")), parent = new EventEmitter(), got = []; parent.postMessage = (m) => m.working && got.push(m.working); const h = await main(parent, data, () => {}), { id } = h.ctx.chats.create({ project: "p" });

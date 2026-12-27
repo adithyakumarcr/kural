@@ -6,7 +6,7 @@
 //   choose.js   Claude's quick model, for a sentence that is no command
 // Commits, permissions and everything that deletes or runs ask back and want a spoken yes; a card for a machine wants his key (test/safety.test.js).
 const fs = require("fs"), path = require("path");
-const fetcher = require("./fetch"), { Prose } = require("./prose"), { NAMES } = require("./files"), { expect } = require("./names"), { Helper } = require("./helper"), files = require("../core/files");
+const fetcher = require("./fetch"), { Prose } = require("./prose"), { NAMES } = require("./files"), { expect } = require("./names"), { Helper } = require("./helper"), files = require("../core/files"), { killTree } = require("../claude/killtree");
 const makeEar = require("./ear"), makeMouth = require("./mouth"), makeFollow = require("./follow"), makeAct = require("./act"), testsOf = require("./tests"), { SYSTEM } = require("./choose");
 // What he can always say. Whisper is told, with the names of his files: without it "Open test" became "and test"
 const STEER = "Open, Open test, Next error, Stop, Dark mode, Light mode, Scroll down, Go back, Close file, Go to line, Show changes, Open README";
@@ -99,7 +99,7 @@ module.exports = (ctx) => {
         if (set.on === true) turnOn().catch((e) => { ctx.log(`voice: ${e.stack}`); put({ on: false, state: "bad", t: "Voice did not start. Try again." }); }); else if (set.on === false) await turnOff(); return {};
       },
       "voice.cancel": () => { stopLoad?.abort(); return {}; },
-      "voice.remove": async () => { await turnOff(); store.remove(); put({ have: false, ...left(), load: 0 }); return {}; },
+      "voice.remove": async () => { await turnOff(); await killTree.over(); /* what it was just fetching with */ store.remove(); put({ have: false, ...left(), load: 0 }); return {}; },
       "voice.start": (a) => { need(); ear.start(a); if (a.free) ctx.areas.quick?.ready?.(SYSTEM); return {}; }, "voice.at": (a) => { ear.at(a); return {}; }, "voice.done": ({ r, ok, v }) => { waits.get(r)?.({ ok, v }); return {}; }, "voice.sound": (a) => { ear.sound(a); return {}; }, "voice.end": (a) => { ear.end(a); return {}; },
       "voice.pick": async ({ id, n }) => { if (n) need(); const r = n || id !== "late" ? await act.pick(n) : await act.late(); emit("voice.words", { id, t: "", done: true, ...say(r) }); return {}; },
       "voice.sample": async ({ name, speed }) => { need(); if (name && !FIELDS.name(name)) throw ctx.no("name", "This voice is not there."); mouth.line(SAMPLE, { voice: name || S.voice.name, speed: FIELDS.speed(speed) ? speed : S.voice.speed }); return {}; },

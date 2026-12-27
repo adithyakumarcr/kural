@@ -5,13 +5,15 @@
 # --notify   a stand-in notification service on the copy's own bus: build/run/<name>/notify.jsonl (scripts/app/notify-standin.py)
 # --built    the last full build (build/vscode-out) instead of the transpiled source
 # --app      the finished Kural 2 of scripts/app/build.sh, with everything inside it
+# It has your home folder and your accounts, so it installs nothing, downloads no program and signs in nowhere, whatever is clicked (KURAL_TEST_COPY,
+# app/host/core/hold.js). Only stand-ins may: KURAL_CLAUDE, KURAL_TEST_CODEX, KURAL_TEST_AGY (without them ChatGPT and Gemini are not there) and their _INSTALL.
 # Web pages never open in a browser: the addresses are in build/run/<name>/browser.txt
 # A small change in VS Code: `scripts/app/transpile.sh` (4 s), then start again. app/ and bridge/ need no build of VS Code.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; BUILD="$(readlink -f "$ROOT/build")"
 NAME="$(basename "$ROOT")"; DISP="${DISPLAY:-:0}"; PORT=""; FRESH=""; BUILT=""; WAY=""; APP=""; NOTIFY=""
 while [ $# -gt 0 ]; do case "$1" in
-  -h|--help) sed -n "2,10s/^# \{0,1\}//p" "$0"; exit 0;;
+  -h|--help) sed -n "2,12s/^# \{0,1\}//p" "$0"; exit 0;;
   --name) NAME="$2"; shift 2;; --display) DISP="$2"; shift 2;; --port) PORT="$2"; shift 2;; --fresh) FRESH=1; shift;; --built) BUILT=1; shift;; --app) APP=1; BUILT=1; shift;; --wayland) WAY=1; shift;; --notify) NOTIFY=1; shift;; --) shift; break;; *) break;; esac; done
 RUN="$BUILD/run/$NAME"; if [ -n "$FRESH" ]; then for m in "$RUN/xdg/doc" "$RUN/xdg/gvfs"; do fusermount3 -uqz "$m" 2>/dev/null || true; done; rm -rf "$RUN"; fi;      # (a copy that was killed leaves its two mounts)
  mkdir -p "$RUN/xdg" "$RUN/portable" "$RUN/data"; ln -sfn ../data "$RUN/portable/user-data"; chmod 700 "$RUN" "$RUN/xdg"
@@ -28,6 +30,8 @@ printf '#!/bin/sh\ncase "$1" in open|launch) echo "$@" >> "%s";; *) exec /usr/bi
 ENV=(HOME="$HOME" USER="${USER:-}" PATH="$WEB:$PATH" BROWSER="$WEB/xdg-open" LANG="${LANG:-en_GB.UTF-8}" DISPLAY="$DISP" XDG_RUNTIME_DIR="${KURAL_XDG:-$RUN/xdg}" XDG_STATE_HOME="$RUN/state" KURAL_APP="$ROOT/app" KURAL_BRIDGE="$ROOT/bridge" VSCODE_PORTABLE="$RUN/portable")      # the last one: argv.json, which no argument moves out of the home folder. Then VS Code takes portable/user-data for its data: a link to data/
 for v in XAUTHORITY DBUS_SYSTEM_BUS_ADDRESS ${WAY:+WAYLAND_DISPLAY}; do [ -n "${!v:-}" ] && ENV+=("$v=${!v}"); done
 while IFS= read -r v; do ENV+=("$v"); done < <(env | grep -E '^(KURAL_(TEST|FAKE)_|KURAL_CLAUDE=|FAKE_|KURAL_VOICE_(PYTHON|MODELS)=|(OMP|MKL|OPENBLAS)_NUM_THREADS=)' || true)
+[ -n "${KURAL_TEST_CODEX:-}" ] || ENV+=(KURAL_TEST_CODEX="$RUN/none"); [ -n "${KURAL_TEST_AGY:-}" ] || ENV+=(KURAL_TEST_AGY="$RUN/none")      # never the owner's own
+ENV+=(KURAL_TEST_COPY=1)      # after everything from outside: nobody can take it away
 [ -z "$BUILT" ] && ENV+=(VSCODE_DEV=1)
 # VS Code's built-in extensions and this worktree's bridge/ side by side (links), so bridge/ needs no build
 EXT="$RUN/builtin"; rm -rf "$EXT"; mkdir -p "$EXT"; FROM="$BUILD/vscode-out/linux-x64"; [ -n "$APP" ] && FROM="$BIN"; ln -s "$FROM"/resources/app/extensions/* "$EXT/"; [ -z "$APP" ] && [ -f "$ROOT/bridge/package.json" ] && ln -sfn "$ROOT/bridge" "$EXT/kural-bridge"

@@ -4,7 +4,7 @@
 //
 // New in 2.0: the other computer's identity is looked at first (look) and stays in a file of its own (known/<id>). Every connection
 // accepts that identity and no other, so a password can't reach a computer he has not seen the fingerprint of.
-const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), cp = require("child_process"), { spawn } = require("../claude/kids");
 const WIN = process.platform === "win32", MAX = 200 * 1024;      // what a command may print before it is cut: Claude reads all of it
 
 /** 'it''s' for the other computer's shell. */
@@ -62,7 +62,7 @@ class Ssh {
     return new Promise((done) => {
       const pw = password !== null, env = own(); if (pw && !(fs.existsSync(this.askpass) && fs.statSync(this.askpass).size)) this.asker(); if (pw) Object.assign(env, { SSH_ASKPASS: this.askpass, SSH_ASKPASS_REQUIRE: "force", DISPLAY: env.DISPLAY || ":0", KURAL_SSH_PW: password });
       let out = "", err = "", cut = false, over = false, timedOut = false, missing = false, timer = null; const end = (code) => { if (over) return; over = true; clearTimeout(timer); signal?.removeEventListener("abort", halt); done({ code, stdout: out, stderr: err.trim(), timedOut, cut, pw, missing }); };
-      if (signal?.aborted) return done({ code: null, stdout: "", stderr: "", pw, stopped: true }); let p; try { p = spawn(this.bin, args, { env, windowsHide: true, detached: pw && !WIN }); } catch (e) { err = e.message; return end(-1); }
+      if (signal?.aborted) return done({ code: null, stdout: "", stderr: "", pw, stopped: true }); let p; try { p = spawn(this.bin, args, { env }); } catch (e) { err = e.message; return end(-1); }
       // answered at once: a shared connection keeps the output open until the command there ends
       const halt = () => { try { p.kill(); } catch { /* gone */ } end(null); }; signal?.addEventListener("abort", halt, { once: true }); timer = setTimeout(() => { timedOut = true; halt(); }, timeout);
       p.stdout.setEncoding("utf8").on("data", (d) => { if (out.length < MAX) out += d; else cut = true; }); p.stderr.setEncoding("utf8").on("data", (d) => { if (err.length < 20000) err += d; });
@@ -86,7 +86,7 @@ class Ssh {
 
   /** Kural's key pair, made once. -> the public line. A lost .pub is made from the key: a new key would lock him out of every device. */
   async ensureKey() {
-    const go = (a) => new Promise((done) => { const p = spawn(this.keygen, a, { windowsHide: true, env: own() }); let out = "", err = ""; p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (err += d)); p.on("error", (e) => done({ code: -1, err: e.code === "ENOENT" ? "there is no ssh-keygen on this computer" : e.message })); p.on("close", (code) => done({ code, out, err })); }), pub = `${this.key}.pub`;
+    const go = (a) => new Promise((done) => { const p = spawn(this.keygen, a, { env: own() }); let out = "", err = ""; p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (err += d)); p.on("error", (e) => done({ code: -1, err: e.code === "ENOENT" ? "there is no ssh-keygen on this computer" : e.message })); p.on("close", (code) => done({ code, out, err })); }), pub = `${this.key}.pub`;
     if (fs.existsSync(this.key) && !fs.existsSync(pub)) { const r = await go(["-y", "-f", this.key]); if (r.code === 0) fs.writeFileSync(pub, `${r.out.trim()}\n`); }
     if (!fs.existsSync(this.key) || !fs.existsSync(pub)) { for (const f of [this.key, pub]) fs.rmSync(f, { force: true }); const r = await go(["-q", "-t", "ed25519", "-N", "", "-C", `kural@${os.hostname().split(".")[0] || "computer"}`, "-f", this.key]); if (r.code !== 0) throw new Error(`Kural couldn’t make its SSH key: ${String(r.err).trim().slice(0, 200)}.`); if (!WIN) fs.chmodSync(this.key, 0o600); }
     const line = fs.readFileSync(pub, "utf8").trim(); if (!/^ssh-ed25519 [A-Za-z0-9+/=]+( \S+)?$/.test(line)) throw new Error("Kural’s SSH key is damaged. Remove the folder ssh in Kural’s data and try again."); return line;
@@ -99,7 +99,7 @@ class Ssh {
     if (r.code !== 0 || !/kural-key-ok/.test(r.stdout)) return { ok: false, ...explain(r) }; const t = await this.test(dev); return t.ok || t.state !== "setup" ? t : { ok: false, state: "setup", t: "The password was right, but this computer doesn’t take Kural’s key. Its SSH may not allow keys (PubkeyAuthentication in /etc/ssh/sshd_config)." };
   }
   async removeKey(dev) { let pub; try { pub = fs.readFileSync(`${this.key}.pub`, "utf8").trim(); } catch { return true; } const r = await this.run(dev, `f=~/.ssh/authorized_keys; [ -f "$f" ] || exit 0; umask 077; grep -vxF ${q(pub)} "$f" > "$f.kural"; rc=$?; [ $rc -le 1 ] && cat "$f.kural" > "$f"; rm -f "$f.kural"`, { timeout: 10000, reuse: false }); return r.code === 0; }
-  close(dev) { if (!this.shared) return Promise.resolve(); this.open.delete(dev.id); return new Promise((ok) => { let a; try { a = this.args(dev); } catch { return ok(); } a.splice(a.length - 2, 0, "-O", "exit"); const p = spawn(this.bin, a, { stdio: "ignore", env: own() }); p.on("error", ok); p.on("close", ok); setTimeout(ok, 1500).unref(); }); }
+  close(dev) { if (!this.shared) return Promise.resolve(); this.open.delete(dev.id); return new Promise((ok) => { let a; try { a = this.args(dev); } catch { return ok(); } a.splice(a.length - 2, 0, "-O", "exit"); const p = cp.spawn(this.bin, a, { stdio: "ignore", env: own() }); /* (also while Kural closes) */ p.on("error", ok); p.on("close", ok); setTimeout(ok, 1500).unref(); }); }
   async stop() { await Promise.all([...this.open.values()].map((d) => this.close(d))); if (this.shared) fs.rmSync(this.shared, { recursive: true, force: true }); this.shared = ""; }
 
   read(dev, file, o) { return this.run(dev, `cat -- ${qp(file)}`, { timeout: 60000, ...o }); }

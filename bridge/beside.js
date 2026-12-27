@@ -1,19 +1,19 @@
 // Ctrl+P finds the files beside the repositories too (README.md, docker-compose.yml, docs): the Explorer shows only the
 // repositories, so VS Code's search knows nothing of them. The list goes to the workbench (scripts/app/package.py).
-const vscode = require("vscode"), fs = require("fs"), path = require("path");
+const vscode = require("vscode"), fs = require("fs"), path = require("path"), { under } = require("./paths");
 
 const MOST = 2000, SKIP = new Set(["node_modules", "dist", "build", "out", "target", "__pycache__"]);
 
 /** The files under `top` that are in none of `repos`, the nearest first. */
 async function beside(top, repos) {
-  const out = [], dirs = [top], taken = new Set(repos.map((r) => path.resolve(r)));
+  const out = [], dirs = [top], taken = (p) => repos.some((r) => under(r, p) === "");
   for (let i = 0; i < dirs.length && i < MOST && out.length < MOST; i++) {
     let all; try { all = await fs.promises.readdir(dirs[i], { withFileTypes: true }); } catch { continue; }
     for (const e of all) {
       const p = path.join(dirs[i], e.name);
       if (e.isFile() && out.length < MOST) out.push(p);
       // (a repository that isn't in the window yet is one too)
-      else if (e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name) && !taken.has(p) && !fs.existsSync(path.join(p, ".git"))) dirs.push(p);
+      else if (e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name) && !taken(p) && !fs.existsSync(path.join(p, ".git"))) dirs.push(p);
     }
   }
   return out;
@@ -21,11 +21,10 @@ async function beside(top, repos) {
 
 /** The folder the project was made from, and what he took out of the project (app/host writes both into the workspace file). */
 const setting = (k) => vscode.workspace.getConfiguration("kural").get(k);
-const within = (dir, f) => { const r = path.relative(dir, f); return !!r && r !== ".." && !r.startsWith(".." + path.sep) && !path.isAbsolute(r); };
-/** A file beside the repositories, by its whole path: the chat takes it like that. "" for any other. */
+/** A file beside the repositories, by its whole path as the host writes it: the chat takes it like that. "" for any other. */
 function besidePath(uri) {
-  const top = setting("folder"), f = uri?.scheme === "file" ? uri.fsPath : "";
-  return top && f && within(top, f) && !(setting("out") || []).some((d) => within(d, f)) ? f : "";
+  const top = setting("folder"), f = uri?.scheme === "file" ? uri.fsPath : "", sub = top && f && under(top, f);
+  return sub && !(setting("out") || []).some((d) => under(d, f) !== null) ? path.join(top, sub) : "";
 }
 
 module.exports = (context) => {

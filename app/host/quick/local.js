@@ -2,7 +2,7 @@
 // Why: Claude over the internet needs half a second and more for a suggestion, a small model on the graphics card well
 // under a tenth. Nothing is downloaded and nothing is started without his click (index.js).
 const fs = require("fs"), path = require("path"), os = require("os"), { spawn, execFile } = require("child_process");
-const F = require("./fim");
+const F = require("./fim"), { held, HELD } = require("../core/hold");
 
 const MODELS = [{ id: "qwen2.5-coder:1.5b-base", size: "1 GB" }, { id: "qwen2.5-coder:3b-base", size: "2 GB" }];
 const KEEP_ALIVE = "10m";      // loaded while he writes; ten minutes after the last suggestion the memory is free again
@@ -77,6 +77,7 @@ module.exports = (o = {}, log = () => {}) => {
 
   /** Downloads a model. more(percent). -> "" when done, else what went wrong; null when he stopped it. */
   async function pull(model, more, signal) {
+    if (held(o.url || process.env.KURAL_TEST_OLLAMA)) return HELD;
     try {
       const r = await call("/api/pull", { model, stream: true }, signal);
       if (!r.ok) return plain(await r.text().catch(() => `${r.status}`));
@@ -96,7 +97,7 @@ module.exports = (o = {}, log = () => {}) => {
 
   /** Starts an installed Ollama. It goes on when Kural ends, as if he had started it. */
   async function start() {
-    const bin = program(); if (!bin) return false;
+    const bin = program(); if (!bin || held(o.bin ?? process.env.KURAL_TEST_OLLAMA_BIN)) return false;
     const u = new URL(base()), app = opener(bin, u);      // a Mac's app: then its icon is in the menu bar, and he can quit it there
     try { (app ? spawn(app[0], app[1], { detached: true, stdio: "ignore" }) : spawn(bin, ["serve"], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, OLLAMA_HOST: u.host } })).on("error", (e) => log(`tab: ${e.message}`)).unref(); } catch (e) { log(`tab: ${e.message}`); return false; }
     for (let i = 0; i < 50; i++) { await new Promise((r) => setTimeout(r, 200)); if ((await look()).state !== "stopped") return true; }

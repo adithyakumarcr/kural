@@ -12,7 +12,7 @@ const access = (r) => Object.entries(ACC).map(([id, [t, s]]) => ({ t, s, on: r.a
 // a folder he said no to puts all of Code into Restricted Mode
 const trusted = computed(() => (p.value.repos || []).some((r) => r.trust === "yes")), refused = computed(() => (p.value.repos || []).filter((r) => r.trust === "no" && !r.missing));
 const sub = (r) => (r.missing ? "isn’t where it was" : [r.branch, r.ahead ? `${r.ahead} to push` : "", r.behind ? `${r.behind} to pull` : ""].filter(Boolean).join(", ") || r.kind);
-const twice = (f) => p.value.repos.some((r) => r.dir === f.replace(/(.)[\\/]+$/, "$1")) && !A.toast("That folder is already in this project.");
+const twice = (f) => p.value.repos.some((r) => A.sameFolder(r.dir, f)) && !A.toast("That folder is already in this project.");
 const addRepo = () => A.addFolders(p.value.id);
 const path = ref(""), typing = ref(false), addTyped = async () => { if (!path.value.trim() || twice(path.value.trim())) return; const r = await A.act("project.addRepo", { id: p.value.id, folder: path.value.trim() }); if (r.ok) { typing.value = false; path.value = ""; } };
 const there = ref(""), lost = computed(() => (p.value.repos?.some((r) => r.id === S.finding) ? S.finding : "")), find = async () => { if (await A.findRepo(p.value.id, lost.value, there.value.trim())) there.value = ""; };      // without the program there is no dialog of the system

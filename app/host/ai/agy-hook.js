@@ -3,7 +3,8 @@
 //   node agy-hook.js <its folder> <a file for the note where agy keeps its pictures>
 const fs = require("fs"), path = require("path");
 const LOOK = /^(view_file|view_file_outline|read_file|list_dir|list_files|find_by_name|grep_search)$/, SAFE = /^(task_boundary|notify_user|command_status)$/;
-const inside = (p, dir) => { try { const r = fs.realpathSync(p), d = fs.realpathSync(dir); return r === d || r.startsWith(d + path.sep); } catch { return false; } };
+// (native: on Windows the other one keeps the letters as they were asked for, c: is not C: then)
+const inside = (p, dir) => { try { const r = fs.realpathSync.native(p), d = fs.realpathSync.native(dir); return r === d || r.startsWith(d + path.sep); } catch { return false; } };
 /** Every text in the call that is a path must lie in one of the folders. */
 function allowed(name, args, dirs) {
   if (SAFE.test(name)) return true; const paths = (v, k = "") => (typeof v === "string" ? (/path|file|dir|image/i.test(k) && !/name$/i.test(k) ? [v] : /^([~/\\]|[A-Za-z]:[\\/]|file:|\.\.)/.test(v) && !/\s/.test(v) ? [v] : []) : v && typeof v === "object" ? Object.entries(v).flatMap(([j, x]) => paths(x, Array.isArray(v) ? k : j)) : []);

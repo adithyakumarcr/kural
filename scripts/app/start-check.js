@@ -63,7 +63,7 @@ setTimeout(() => end(1, "it took longer than 8 minutes"), 8 * 60000).unref();   
 (async () => {
   const port = await free(), env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(ELECTRON_|VSCODE_|KURAL_|CLAUDE)/.test(k)) delete env[k];
-  Object.assign(env, { VSCODE_PORTABLE: at("p"), KURAL_CLAUDE: standIn(), FAKE_DIR: at("fake"), KURAL_TEST_CODEX: at("none"), KURAL_TEST_AGY: at("none"), KURAL_TEST_OLD: at("none") });
+  Object.assign(env, { VSCODE_PORTABLE: at("p"), KURAL_TEST_COPY: "1" /* on a Mac and Windows it has the real home folder: it installs nothing and signs in nowhere */, KURAL_CLAUDE: standIn(), FAKE_DIR: at("fake"), KURAL_TEST_CODEX: at("none"), KURAL_TEST_AGY: at("none"), KURAL_TEST_OLD: at("none") });
   if (!MAC && !WIN) Object.assign(env, { HOME: at("home"), TMPDIR: at("tmp") });      // (on a Mac the key store is found through the home folder)
   kid = spawn(program, [`--user-data-dir=${data}`, `--extensions-dir=${at("ext")}`, `--shared-data-dir=${at("shared")}`, `--remote-debugging-port=${port}`, ...(MAC || WIN ? ["--disable-backgrounding-occluded-windows=1"] : []) /* a runner's own window may lie over ours, and then its page counts as hidden */, ...more, project], { env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [kid.stdout, kid.stderr]) s.on("data", (d) => { out = (out + d).slice(-20000); });

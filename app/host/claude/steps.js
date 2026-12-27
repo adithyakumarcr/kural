@@ -1,5 +1,5 @@
 // What a tool does, in plain words, and the cards that ask for it.
-const path = require("path"), os = require("os"), { TOOL: THERE } = require("./policy/computer"), { teamTool } = require("./policy/agents");
+const path = require("path"), os = require("os"), { expand } = require("./policy/paths"), { inside } = require("../projects/paths"), { TOOL: THERE } = require("./policy/computer"), { teamTool } = require("./policy/agents");
 const FILES = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]), LOOKS = new Set(["Grep", "Glob", "LS"]);
 const base = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || "", site = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "a page"; } }, short = (t, n = 60) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const server = (tool) => { const m = /^mcp__(.+?)__(.+)$/.exec(tool); return m ? { who: m[1].replace(/^claude_ai_/, "").replace(/[_-]+/g, " "), what: m[2] } : null; };
@@ -26,8 +26,8 @@ class Tally {
   more() { const w = [...this.changed].filter((p) => /^([~/\\]|[A-Za-z]:)/.test(p)); return { f: [...this.read].filter((p) => p && !this.changed.has(p)), ...(w.length ? { w } : {}), ...(this.cmds.length ? { cmds: [...this.cmds] } : {}) }; }
 }
 /** "cd /x/cell-api && npm test" -> {cwd: "/x/cell-api", cmd: "npm test"} */
-function command(cmd, cwd) { const m = /^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*&&\s*/.exec(cmd || ""); if (!m || /[$`]/.test(m[1])) return { cwd, cmd: String(cmd || "").trim() }; return { cwd: path.resolve(cwd, m[1].replace(/^["']|["']$/g, "").replace(/^~(?=$|\/)/, os.homedir())), cmd: cmd.slice(m[0].length).trim() }; }
-const home = (p) => { const h = os.homedir(); return p === h || p.startsWith(h + path.sep) ? `~${p.slice(h.length)}` : p; };
+function command(cmd, cwd) { const m = /^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*&&\s*/.exec(cmd || ""); if (!m || /[$`]/.test(m[1])) return { cwd, cmd: String(cmd || "").trim() }; return { cwd: path.resolve(cwd, expand(m[1].replace(/^["']|["']$/g, ""))), cmd: cmd.slice(m[0].length).trim() }; }
+const home = (p) => { const r = path.isAbsolute(p) ? inside(os.homedir(), p) : null; return r === null ? p : r ? `~${path.sep}${r}` : "~"; };
 
 /** The lines a file tool would change: [{p, l: [["-", text], ["+", text]]}], as on the demo's cards. */
 function lines(tool, i, where) {

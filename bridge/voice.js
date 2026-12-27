@@ -1,7 +1,7 @@
 // What he says, done in the editor: back, next error, scroll, close (nav), and the names he may mean (names). The host understood the
 // words; here is only the doing. Nothing goes into a terminal from here, and no task or debugger starts; closing a file with unsaved text asks him, as always.
 const vscode = require("vscode");
-const { pathOf, uriOf } = require("./paths");
+const { pathOf, uriOf, docOf } = require("./paths");
 
 const run = (...a) => vscode.commands.executeCommand(...a), MOST = 400;
 const KINDS = ["file", "module", "namespace", "package", "class", "method", "property", "field", "constructor", "enum", "interface", "function", "variable", "constant", "string", "number", "boolean", "array", "object", "key", "null", "enum member", "struct", "event", "operator", "type"];
@@ -67,7 +67,7 @@ module.exports = (send) => {
     splitRight: () => run("workbench.action.splitEditorRight"), splitDown: () => run("workbench.action.splitEditorDown"),
     async folder(p) { const uri = uriOf(p); if (!uri) return GONE; await run("revealInExplorer", uri); await run("list.expand"); },
     async delete(p) {
-      const uri = uriOf(p); if (!uri || !p.includes("/")) return GONE; if (vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.fsPath === uri.fsPath)) return { ok: false, t: "This file has changes that are not saved. Save it first." };
+      const uri = uriOf(p); if (!uri || !p.includes("/")) return GONE; if (docOf(p)?.isDirty) return { ok: false, t: "This file has changes that are not saved. Save it first." };
       const s = await Promise.resolve(vscode.workspace.fs.stat(uri)).catch(() => null); if (!s) return GONE; if (s.type & vscode.FileType.Directory) return { ok: false, t: "That is a folder." }; await vscode.workspace.fs.delete(uri, { useTrash: true });
     },
   }, GONE = { ok: false, t: "That is not there any more." };

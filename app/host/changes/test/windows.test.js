@@ -70,7 +70,7 @@ for (const [which, old] of [["newer than 2.53, for which a name it doesn't know 
   hook("pre-commit", "git diff --cached --name-only >&2; exit 1"); let { row } = await go(); assert.deepEqual([row.state, row.why, row.out], ["refused", "hook", ["a.txt"]]); hook("pre-commit", "exit 0"); hook("commit-msg", 'echo "KEY-1 $(cat "$1")" > "$1"'); ({ row } = await go()); assert.equal(row.state, "committed", row.out?.join("\n")); assert.match(git(d, "log", "-1", "--format=%s"), /^KEY-1 /); await w.close();
 });
 test("a program that takes too long goes with everything it started: git.exe only starts the real one, and that one holds the answer", { skip: process.platform === "win32" && "taskkill itself does it here" }, async () => {
-  const bin = tmp(), was = process.env.PATH; fs.writeFileSync(path.join(bin, "taskkill"), '#!/bin/sh\nkill -9 $(ps -o pid= --ppid "$2") "$2"\n', { mode: 0o755 }); process.env.PATH = `${bin}:${was}`; const t0 = Date.now();
+  const bin = tmp(), was = process.env.PATH; fs.writeFileSync(path.join(bin, "taskkill"), '#!/bin/sh\nkill -9 $(pgrep -P "$2") "$2"\n', { mode: 0o755 }); process.env.PATH = `${bin}:${was}`; const t0 = Date.now();
   try { const r = await win(() => program("sh", ["-c", "sleep 12 & wait"], { ms: 200 })); assert.equal(r.code, 1); assert.match(r.err, /took too long/); assert.ok(Date.now() - t0 < 8000); } finally { process.env.PATH = was; }
 });
 test("a file that a virus scanner has open for itself: waited for before and after a tool, so the change is in the book", async () => {

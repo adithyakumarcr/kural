@@ -1,5 +1,5 @@
 // Finds the user's own `claude`, and says which environment it gets. Kural never reads or stores its login.
-const fs = require("fs"), os = require("os"), path = require("path"), { execFile } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path"), kids = require("./kids");
 const WIN = process.platform === "win32", there = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 const npmExe = (dir) => path.join(dir, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
 let shell = null;                                              // where his terminal finds it (nvm and others change PATH there)
@@ -12,9 +12,9 @@ function findClaude(chosen = process.env.KURAL_CLAUDE || "") {
   return l.find(there) || (shell && there(shell) ? shell : null);
 }
 /** Asks his login shell, in the background: nobody waits for a shell. */
-const askShell = () => WIN ? Promise.resolve(null) : new Promise((done) => {
-  const p = execFile(process.env.SHELL || "/bin/bash", ["-ilc", "command -v claude"], { cwd: os.tmpdir(), timeout: 8000, encoding: "utf8" }, (e, out) => { const l = String(out || "").trim().split("\n").pop() || ""; shell = path.isAbsolute(l) && there(l) ? l : null; done(shell); }); p.stdin?.end();
-});
+const askShell = async () => {
+  if (WIN) return null; const l = (await kids.run(process.env.SHELL || "/bin/bash", ["-ilc", "command -v claude"], { cwd: os.tmpdir(), ms: 8000 })).out.trim().split("\n").pop() || ""; return (shell = path.isAbsolute(l) && there(l) ? l : null);
+};
 const NEEDS = "Kural needs Git for Windows: Claude’s commands run in its bash.";
 /** The bash for commands. On Windows the one of Git: where its setup puts it for everybody or for him alone, or beside the git in PATH (scoop puts a stand-in there, and Git in apps). */
 function bash({ win = WIN, env = process.env, is = there } = {}) {

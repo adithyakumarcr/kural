@@ -18,7 +18,7 @@ test("the voice code reaches the engine in four places, and none can say that a 
   for (const f of files) {
     const t = code(path.join(DIR, f));
     for (const bad of [/chat\.(send|resend|set|goOn|build|new|delete)\b/, /commit\.(again|takeBack)/, /chats\.(ev|add|create|set|remove|restore)\b/, /permission.*allow\s*:/i, /held\s*:/, /typed\s*:/]) assert.doesNotMatch(t, bad, `${f} ${bad}`);
-    for (const [, r] of t.matchAll(/require\(\s*([^)]*)\)/g)) assert.ok(/^["'](fs|os|path|crypto|child_process|events|\.\/[\w-]+|\.\.\/claude\/killtree|\.\.\/core\/files)["']$/.test(r.trim()), `${f} requires ${r}`);
+    for (const [, r] of t.matchAll(/require\(\s*([^)]*)\)/g)) assert.ok(/^["'](fs|os|path|crypto|child_process|events|\.\/[\w-]+|\.\.\/claude\/(killtree|kids)|\.\.\/core\/(files|hold))["']$/.test(r.trim()), `${f} requires ${r}`);
   }
   // every message it calls by name, and everything of the other areas it touches
   const t = code(path.join(DIR, "index.js")); assert.deepEqual([...new Set([...t.matchAll(/handlers\[([^\]]+)\]/g)].map((m) => m[1]))], ['"files.open"', '"chat.answer"', '"chat.pick"', '"commit.plan"', '"commit.run"']); assert.deepEqual([...new Set([...t.matchAll(/ctx\.areas\.(\w+)/g)].map((m) => m[1]))], ["projects", "claude", "changes", "quick"]);

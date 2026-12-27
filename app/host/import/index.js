@@ -4,7 +4,7 @@
 // found again. The page is offered as long as something is there that didn't come along (`fresh`).
 const fs = require("fs"), path = require("path"), os = require("os");
 const old = require("./old"), write = require("./write"), convert = require("./convert"), files = require("../core/files");
-const { real, inside } = require("../projects/paths"), { STATE } = require("../../protocol/messages.mjs");
+const { real, inside, samePlace } = require("../projects/paths"), { STATE } = require("../../protocol/messages.mjs");
 
 const WHAT = ["chats", "settings", "extensions", "devices"], READS = "Kural reads the old talk first, with your next message.";
 const NAMES = { codex: "ChatGPT", agy: "Gemini", gemini: "Gemini", ollama: "a model on this computer" }, and = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l.at(-1)}` : l[0]);
@@ -105,7 +105,7 @@ module.exports = (ctx) => {
     if (!items.length) return "";
     // the folder a chat of 2.0 runs in (claude/chat.js start): Claude keeps a conversation per folder
     const here = [...p.repos].filter((r) => !r.missing).sort((a, b) => (b.trust === "yes") - (a.trust === "yes"))[0]?.dir;
-    const resume = t.started && t.sessionId && !c.profile && !t.freshSession && !t.carryOver && (!t.profile || t.profile === "default") && convert.isClaude(t) && !!folders[0] && !!here && path.resolve(folders[0]) === path.resolve(here);
+    const resume = t.started && t.sessionId && !c.profile && !t.freshSession && !t.carryOver && (!t.profile || t.profile === "default") && convert.isClaude(t) && !!folders[0] && !!here && samePlace(folders[0], here);
     const mode = convert.MODE[t.mode] || "agent", of = profile(t.profile, c.profile);
     if (!resume) items.push({ id: ctx.chats.uid("i"), at: items.at(-1).at, k: "line", t: of ? `This chat was in the profile ${of} of Kural 1.3. ${READS} It goes to the account you are signed in with now.` : READS });
     const mark = { stamp, n: items.length, last: items.at(-1).id };

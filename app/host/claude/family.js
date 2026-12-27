@@ -42,4 +42,4 @@ function end(l, grace = 2000) {
   if (!l.length) return; const send = (sig, x) => { for (const p of x) try { process.kill(p.pid, sig); } catch { /* gone */ } }; const left = async (more) => { const a = await all(), now = new Map(a.map((p) => [p.pid, p.at])), x = l.filter((p) => now.get(p.pid) === p.at); if (more) for (const { pid } of x) x.push(...a.filter((p) => p.up === pid && !x.some((y) => y.pid === p.pid))); return x; };
   return left().then((x) => { send("SIGTERM", x); return over(x, grace); }).then(() => left(true)).then((x) => { send("SIGKILL", x); return over(x, 1000); }).catch(() => {});
 }
-module.exports = { family, ofCmds, end, born, rest };
+module.exports = { all, family, ofCmds, end, born, rest };

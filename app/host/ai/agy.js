@@ -2,7 +2,7 @@
 // named files in an empty folder. Its tools are held three times: agy itself refuses in print mode what needs a yes, agy-hook.js says no to
 // everything but looking there and making pictures, and when that hook does not run, the first other tool ends it (watch, below).
 // Not tried with a real account yet: how it signs in on its own screen (recorded from 1.3.4), and how pictures come back.
-const fs = require("fs"), os = require("os"), path = require("path"), { spawn } = require("child_process"), { start, run, killTree, oneLine, strip, Trouble, WIN } = require("./run"), { allowed } = require("./agy-hook");
+const fs = require("fs"), os = require("os"), path = require("path"), kids = require("../claude/kids"), { start, run, killTree, oneLine, strip, Trouble, WIN } = require("./run"), { allowed } = require("./agy-hook");
 const LOGIN = /not logged in|no controlling terminal|You are not logged into Antigravity|auth(entication)? (error|failed|timed out)|sign in/i, LIMIT = /quota|rate limit|\b429\b|RESOURCE_EXHAUSTED|limit reached/i, PIC = /\.(png|jpe?g|webp)$/i;
 function wrong(t) { t = String(t || ""); if (LOGIN.test(t)) return new Trouble("login", "Gemini needs you to sign in.", { raw: t }); if (LIMIT.test(t)) return new Trouble("limit", "Gemini’s limit is used up.", { until: 0, raw: t }); const l = oneLine(t); return new Trouble("other", l ? `Gemini stopped: ${l.slice(0, 200)}` : "Gemini stopped by itself.", { raw: t }); }
 
@@ -10,7 +10,7 @@ function wrong(t) { t = String(t || ""); if (LOGIN.test(t)) return new Trouble("
 function shim() { if (WIN) return { env: {}, urls: () => [], end() {} }; const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kural-agy-")), f = path.join(dir, "urls"), q = `'${f.replace(/'/g, "'\\''")}'`; for (const n of ["open", "xdg-open", "x-www-browser", "www-browser"]) fs.writeFileSync(path.join(dir, n), `#!/bin/sh\nfor a in "$@"; do last="$a"; done\nprintf '%s\\n' "$last" >> ${q}\n`, { mode: 0o700 }); return { env: { BROWSER: path.join(dir, "xdg-open") }, dir, urls: () => { try { return fs.readFileSync(f, "utf8").split("\n").map((l) => l.trim()).filter(Boolean); } catch { return []; } }, end: () => fs.rmSync(dir, { recursive: true, force: true }) }; }
 const withShim = (env, s) => ({ ...env, ...s.env, ...(s.dir ? { PATH: `${s.dir}${path.delimiter}${env.PATH || ""}` } : {}) });
 /** One of its own commands, without a question to Gemini: /model, /usage, /logout. */
-async function slash(bin, env, cmd) { const s = shim(); try { const r = await run(bin, ["--print", cmd, "--output-format", "json"], { env: withShim(env, s), ms: 30000 }); let j = null; for (const l of [r.out, ...r.out.split("\n").reverse()]) try { j = JSON.parse(l); break; } catch { /* not this one */ } return { ok: j?.status === "SUCCESS", said: String(j?.response || ""), text: `${r.out}\n${r.err}` }; } finally { s.end(); } }
+async function slash(bin, env, cmd, signal) { const s = shim(); try { const r = await run(bin, ["--print", cmd, "--output-format", "json"], { env: withShim(env, s), ms: 30000, signal }); let j = null; for (const l of [r.out, ...r.out.split("\n").reverse()]) try { j = JSON.parse(l); break; } catch { /* not this one */ } return { ok: j?.status === "SUCCESS", said: String(j?.response || ""), text: `${r.out}\n${r.err}` }; } finally { s.end(); } }
 /** "Gemini Models  Weekly Limit Remaining  87%" -> {week: {used: 13}}. The fullest one counts. */
 function limitsOf(text) { const l = {}; for (const line of String(text || "").split("\n")) { const c = line.split("\t").map((x) => x.trim()).filter(Boolean), p = /(\d+(?:\.\d+)?)\s*%/.exec(c.at(-1) || ""); if (!p || c.length < 2) continue; const used = Math.max(0, Math.min(100, Math.round(/remaining/i.test(line) ? 100 - p[1] : +p[1]))), k = /week/i.test(line) ? "week" : "session"; if (!l[k] || l[k].used < used) l[k] = { used, resets: 0 }; } return l; }
 
@@ -32,17 +32,17 @@ const asksCode = (t) => /(enter|paste|type|input|provide)[^.]{0,60}\bcode\b|\b(a
 /** url(address), code(true): it waits for the code; type(f): f(code) types it. Ends when agy is signed in. */
 async function signIn(bin, env, { url, code, type, signal, poll = 4000 }) {
   // (a program can't have a screen without a terminal. Linux has `script` for that; elsewhere he signs in in his own terminal, and Kural notices)
-  if (process.platform !== "linux") { code("terminal"); while (!signal.aborted) { await new Promise((r) => setTimeout(r, poll * 4)); if ((await slash(bin, env, "/model")).ok) return; } throw new Trouble("stop", "Stopped."); }
-  const s = shim(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kural-agy-in-")), p = spawn("script", ["-qfec", `stty cols 200 rows 50 2>/dev/null; exec '${bin.replace(/'/g, "'\\''")}'`, "/dev/null"], { cwd: dir, env: { ...withShim(env, s), TERM: "xterm-256color" }, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  if (process.platform !== "linux") { code("terminal"); for (;;) { await new Promise((r) => { const t = setTimeout(r, poll * 4); signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); }); if (signal.aborted) break; if ((await slash(bin, env, "/model", signal)).ok) return; } throw new Trouble("stop", "Stopped."); }
+  const s = shim(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kural-agy-in-")), p = kids.spawn("script", ["-qfec", `stty cols 200 rows 50 2>/dev/null; exec '${bin.replace(/'/g, "'\\''")}'`, "/dev/null"], { cwd: dir, env: { ...withShim(env, s), TERM: "xterm-256color" }, stdio: ["pipe", "pipe", "pipe"] });
   let all = "", tail = "", last = 0, asked = false, shown = "", over = "", looking = false; p.stdin.on("error", () => {}); for (const o of [p.stdout, p.stderr]) o.on("data", (d) => { all = (all + d).slice(-20000); tail = (tail + d).slice(-3000); last = Date.now(); }); p.on("error", (e) => (over = e.message)); p.on("close", () => (over ||= oneLine(all) || "it closed"));
   type((c) => { tail = ""; asked = false; code(false); p.stdin.write(`${c.trim()}\r`); }); const open = (u) => { if (u && u !== shown && /^https:\/\//.test(u) && whole(u)) { shown = u; url(u); } }; let next = Date.now() + poll;
   try {
     for (;;) {
       await new Promise((r) => setTimeout(r, 150)); if (signal.aborted) throw new Trouble("stop", "Stopped."); const quiet = Date.now() - last, own = s.urls().at(-1); if (own) open(own); else if (last && quiet > 1500 && !shown) open(addressIn(all));
       if (!asked && last && quiet > 600 && asksCode(tail)) { asked = true; if (!shown) open(addressIn(all)); code(true); }
-      if ((over || (Date.now() > next && !asked)) && !looking) { looking = true; const ok = (await slash(bin, env, "/model")).ok; looking = false; next = Date.now() + poll; if (ok) return; if (over) throw new Trouble("other", over.slice(0, 200)); }
+      if ((over || (Date.now() > next && !asked)) && !looking) { looking = true; const ok = (await slash(bin, env, "/model", signal)).ok; if (signal.aborted) throw new Trouble("stop", "Stopped."); looking = false; next = Date.now() + poll; if (ok) return; if (over) throw new Trouble("other", over.slice(0, 200)); }
     }
-  } finally { killTree(p); s.end(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await kids.end(p); /* (`script` gives agy a session of its own: killTree doesn’t reach it) */ s.end(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 /** Its own /logout. Kural doesn't touch where Google keeps the login; when agy is still signed in afterwards, it says so. */
 async function signOut(bin, env) { await slash(bin, env, "/logout"); if ((await slash(bin, env, "/model")).ok) throw new Trouble("other", "Gemini’s program is still signed in. Run agy in a terminal and type /logout there."); }
@@ -72,5 +72,5 @@ async function ask(bin, env, { dir, task, kind, files = [], signal }) {
   } finally { signal.removeEventListener("abort", stop); if (signal.aborted) { try { p.kill("SIGINT"); } catch { /* gone */ } } p.stdin.end(); setTimeout(() => killTree(p), signal.aborted ? 300 : 50); }
 }
 // Google's own installer (antigravity.google/docs/cli), only after a click on "Add"
-const INSTALL = { unix: "curl -fsSL https://antigravity.google/cli/install.sh | bash", win: "irm https://antigravity.google/cli/install.ps1 | iex", page: "https://antigravity.google" };
+const INSTALL = { unix: "curl -fsSL https://antigravity.google/cli/install.sh | bash", win: "irm https://antigravity.google/cli/install.ps1 | iex", url: "https://antigravity.google/cli/install", hosts: ["antigravity.google", "google.com"] };
 module.exports = { check, signIn, signOut, ask, INSTALL, OLDEST: "1.3.4", test: { limitsOf, addressIn, asksCode, whole, wrong } };

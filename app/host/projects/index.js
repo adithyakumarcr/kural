@@ -67,10 +67,9 @@ module.exports = async (ctx) => {
   async function beside(p) {
     const top = p.folder || p.top, taken = [], other = [], repos = [];
     for (const d of p.out || []) if ((await there(d))?.isDirectory()) taken.push(d);
-    const inside = new Set(p.repos.map((r) => top && path.relative(top, r.dir).split(path.sep)[0]));
     for (const e of top && (await there(top))?.isDirectory() /* asked with a time limit: a drive that is gone would keep a file thread each round */ ? await fs.promises.readdir(top, { withFileTypes: true }).catch(() => []) : []) {
       const at = path.join(top, e.name);
-      if (inside.has(e.name) || e.name.startsWith(".") || taken.includes(at)) continue;
+      if (e.name.startsWith(".") || p.repos.some((r) => inside(at, r.dir) !== null) || taken.some((d) => samePlace(d, at))) continue;
       if (e.isDirectory() && (await there(path.join(at, ".git")))) repos.push(at); else other.push(e.name);
     }
     const x = model.get(p.id), now = other.length || repos.length || taken.length ? { files: other.sort(), repos: repos.sort(), ...(taken.length ? { out: taken } : {}) } : undefined;
@@ -224,7 +223,8 @@ module.exports = async (ctx) => {
   bridge.send = (project, name, args = {}) => { if (name === "marks") marks.set(project, args.files); return send(project, name, args); };
   bridge.save = async (project, absPaths) => {
     const dirty = bridge.dirty(project); if (!dirty.size) return true;      // else true, or the sentence why it was not saved
-    const paths = absPaths.map((f) => files.rel(f, project)).filter((r) => r?.project === project && dirty.has(r.path)).map((r) => r.path);
+    const one = (p) => (process.platform === "win32" ? p.toLowerCase() : p);      // (the editor may have opened A.js as a.js)
+    const paths = absPaths.map((f) => files.rel(f, project)).map((r) => r?.project === project && [...dirty].find((d) => one(d) === one(r.path))).filter(Boolean);
     if (!paths.length) return true;
     const a = await bridge.ask(project, "save", { paths }, 10000);
     return a.ok || a.v || "A file has text that is not saved. Save it, then try again.";

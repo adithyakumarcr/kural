@@ -1,7 +1,7 @@
 // What the host asks of the editor (open, diff, save, problems, terminal, Git) and what the editor tells it (where he is,
 // unsaved files, saved files).
 const vscode = require("vscode"), nodePath = require("path");
-const { uriOf, pathOf, folderOf } = require("./paths"), { infoFile } = require("./link");
+const { uriOf, pathOf, folderOf, docOf } = require("./paths"), { infoFile } = require("./link");
 
 const MAX_TEXT = 8000, JUST = 500, BEFORE = "kural-before";
 const range = (line, to) => { const a = Math.max(0, (line || 1) - 1); return new vscode.Range(a, 0, Math.max(a, (to || line || 1) - 1), to ? 1e9 : 0); };
@@ -56,7 +56,7 @@ module.exports = (context, send, changed) => {
     async save({ r, paths }) {
       let why = "";
       for (const p of paths) {
-        const uri = uriOf(p), doc = uri && vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+        const doc = docOf(p);
         if (doc) why = (await files.save(doc)) || why;
       }
       send("done", { r, ok: !why, ...(why ? { v: why } : {}) }); dirty(true);

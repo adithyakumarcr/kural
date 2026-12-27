@@ -1,6 +1,6 @@
 // Finding and reading the files of a project.
 const fs = require("fs"), path = require("path");
-const { real, inside, posix, nfc } = require("./paths"), git = require("./git"), { isSecret } = require("../core/secrets"), { junk } = require("../core/files");
+const { real, inside, posix, nfc, samePlace } = require("./paths"), git = require("./git"), { isSecret } = require("../core/secrets"), { junk } = require("../core/files");
 
 const MAX_FILES = 100000, MAX_READ = 2 << 20, OLD = 5000;
 const NOISE = new Set(["node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", "out", "target", ".next", ".cache"]);
@@ -94,19 +94,19 @@ module.exports = (ctx, model) => {
   async function beside(project) {
     const p = model.need(project), top = p.folder || p.top; if (!top) return { top, index: [] };
     const have = near.get(p.id); if (have && have.key === JSON.stringify([top, p.repos.map((r) => r.dir), p.out]) && Date.now() - have.at < OLD) return have;
-    const skip = new Set([...p.repos.map((r) => r.dir), ...(p.out || [])]), dirs = [top], index = [];
+    const skip = [...p.repos.map((r) => r.dir), ...(p.out || [])], dirs = [top], index = [];
     for (let i = 0; i < dirs.length && i < 500 && index.length < 2000; i++) {
       let all; try { all = await fs.promises.readdir(dirs[i], { withFileTypes: true }); } catch { continue; }
       for (const e of all) {
         const at = path.join(dirs[i], e.name), sub = posix(path.relative(top, at));
         if (e.isFile()) { if (!isSecret(sub)) index.push(entry(sub)); }
-        else if (e.isDirectory() && !e.name.startsWith(".") && !NOISE.has(e.name) && !skip.has(at) && !fs.existsSync(path.join(at, ".git"))) dirs.push(at);
+        else if (e.isDirectory() && !e.name.startsWith(".") && !NOISE.has(e.name) && !skip.some((d) => samePlace(d, at)) && !fs.existsSync(path.join(at, ".git"))) dirs.push(at);
       }
     }
     const found = { key: JSON.stringify([top, p.repos.map((r) => r.dir), p.out]), at: Date.now(), top, index }; near.set(p.id, found); return found;
   }
   /** Is this whole path one of those files? */
-  async function isBeside(project, file) { const b = await beside(project); return !!b.top && b.index.some((f) => path.join(b.top, f.p) === file); }
+  async function isBeside(project, file) { const b = await beside(project); return !!b.top && b.index.some((f) => samePlace(path.join(b.top, f.p), file)); }
 
   return {
     isBeside, abs, rel, secret, repo: repoOf, index, recent: (project) => recent.get(project) || [],

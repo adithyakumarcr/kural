@@ -1,7 +1,7 @@
 // Projects and their repositories: adding, changing, taking out, and the .code-workspace file each one has for its Code.
 // Nothing here ever changes anything inside the user's folders.
 const fs = require("fs"), path = require("path"), os = require("os");
-const { real, inside } = require("./paths"), { kindOf } = require("./kind"), files = require("../core/files");
+const { real, inside, samePlace } = require("./paths"), { kindOf } = require("./kind"), files = require("../core/files");
 
 const ACCESS = ["edit", "context", "ask"];
 
@@ -72,8 +72,10 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
     if (!st.isDirectory()) throw ctx.no("path", `${path.basename(f)} is a file, not a folder.`);
     const r = real(f);
     if (inside(r, real(os.homedir())) !== null) throw ctx.no("home", "That is your home folder or above it. Choose the folder of one project.");
-    return path.resolve(f);
+    return written(f, r);
   }
+  /** A path by one spelling: Windows takes c:\WORK for C:\Work, and what stands in the lists is compared letter by letter. A link or a mapped drive stays as he named it. */
+  function written(f, r = real(f)) { return samePlace(r, f) ? r : path.resolve(f); }
   /** A folder that is no repository but holds several is several repositories. One alone counts when nothing else is there: beside
       files of his own it may be a library he copied in. */
   function split(dir) {
@@ -118,7 +120,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
     let ids = []; try { ids = fs.readdirSync(wsDir).filter((n) => /^p-[a-z0-9]+$/.test(n) && !get(n)); } catch { /* the first start */ } const out = [], chats = ctx.chats.all().filter((c) => !c.parent), last = (id) => chats.filter((c) => c.project === id).sort((a, b) => b.at - a.at)[0];
     for (const id of ids) try {
       const dir = path.join(wsDir, id), name = fs.readdirSync(dir).find((n) => n.endsWith(".code-workspace")); if (!name) continue; const workspace = path.join(dir, name); let w = null; for (const f of [workspace, workspace + ".old"]) if (!w?.folders) try { w = JSON.parse(fs.readFileSync(f, "utf8")); } catch { /* the older one */ }
-      const s = w?.settings || {}, real = new Map(Object.entries(s["kural.repos"] || {})), repos = []; for (const f of w?.folders || []) if (typeof f?.path === "string" && path.isAbsolute(f.path)) { const id = real.get(f.name) || f.name || path.basename(f.path), ok = !!(await there(f.path))?.isDirectory(), of = ok ? trust.of(f.path) : ""; repos.push({ id, dir: f.path, kind: ok ? kindOf(f.path) : "Folder", access: of === "no" ? "context" : ACCESS.includes(s["kural.access"]?.[id]) ? s["kural.access"][id] : "edit", git: ok && fs.existsSync(path.join(f.path, ".git")), branch: "", ahead: 0, behind: 0, remote: "", changed: 0, missing: !ok, trust: of }); }
+      const s = w?.settings || {}, real = new Map(Object.entries(s["kural.repos"] || {})), repos = []; for (const f of w?.folders || []) if (typeof f?.path === "string") { const at = path.resolve(dir, f.path) /* (VS Code writes them as seen from the file) */, id = real.get(f.name) || f.name || path.basename(at), ok = !!(await there(at))?.isDirectory(), of = ok ? trust.of(at) : ""; repos.push({ id, dir: at, kind: ok ? kindOf(at) : "Folder", access: of === "no" ? "context" : ACCESS.includes(s["kural.access"]?.[id]) ? s["kural.access"][id] : "edit", git: ok && fs.existsSync(path.join(at, ".git")), branch: "", ahead: 0, behind: 0, remote: "", changed: 0, missing: !ok, trust: of }); }
       if (!repos.length) { ctx.log(`project ${id}: its folders are not known any more`); continue; }
       const top = s["kural.folder"], left = Array.isArray(s["kural.out"]) ? s["kural.out"] : [], bar = String(s[PAINT]?.["[Kural Dark]"]?.["activityBar.background"]).toLowerCase(), folders = [...new Set(chats.filter((c) => c.project === id).map((c) => c.folder).filter(Boolean))];
       out.push({ id, name: s["kural.name"] || path.basename(name, ".code-workspace"), color: (out.length % 8) + 1, tint: tints.dark.findIndex((c) => c.toLowerCase() === bar) + 1, closed: true, opened: true, about: "", workspace, folders, lastChat: last(id)?.id || "", lastPage: "chat", repos: named(repos), ...(top ? (left.length ? { top, out: left } : { folder: top }) : {}) });
@@ -150,10 +152,10 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
       const all = folders.length > 1 && ctx.S.projects.find((x) => folders.every((f) => x.repos.some((r) => at(r.dir) === at(f))));
       if (all) return all;
       const list = repos(folders), id = ctx.chats.uid("p");
-      const up = path.dirname(path.resolve(folders[0])), shared = folders.length > 1 && folders.every((f) => path.dirname(path.resolve(f)) === up) && inside(real(up), real(os.homedir())) === null;
-      const p = { id, name: String(name || "").trim().slice(0, 80) || path.basename(shared ? up : path.resolve(folders[0])) || "Project", color: color(), tint: 0, closed, about: "", workspace: "", folders: [], lastChat: "", lastPage: "chat", repos: list };
+      folders = folders.map((f) => written(f)); const up = path.dirname(folders[0]), shared = folders.length > 1 && folders.every((f) => path.dirname(f) === up) && inside(real(up), real(os.homedir())) === null;
+      const p = { id, name: String(name || "").trim().slice(0, 80) || path.basename(shared ? up : folders[0]) || "Project", color: color(), tint: 0, closed, about: "", workspace: "", folders: [], lastChat: "", lastPage: "chat", repos: list };
       // the folder he opened, when the repositories are inside it: the chats may read and search all of it
-      const top = folders.length === 1 ? path.resolve(folders[0]) : "";
+      const top = folders.length === 1 ? folders[0] : "";
       if (top && list.every((r) => r.dir !== top)) p.folder = top;
       place(p); save([...ctx.S.projects, p]); return p;
     },
@@ -172,7 +174,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
     },
     addRepo(id, f) { f = own(f);
       // one he had taken out is back: with none left out, the folder around them is the project's again
-      const p = change(id, (p) => { const list = repos([f], p.repos), out = (p.out || []).filter((d) => !list.some((r) => r.dir === d)); return { repos: list, out, ...(p.top && !out.length ? { folder: p.top, top: undefined } : {}) }; });
+      const p = change(id, (p) => { const list = repos([f], p.repos), out = (p.out || []).filter((d) => !list.some((r) => samePlace(r.dir, d))); return { repos: list, out, ...(p.top && !out.length ? { folder: p.top, top: undefined } : {}) }; });
       writeWorkspace(p); return p;
     },
     folder,

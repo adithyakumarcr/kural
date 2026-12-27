@@ -5,7 +5,7 @@
 // always {key, kinds} · named "auto" | "his".
 const fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
 const { family, ofCmds, end, born } = require("./family"), B = require("./bound"), { Claude } = require("./process"), { killTree } = require("./killtree"), { Tail, clean } = require("./tail"), S = require("./steps"), P = require("./prompt");
-const { TOOL: THERE } = require("./policy/computer"), { GUARDED, hosts } = require("./policy/far"), { decide, allowKind } = require("./policy/permission-policy"), { within, isHomeOrAbove, runsLater, real } = require("./policy/paths"), { plainRead, secretAt } = require("./policy/plain"), leaveOut = require("./policy/grep"), usage = require("./context"), { isAtlassianRead } = require("./policy/atlassian"), { NAMES } = require("./policy/agents"), { branch: branchOf, where: gitOf, stands } = require("../changes/git");
+const { TOOL: THERE } = require("./policy/computer"), { GUARDED, hosts } = require("./policy/far"), { decide, allowKind } = require("./policy/permission-policy"), { within, isHomeOrAbove, runsLater, real, expand } = require("./policy/paths"), { inside } = require("../projects/paths"), { plainRead, secretAt } = require("./policy/plain"), leaveOut = require("./policy/grep"), usage = require("./context"), { isAtlassianRead } = require("./policy/atlassian"), { NAMES } = require("./policy/agents"), { branch: branchOf, where: gitOf, stands } = require("../changes/git");
 const { InChat, OTHER } = require("../ai/in-chat");       // another AI helps: its card, its line, its pictures
 const { TABLE: AIS, aiOf } = require("../ai/table"), { ChatGPT } = require("../chatgpt/process"), G = require("../chatgpt/prompt"), { hisPath } = require("../core/path");      // the chat runs on ChatGPT: the same messages from another program
 const { added, folder } = require("./added"), { Team } = require("./agents");      // helpers that work for a chat, each a chat of its own
@@ -90,8 +90,8 @@ class Chat {
     const from = Number.isInteger(c.from) && c.from > 0 ? c.from : 0, to = from && Number.isInteger(c.to) && c.to > from ? c.to : from; let text = String(c.data?.text || ""); if (from && !text) try { text = String(this.ctx.areas.projects?.marked?.(this.c.project, p, from, to) || ""); } catch (e) { this.ctx.log(`marked: ${e.message}`); }
     return { k: "open", path: p, t: `${name}${from ? ` L${from}${to > from ? `-L${to}` : ""}` : ""}`, ...(from ? { from, to } : {}), ...(from && text ? { data: { text: text.slice(0, 20000) } } : {}) };
   }
-  /** A path on the disk as "repo/path" when it lies in a repository, else "". */
-  inRepo(f) { const r = this.repos.filter((x) => f.startsWith(x.dir + path.sep)).sort((x, y) => y.dir.length - x.dir.length)[0]; return r ? [r.id, ...path.relative(r.dir, f).split(path.sep)].join("/") : ""; }
+  /** A path on the disk as "repo/path" when it lies in a repository, else "". top: the repository's own folder counts too. */
+  inRepo(f, top = false) { const [r] = (path.isAbsolute(f) ? this.repos : []).map((x) => [x.id, inside(x.dir, f)]).filter((x) => x[1] || (top && x[1] === "")).sort((x, y) => x[1].length - y[1].length); return r ? [r[0], ...r[1].split(path.sep).filter(Boolean)].join("/") : ""; }
   /** It can't go out now (no internet, signed out, limit): it waits, and goes out by itself. */
   hold() { this.E.held.add(this.id); this.set({ cut: true, sub: "Waits" }); }
   over() { const s = this.c.items.filter((i) => i.k === "stop" && !i.over); for (const i of s) this.put(i.id, { over: true }); }
@@ -239,14 +239,14 @@ class Chat {
   access(now) { const c = this.c, l = this.lead; return this.repos.map((r) => ({ id: r.id, dir: r.dir, access: r.trust !== "yes" ? "closed" : (c.allow || []).includes(r.id) || (l?.c.allow || []).includes(r.id) || (now && (this.turn?.grants.has(r.id) || l?.turn?.grants.has(r.id))) ? "edit" : r.access })); }
   abs(p) { if (path.isAbsolute(p)) return p; const i = p.indexOf("/"), r = this.project?.repos.find((x) => x.id === (i < 0 ? p : p.slice(0, i))); return r ? path.join(r.dir, i < 0 ? "" : p.slice(i + 1)) : ""; }
   /** How he knows a file: "repo/path", or "~/…" when it is outside the project. */
-  where(f, cwd) { if (!f) return ""; const a = path.resolve(cwd || this.repos[0]?.dir || "/", f.replace(/^~(?=$|[\\/])/, os.homedir())), r = this.repos.filter((x) => a === x.dir || a.startsWith(x.dir + path.sep)).sort((x, y) => y.dir.length - x.dir.length)[0]; return r ? [r.id, ...path.relative(r.dir, a).split(path.sep).filter(Boolean)].join("/") : S.home(a); }
+  where(f, cwd) { if (!f) return ""; const a = this.full(f, cwd); return this.inRepo(a, true) || S.home(a); }
   /** The same as he calls it: a repository he found again has a new name, and keeps its id (4C10). */
   named(p) { const [a, ...rest] = String(p || "").split("/"); return [this.repos.find((r) => r.id === a)?.name || a, ...rest].join("/"); }
   /** The folder he opened, when the repositories are inside it: all of it is his project, to read (tester B4). A project he put together from
    *  several places has none, and neither has one he took a repository out of. */
   get folder() { const up = this.project?.folder || ""; return up && !isHomeOrAbove(up) ? up : ""; }
   /** For the card's reason. beside: in the project's folder and in none of its repositories. later: a file that runs code later. */
-  place(f, cwd) { if (!f) return {}; const a = this.full(f, cwd), in_ = (l) => within(a, [this.folder, ...l].filter(Boolean)), dirs = this.repos.map((r) => r.dir); return { ...(in_(dirs) ? {} : { out: [this.folder, ...dirs].some((d) => d && a.startsWith(d + path.sep)) ? `It leads to ${S.home(real(a))}, outside this project.` : "It is outside this project." }), later: runsLater(a), beside: !!this.folder && within(a, [this.folder]) && !within(a, this.repos.map((r) => r.dir)) }; }
+  place(f, cwd) { if (!f) return {}; const a = this.full(f, cwd), in_ = (l) => within(a, [this.folder, ...l].filter(Boolean)), dirs = this.repos.map((r) => r.dir); return { ...(in_(dirs) ? {} : { out: [this.folder, ...dirs].some((d) => d && inside(d, a)) ? `It leads to ${S.home(real(a))}, outside this project.` : "It is outside this project." }), later: runsLater(a), beside: !!this.folder && within(a, [this.folder]) && !within(a, this.repos.map((r) => r.dir)) }; }
   about(repos) { return P.reposText(this.project, repos, this.folder); }
   get strange() { return this.repos.filter((r) => r.trust !== "yes").map((r) => r.dir); }
   key() { const c = this.c; return [c.mode, c.model, c.claude?.id].join("|"); }
@@ -263,7 +263,7 @@ class Chat {
   }
   /** The verdict with everything it was read from (bound.js). */
   look(tool, input, cwd) { const f = S.fileOf(input) || (S.LOOKS.has(tool) ? input.path : ""); return B.look(() => this.judge(tool, input, cwd), { command: tool === "Bash" ? String(input.command || "") : "", file: f ? this.full(f, cwd) : "", edits: S.FILES.has(tool) }); }
-  full(f, cwd) { return path.resolve(cwd || this.repos[0]?.dir || "/", String(f).replace(/^~(?=$|[\\/])/, os.homedir())); }
+  full(f, cwd) { return path.resolve(cwd || this.repos[0]?.dir || "/", expand(f)); }
   /** For the new card: what changed under the old one. */
   changed(d, cwd) { const l = (d.files || []).map((f) => this.named(this.where(f, cwd))); return `${l.length ? S.and([...l.slice(0, 2), ...(l.length > 2 ? [`${l.length - 2} more`] : [])]) : d.git ? "The repository" : "What it does"} changed while you were asked.`; }
   /** Before every tool, from the hook. "ask": then Claude calls permission(). */
@@ -353,7 +353,7 @@ class Chat {
    *  and the answer ends, or Claude would try another way (review 23). */
   async run(tool, input, id, cwd) {
     const t = this.turn, x = { tool, input, cwd, turn: t.n, ...(THERE.test(tool) ? { there: this.computer?.name || "" } : {}) }, quiet = tool === "Bash" && !input.run_in_background && plainRead(input.command, { cwd, roots: ["/"], strange: this.strange }), on = this.lead ? { chat: this.c.parent, turn: this.lead.turn?.n, who: this.id } : { chat: this.id, turn: t.n }, team = (this.lead || this).team; x.on = on; if (this.agent && !this.lead?.turn) return "The user pressed Stop."; this.running.set(id, x); if (tool === "Bash") this.E.note();
-    try { if (tool === "Bash") this.E.guard.ensure(); if (S.FILES.has(tool)) { x.paths = [path.resolve(cwd || "/", S.fileOf(input).replace(/^~(?=$|[\\/])/, os.homedir()))]; x.free = team.free(x.paths); const taken = team.mine(this, x.paths, true); if (taken) { this.running.delete(id); return taken; } await this.changes.before?.({ ...on, paths: x.paths, tool }); }
+    try { if (tool === "Bash") this.E.guard.ensure(); if (S.FILES.has(tool)) { x.paths = [this.full(S.fileOf(input), cwd)]; x.free = team.free(x.paths); const taken = team.mine(this, x.paths, true); if (taken) { this.running.delete(id); return taken; } await this.changes.before?.({ ...on, paths: x.paths, tool }); }
     else if ((tool === "Bash" && !quiet) || (/^mcp__/.test(tool) && !isAtlassianRead(tool) && x.there === undefined)) x.token = (await this.changes.bashBefore?.({ ...on, cwd, ...(tool === "Bash" ? { command: String(input.command || "") } : {}) })) ?? null;
     } catch (e) { this.running.delete(id); this.ctx.log(`no copy: ${e.stack}`); const why = (e.syscall && this.ctx.disk.failed(e)) || e.message; if (this.turn === t && !t.ended) { t.nocopy = why; this.p?.interrupt(); } return why; }
     if (!this.turn || t.ended) return; const now = S.now(tool, input); this.sub(now); if (QUIET.has(tool) && tool !== "Skill") return; this.closeAns();

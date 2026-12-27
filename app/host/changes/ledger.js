@@ -1,7 +1,7 @@
 // Who changed what. The engine says before and after every tool; everything that happened outside of these moments is somebody
 // else's: the user's, another chat's. A chat's own change is then a list of steps (before -> after), and "without this chat" is
 // today's file with these steps taken back by a three-way merge, the newest first. In doubt a line is the user's.
-const fs = require("fs"), path = require("path"), crypto = require("crypto"), G = require("./git"), makeBook = require("./book"), { count, ops, fine, lines, words } = require("./merge"), { real, nfc } = require("../projects/paths"), { junk, breath } = require("../core/files"), { writes } = require("./writes");
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), G = require("./git"), makeBook = require("./book"), { count, ops, fine, lines, words } = require("./merge"), { real, nfc, inside: under } = require("../projects/paths"), { junk, breath } = require("../core/files"), { writes } = require("./writes");
 const HOLD = 3000, QUICK = 10000, SHORT = 3000, MANY = 3000, NOISE = new Set(["node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", "out", "target", ".next", ".cache"]);
 
 module.exports = (ctx, store) => {
@@ -54,7 +54,7 @@ module.exports = (ctx, store) => {
   function noCopy(e, what) { if (e.why) return e; ctx.log(`changes: no copy of ${what}: ${e.stack}`); return ctx.no("copy", `Kural can’t keep a copy of ${what}: ${/^(ENOSPC|EDQUOT|EFBIG)$/.test(e.code) ? "the disk is full" : /^(EACCES|EPERM|EROFS)$/.test(e.code) ? "it has no permission for that" : e.code || e.message}. So nothing was changed.`); }
   async function before({ chat, turn, who = "", paths, tool = "" }) {
     const id = idOf(chat), project = projectOf(id); if (!project) return;
-    if (owing.size || project.repos.some((r) => r.missing && (paths || []).some((f) => String(f).startsWith(r.dir + path.sep)))) await P().look?.(); if (owing.size) await sift([...owing]);      // a folder may be back, and what an older write did there is not of this one
+    if (owing.size || project.repos.some((r) => r.missing && (paths || []).some((f) => under(r.dir, String(f))))) await P().look?.(); if (owing.size) await sift([...owing]);      // a folder may be back, and what an older write did there is not of this one
     const l = [...new Map((paths || []).map((f) => [f, P().rel(f, project.id)]).filter(([, r]) => r?.project === project.id && r.sub && !/^\.git(\/|$)/.test(r.sub)).map(([f, r]) => [r.path, { ...place(project, r.path), said: f }])).entries()]; if (!l.length) return;
     // his unsaved text goes to disk first; when it can't, the tool is refused: it would change the file under him
     let saved; try { saved = await P().bridge?.save(project.id, l.map(([, x]) => x.abs)); } catch (e) { ctx.log(`changes: his open text is not saved: ${e.message}`); }

@@ -1,6 +1,6 @@
 // The user's Claude Code: is it there, new enough, signed in; how much of the plan is used; and everything that stops Kural from
 // working, as one sentence with one button (state.faults). Kural starts his own program and never reads or stores its login.
-const fs = require("fs"), os = require("os"), net = require("net"), path = require("path"), { execFile, spawn } = require("child_process");
+const fs = require("fs"), os = require("os"), net = require("net"), path = require("path"), { spawn, run: runs, end } = require("./kids"), { installer, fault: saidBy } = require("../core/installer"), { held, HELD } = require("../core/hold");
 const { findClaude, askShell, cleanEnv, bash, NEEDS, WIN } = require("./find"), { settled } = require("../core/path"), { killTree } = require("./killtree"), files = require("../core/files"), { Claude } = require("./process");
 const OLDEST = "2.1.0", BASIC = [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }];
 const older = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
@@ -28,7 +28,9 @@ const RANK = ["claude", "login", "limit", "offline", "slow"], STOPS = new Set(["
 module.exports = (ctx, { release, stopChat }) => {
   const opt = ctx.options.claude || {}, bin = () => findClaude(opt.bin), env = () => cleanEnv(opt.env), saved = path.join(ctx.data, "claude.json"), acts = {}; let off = false, checking = null, working = false, login = null, tries = 0, limit = null;
   const every = {}, repeat = (k, ms, f) => { clearInterval(every[k]); if (ms) { every[k] = setInterval(f, ms); every[k].unref?.(); } };
-  const run = (args, ms = 15000) => new Promise((done) => { const b = bin(); if (!b) return done({ code: 1, out: "", err: "missing" }); const p = execFile(b, args, { cwd: os.tmpdir(), env: env(), timeout: ms, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 21 }, (e, out, err) => done({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, out: out || "", err: err || e?.message || "" })); p.stdin?.on("error", () => {}); p.stdin?.end(); });
+  const run = (args, ms = 15000) => { const b = bin(); return b ? runs(b, args, { cwd: os.tmpdir(), env: env(), ms }) : Promise.resolve({ code: 1, out: "", err: "missing" }); };
+  /** His own Claude Code, in a test copy: it is neither updated nor signed in or out. */
+  const his = () => held(bin(), findClaude(""));
 
   // ---------- faults
   function fault(id, f, act) {
@@ -76,24 +78,25 @@ module.exports = (ctx, { release, stopChat }) => {
   // ---------- the buttons
   /** Runs something that takes a while and says how long, in the fault's own line. */
   async function busy(id, words, start, ms) {
-    working = true; repeat(id, 0); const t0 = Date.now(), p = start(), out = [], say = () => fault(id, { tone: "grey", t: `${words}, ${Math.round((Date.now() - t0) / 1000)} s` }); say(); const t = setInterval(say, 5000), end = setTimeout(() => killTree(p), ms); for (const s of [p.stdout, p.stderr]) s?.on("data", (d) => out.push(String(d)));
-    const code = await new Promise((r) => { p.on("error", (e) => { out.push(e.message); r(1); }); p.on("close", r); }); clearInterval(t); clearTimeout(end); working = false; return { code, raw: out.join("").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim().slice(-1200) };
+    working = true; repeat(id, 0); const t0 = Date.now(), p = start(), out = [], say = () => fault(id, { tone: "grey", t: `${words}, ${Math.round((Date.now() - t0) / 1000)} s` }); say(); const t = setInterval(say, 5000), long = setTimeout(() => end(p), ms); for (const s of [p.stdout, p.stderr]) s?.on("data", (d) => out.push(String(d)));
+    const code = await new Promise((r) => { p.on("error", (e) => { out.push(e.message); r(1); }); p.on("close", r); }); clearInterval(t); clearTimeout(long); working = false; return { code, raw: out.join("").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim().slice(-1200) };
   }
   // Anthropic's own installer (code.claude.com/docs/en/setup), only after a click on "Install"
-  const INSTALL = WIN ? ["powershell.exe", ["-NoProfile", "-Command", "irm https://claude.ai/install.ps1 | iex"]] : ["bash", ["-c", "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"]];
+  const INSTALL = { url: "https://claude.ai/install", hosts: ["claude.ai", "claude.com", "anthropic.com"] };
   async function install() {
-    const [c, a] = opt.install || INSTALL, r = await busy("claude", "Installing Claude Code", () => spawn(c, a, { cwd: os.tmpdir(), env: env(), detached: !WIN, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }), 600000); await askShell();
-    if (bin()) return check(); const net = /curl: \((5|6|7|28)\)/.test(r.raw) || kindOf(r.raw) === "offline" || !(await reach()); if (off) return; if (bin()) return check();
-    fault("claude", { t: net ? "No connection to claude.ai, so Claude Code was not installed. Check the internet." : "Claude Code could not be installed.", button: "Try again", raw: r.raw }, install); waits(bin);
+    if (held(opt.install)) return fault("claude", { t: HELD, button: "Try again" }, install);
+    const r = await busy("claude", "Installing Claude Code", () => (opt.install ? spawn(...opt.install, { cwd: os.tmpdir(), env: env(), stdio: ["ignore", "pipe", "pipe"] }) : installer(INSTALL, env())), 600000); await askShell();
+    if (bin()) return check(); const why = saidBy(r.raw), net = !why && (/curl: \((5|6|7|28)\)/.test(r.raw) || kindOf(r.raw) === "offline" || !(await reach())); if (off) return; if (bin()) return check();
+    fault("claude", { t: net ? "No connection to claude.ai, so Claude Code was not installed. Check the internet." : why || "Claude Code could not be installed.", button: "Try again", raw: r.raw }, install); waits(bin);
   }
   async function update() {
-    const e = env(); delete e.DISABLE_AUTOUPDATER; const r = await busy("claude", "Updating Claude Code", () => spawn(bin(), ["update"], { cwd: os.tmpdir(), env: e, detached: !WIN, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }), 300000); await check();
+    if (his()) return fault("claude", { t: HELD, button: "Try again" }, update); const e = env(); delete e.DISABLE_AUTOUPDATER; const r = await busy("claude", "Updating Claude Code", () => spawn(bin(), ["update"], { cwd: os.tmpdir(), env: e, stdio: ["ignore", "pipe", "pipe"] }), 300000); await check();
     if (has("claude")) fault("claude", { t: "Claude Code could not update itself. Update it the way you installed it.", button: "Try again", raw: r.raw }, update);
   }
   /** Claude Code's own sign-in: it opens the browser and waits. Kural only starts it and hears how it ended. */
   async function signIn() {
-    if (login) return; const p = (login = spawn(bin(), ["auth", "login"], { cwd: os.tmpdir(), env: env(), detached: !WIN, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })); let raw = "", stopped = false; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { raw = (raw + d).slice(-2000); });
-    fault("login", { tone: "grey", t: "Waiting for your browser.", button: "Cancel" }, () => { stopped = true; killTree(p); }); const t = setTimeout(() => killTree(p), 600000), code = await new Promise((r) => { p.on("error", () => r(1)); p.on("close", r); }); clearTimeout(t); login = null; if (off) return;
+    if (login) return; if (his()) return fault("login", { t: HELD, button: "Sign in" }, signIn); const p = (login = spawn(bin(), ["auth", "login"], { browser: true, cwd: os.tmpdir(), env: env(), stdio: ["ignore", "pipe", "pipe"] })); let raw = "", stopped = false; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { raw = (raw + d).slice(-2000); });
+    fault("login", { tone: "grey", t: "Waiting for your browser.", button: "Cancel" }, () => { stopped = true; end(p); }); const t = setTimeout(() => end(p), 600000), code = await new Promise((r) => { p.on("error", () => r(1)); p.on("close", r); }); clearTimeout(t); login = null; if (off) return;
     if (code === 0) await check(); if (ctx.S.claude.state === "ok" && !has("login")) return; if (stopped) return out(); fault("login", { t: "The sign-in didn’t work.", button: "Try again", raw: raw.replace(/https?:\S+/g, "(address)") }, signIn);
   }
 
@@ -139,14 +142,14 @@ module.exports = (ctx, { release, stopChat }) => {
   return {
     bin, env: opt.env, blocked, check, failed, again, usage, tooOld, modelsOf, signIn: () => { if (!login) signIn().catch((e) => ctx.log(`sign in: ${e.stack}`)); },
     /** Claude Code's own sign-out: his terminal is signed out with it. */
-    async signOut() { const r = await run(["auth", "logout"], 30000), a = await auth(); if (a?.loggedIn) throw ctx.no("signout", `Claude Code did not sign out. ${(r.err || r.out).trim().split("\n").pop().slice(0, 200)}`.trim()); claude({ who: "", plan: "" }); ctx.set("usage", null); keepUsage(); if (has("limit")) { fs.rmSync(limitFile, { force: true }); fault("limit", null); } out(); },
+    async signOut() { if (his()) throw ctx.no("test", HELD); const r = await run(["auth", "logout"], 30000), a = await auth(); if (a?.loggedIn) throw ctx.no("signout", `Claude Code did not sign out. ${(r.err || r.out).trim().split("\n").pop().slice(0, 200)}`.trim()); claude({ who: "", plan: "" }); ctx.set("usage", null); keepUsage(); if (has("limit")) { fs.rmSync(limitFile, { force: true }); fault("limit", null); } out(); },
     /** An answer worked: no limit, nothing slow. */
     ok() { tries = 0; fault("slow", null); if (has("limit")) { fs.rmSync(limitFile, { force: true }); fault("limit", null); } fault("offline", null); },
     slow(chat, m) { fault("slow", { tone: "grey", chat, t: m.error_status == null ? "No internet. Kural keeps trying." : "Claude is slow right now. Kural keeps trying.", button: "Stop" }, () => stopChat(chat)); },
     quick(chat) { if (ctx.S.faults.some((f) => f.id === "slow" && f.chat === chat)) fault("slow", null); },
     act(id) { const f = acts[id]; if (!f) return false; Promise.resolve().then(f).catch((e) => ctx.log(`fault ${id}: ${e.stack}`)); return true; },
     start() { const u = files.readJson(usageFile, true), now = Date.now(); if (u) ctx.S.usage = Object.fromEntries(["session", "week"].map((k) => [k, u[k]?.resets && u[k].resets < now ? { used: 0, resets: 0 } : u[k] || null])); if (!opt.quiet) first = check().catch((e) => ctx.log(`check: ${e.stack}`)); },
-    stop() { off = true; for (const k of Object.keys(every)) clearInterval(every[k]); keepUsage.now(); if (login) killTree(login); },
+    stop() { off = true; for (const k of Object.keys(every)) clearInterval(every[k]); keepUsage.now(); },
   };
 };
 Object.assign(module.exports, { kindOf, usageOf, older });

@@ -6,7 +6,7 @@
 //     working chats are asked about, and with "stay" nothing has happened. Then a small script puts the new one in place and starts it
 //   - how it went is in <data>/update.log. When it failed he reads it at the next start
 // state.update: see protocol/messages.mjs. The frame closes the window (options.update.close) and says when he stays ("stay").
-const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { spawn } = require("../claude/kids"), { held, HELD } = require("../core/hold");
 const { parseVersion, compareVersions } = require("./version-compare"), { validateAssetVersion, expectedSha, pickManifest } = require("./release-verify"), { LIMITS, fetchLimited, readCapped, downloadTo, isOffline } = require("./update-net");
 const steps = require("./steps"), files = require("../core/files"), REPO = "adithyakumarcr/kural", HOUR = 36e5, HEAD = { "User-Agent": "Kural" };
 
@@ -25,7 +25,7 @@ module.exports = (ctx) => {
   const source = fs.existsSync(path.join(__dirname, "test")), opt = { platform: process.platform, arch: process.arch, env: process.env, pid: process.ppid, first: 60000, every: HOUR, ...(source ? { off: true } : {}), ...ctx.options.update };
   if (source && opt.off && process.env.KURAL_TEST_UPDATE) Object.assign(opt, { off: false }, require("./test/standin").options(process.env.KURAL_TEST_UPDATE));
   const api = opt.api || `https://api.github.com/repos/${REPO}/releases?per_page=30`, site = opt.site || `https://github.com/${REPO}/releases/download/`, keys = opt.keys || require("./release-keys").RELEASE_PUBLIC_KEYS, version = opt.version || (() => { try { return require("../../package.json").version; } catch { return ""; } })() || "0.0.0";
-  const dir = path.join(ctx.data, "update"), logFile = path.join(ctx.data, "update.log"), memo = path.join(ctx.data, "update.json"), where = opt.place || (() => { try { return steps.place(opt); } catch (e) { ctx.log(`update: ${e.message}`); return { installed: false, can: false, t: "Kural can’t replace itself on this computer." }; } })();
+  const dir = path.join(ctx.data, "update"), logFile = path.join(ctx.data, "update.log"), memo = path.join(ctx.data, "update.json"), where = opt.place || (() => { if (held(opt.api)) return { installed: false, can: false, t: HELD }; try { return steps.place(opt); } catch (e) { ctx.log(`update: ${e.message}`); return { installed: false, can: false, t: "Kural can’t replace itself on this computer." }; } })();
   const mem = { last: 0, told: "", ...files.readJson(memo, true) }, note = (set) => { Object.assign(mem, set); try { files.writeJson(memo, mem); } catch (e) { ctx.log(`update: ${e.message}`); } };
   // rel: the release that is offered. got: {file, sha, rel}, fetched and checked. armed: it takes Kural's place when Kural ends. asks: Ubuntu's password window and what waits behind it
   let rel = null, got = null, armed = null, asks = null, busy = false, looks = false, his = false, stop = null, timers = [], n = 0, quiet = null;

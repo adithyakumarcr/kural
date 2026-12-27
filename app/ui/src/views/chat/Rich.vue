@@ -14,10 +14,11 @@ function meant(s) {
 }
 const INLINE = /(`[^`]+`|!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))+\)|\*\*[^*]+\*\*|\[[^\]]*\]\([^)\s]*\)|https?:\/\/[^\s)<>]+|\*[^*\s][^*]*\*)/;
 const repos = () => S.projects.find((x) => x.id === S.projectId)?.repos.map((r) => r.id) || [];
+const slashes = (s) => (S.os === "win" ? s.replaceAll("\\", "/") : s);      // the AI may write web\src\a.js there; Kural's own way is web/src/a.js
 const isFile = (s) => s.includes("/") && NAME.test(s) && repos().includes(s.split("/")[0]);
 const outLink = (href, words = href) => h("a", { class: "link", href, target: "_blank", rel: "noreferrer", onClick: (e) => { if (S.app) { e.preventDefault(); window.kural.frame.call("os.open", { url: href }); } } }, words);
 const fileLink = (words, to, cls = "link") => {
-  const [, path, l, end] = to.match(/^(.*?)(?:(?::| L|#L)(\d+)(?:-L?(\d+))?)?$/) || [null, to]; const n = repos(), full = n.includes(path.split("/")[0]) ? path : n.length === 1 ? n[0] + "/" + path : path;
+  to = slashes(to); const [, path, l, end] = to.match(/^(.*?)(?:(?::| L|#L)(\d+)(?:-L?(\d+))?)?$/) || [null, to]; const n = repos(), full = n.includes(path.split("/")[0]) ? path : n.length === 1 ? n[0] + "/" + path : path;
   return h("button", { class: cls, title: "Open " + path, onClick: () => A.openFile(full, +l || 0, +end || 0) }, words);
 };
 const link = (words, to) => {
@@ -36,7 +37,7 @@ function picture(words, to) {
 function inline(t) {
   return String(t).split(INLINE).map((x, i) => {
     if (!(i % 2) || !x) return x;
-    if (x[0] === "`") { const s = x.slice(1, -1); const to = isFile(s) ? s : meant(s); return to ? fileLink(s, to, "link mono") : h("code", { class: "mono" }, s); }
+    if (x[0] === "`") { const s = x.slice(1, -1); const at = slashes(s), to = isFile(at) ? at : meant(at); return to ? fileLink(s, to, "link mono") : h("code", { class: "mono" }, s); }
     if (x.startsWith("**")) return h("b", inline(x.slice(2, -2))); if (x[0] === "*") return h("em", x.slice(1, -1));
     if (x[0] === "h") return outLink(x); if (x[0] === "!") { const m = x.match(/^!\[([^\]]*)\]\(([\s\S]*)\)$/); return picture(m[1], m[2]); }
     const m = x.match(/^\[([^\]]*)\]\(([^)]*)\)$/); return link(m[1], m[2]);
