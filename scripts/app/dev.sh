@@ -32,6 +32,7 @@ for v in XAUTHORITY DBUS_SYSTEM_BUS_ADDRESS ${WAY:+WAYLAND_DISPLAY}; do [ -n "${
 while IFS= read -r v; do ENV+=("$v"); done < <(env | grep -E '^(KURAL_(TEST|FAKE)_|KURAL_CLAUDE=|FAKE_|KURAL_VOICE_(PYTHON|MODELS)=|(OMP|MKL|OPENBLAS)_NUM_THREADS=)' || true)
 [ -n "${KURAL_TEST_CODEX:-}" ] || ENV+=(KURAL_TEST_CODEX="$RUN/none"); [ -n "${KURAL_TEST_AGY:-}" ] || ENV+=(KURAL_TEST_AGY="$RUN/none")      # never the owner's own
 ENV+=(KURAL_TEST_COPY=1)      # after everything from outside: nobody can take it away
+MARK="$$-$(date +%s%N)"; ENV+=(KURAL_TEST_RUN="$MARK")      # by this sweep.sh knows what belongs to this start
 [ -z "$BUILT" ] && ENV+=(VSCODE_DEV=1)
 # VS Code's built-in extensions and this worktree's bridge/ side by side (links), so bridge/ needs no build
 EXT="$RUN/builtin"; rm -rf "$EXT"; mkdir -p "$EXT"; FROM="$BUILD/vscode-out/linux-x64"; [ -n "$APP" ] && FROM="$BIN"; ln -s "$FROM"/resources/app/extensions/* "$EXT/"; [ -z "$APP" ] && [ -f "$ROOT/bridge/package.json" ] && ln -sfn "$ROOT/bridge" "$EXT/kural-bridge"
@@ -45,4 +46,5 @@ ARGS=(--no-sandbox --user-data-dir="$RUN/data" --extensions-dir="$RUN/extensions
 ( sleep 6; [ -d "$RUN/data/User" ] || echo "dev.sh: this copy does NOT use its own data folder $RUN/data. Stop it and look at the arguments." >&2 ) &
 # started inside that bus, so it can't be seen from the desktop; it ends with the bus
 PRE=(); [ -n "$NOTIFY" ] && PRE=(sh -c 'python3 -I "$0" "$1" & shift; sleep 1; exec "$@"' "$ROOT/scripts/app/notify-standin.py" "$RUN/notify.jsonl")
+( setsid "$ROOT/scripts/app/sweep.sh" "$MARK" "$$" "$RUN/data" </dev/null >/dev/null 2>&1 & )      # stops the desktop helpers of this copy once it has ended, however it ended
 exec env -i "${ENV[@]}" dbus-run-session -- "${PRE[@]}" "$BIN/$EXE" "${APPDIR[@]}" "${ARGS[@]}" "$@"
