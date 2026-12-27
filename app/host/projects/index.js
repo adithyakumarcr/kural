@@ -110,18 +110,18 @@ module.exports = async (ctx) => {
   ctx.on("page:hello", () => setImmediate(() => { for (const p of ctx.S.projects) if (bridge.editor(p.id)) openFile(p.id, true); }));
 
   // ---------- going to Code after a chat changed something: that file is open, at its first changed line
-  const changedBy = new Map();      // project -> the chat that finished since he was last in Code
+  const changedBy = new Map();      // project -> {id, files}: the chat that changed something since he was last in Code, and what its last such answer changed
   const openedFor = new Map();      // chat -> the change that was opened for him: an answer that changed nothing doesn't jump again
-  ctx.on("chat:idle", (id) => { const p = ctx.S.chats[id]?.project; if (p) changedBy.set(p, id); });
+  ctx.on("chat:idle", (id, how, files) => { const p = ctx.S.chats[id]?.project; if (p && files?.length) changedBy.set(p, { id, files: new Set(files.map((f) => f[0])) }); });      // an answer that changed nothing leaves in front what he works on
   const moves = new Map(), LATE_MS = 500, moved = (project, what = "his") => moves.set(project, { what });      // project -> what he did last: a file opened, a line, a key, gone from Code
   async function showChange(project) {
     const at = Date.now(), move = moves.get(project);
-    const id = changedBy.get(project), changes = ctx.areas.changes?.handlers; changedBy.delete(project); if (!id || !changes) return;
-    const file = (await changes["changes.of"]({ id })).files.find((f) => !f.gone && !f.undone && !f.binary && !f.big); if (!file) return;
+    const by = changedBy.get(project), id = by?.id, changes = ctx.areas.changes?.handlers; changedBy.delete(project); if (!id || !changes) return;
+    const file = (await changes["changes.of"]({ id })).files.find((f) => by.files.has(f.path) && !f.gone && !f.undone && !f.binary && !f.big); if (!file) return;
     const d = await changes["changes.diff"]({ id, path: file.path }), was = d.before.split("\n"), now = d.after.split("\n");
     const what = JSON.stringify([file.path, d.after]); if (openedFor.get(id) === what) return;
     // never over the file he has chosen or typed in since, and not when he has long begun to read
-    const last = moves.get(project); if (last !== move) { if (last.what === "left" && !changedBy.has(project)) changedBy.set(project, id); return; }
+    const last = moves.get(project); if (last !== move) { if (last.what === "left" && !changedBy.has(project)) changedBy.set(project, by); return; }
     if (bridge.connected(project) && Date.now() - at > LATE_MS) return; openedFor.set(id, what);
     let line = 0; while (line < now.length - 1 && was[line] === now[line]) line++;
     const open = { path: file.path, line: line + 1 };

@@ -1,5 +1,5 @@
 // The bridge as it is on Windows: VS Code writes the drive small ("c:\"), Kural's host, Git and the AI large, or as Git's bash does ("/c/").
-const { fs, path } = require("../../app/host/claude/test/windows"), test = require("node:test"), assert = require("node:assert/strict"), Module = require("module");
+const real = require("fs"), { fs, path } = require("../../app/host/claude/test/windows"), test = require("node:test"), assert = require("node:assert/strict"), Module = require("module");
 const file = (p) => { p = path.resolve(p).replace(/^[A-Z]:/, (d) => d.toLowerCase()); return { scheme: "file", fsPath: p, toString: () => `file:///${p.replaceAll("\\", "/")}` }; }, P = "C:\\Users\\Ö Ä\\Proj", did = [], said = [], settings = {}, on = {};
 for (const f of ["README.md", "docs\\a.md", "api\\src\\a.js", "web\\b.js", "old\\c.js"]) { fs.mkdirSync(path.dirname(`${P}\\${f}`), { recursive: true }); fs.writeFileSync(`${P}\\${f}`, "x\n"); }
 const editor = { document: { uri: file(`${P}\\web\\b.js`), lineCount: 1, lineAt: () => ({ text: "x" }) }, selection: { isEmpty: true, active: { line: 0 } } }, off = () => ({ dispose() {} }), folders = ["api", "web"].map((name) => ({ name, uri: file(`${P}\\${name}`) }));
@@ -35,6 +35,6 @@ test("a file that is open by other letters is the open file: its text is saved b
   const was = stub.workspace.textDocuments, doc = { uri: file(`${P}\\API\\src\\A.js`), isDirty: true }, other = { uri: { ...doc.uri, scheme: "git" }, isDirty: true }, { docOf } = require("../paths"); stub.workspace.textDocuments = [other, doc];
   try {
     assert.equal(docOf("api/src/a.js"), doc); assert.equal(docOf("api/src/b.js"), undefined); assert.equal(docOf("gone/a.js"), undefined);
-    const t = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8"); assert.match(t("editor.js"), /const doc = docOf\(p\)/); assert.match(t("marks.js"), /doc = docOf\(path\)/); assert.match(t("voice.js"), /docOf\(p\)\?\.isDirty/);
+    const t = (f) => real.readFileSync(`${__dirname}/../${f}`, "utf8"); assert.match(t("editor.js"), /const doc = docOf\(p\)/); assert.match(t("marks.js"), /doc = docOf\(path\)/); assert.match(t("voice.js"), /docOf\(p\)\?\.isDirty/);
   } finally { stub.workspace.textDocuments = was; }
 });

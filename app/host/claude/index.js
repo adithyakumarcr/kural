@@ -1,7 +1,7 @@
 // The engine: every chat of Kural and the user's own Claude Code behind it. chat.js is one chat, account.js the program, its login
 // and what is wrong, policy/ what may run without a question, prompt.js what Claude is told. Others use:
 //   ctx.areas.claude.account.blocked() -> "" | what stops Claude now, .usage(rate_limit_event), .bin()
-// Fires "chat:idle" (id, how: done | stopped | bad) and tells the pages (event "tell") what happened in a chat he doesn't look at.
+// Fires "chat:idle" (id, how: done | stopped | bad, files: what this answer changed) and tells the pages (event "tell") what happened in a chat he doesn't look at.
 const { carried } = require("./added");
 const fs = require("fs"), path = require("path");
 const makeAccount = require("./account"), makeGpt = require("../chatgpt/account"), { aiOf } = require("../ai/table"), makeGuard = require("./guard"), { Chat, worked } = require("./chat"), title = require("./title"), finder = require("./find-chats"), files = require("../core/files"), { makeHide } = require("./hide"), endLeft = require("./left"), { LIVE } = require("./agents"), { ofCmds, end } = require("./family"), { killTree } = require("./killtree"), makeThinks = require("./thinks");

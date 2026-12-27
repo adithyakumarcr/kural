@@ -272,12 +272,15 @@ test("going to Code after a chat changed a file opens it at the first changed li
   const t = await start(), { id } = await t.call("project.add", { folders: [r] }), br = fakeBridge(t.data, id); await until(() => t.P.bridge.connected(id));
   const chat = t.h.ctx.chats.create({ project: id });
   t.h.ctx.areas.changes = { handlers: { "changes.of": async () => ({ files: [{ path: "r/a.py" }] }), "changes.diff": async () => ({ before: "1\n2\n3\n", after: "1\n2\nx\n" }) } };
-  t.h.ctx.fire("chat:idle", chat.id);
+  t.h.ctx.fire("chat:idle", chat.id, "done", [["r/a.py", 1, 1]]);
   await t.call("project.set", { id, set: { lastPage: "code" } }); await until(() => br.got.some((m) => m.name === "open"));
   assert.deepEqual(br.got.find((m) => m.name === "open").args, { path: "r/a.py", line: 3, self: true });
   await t.call("project.set", { id, set: { lastPage: "code" } }); assert.equal(br.got.filter((m) => m.name === "open").length, 1);
   t.h.ctx.fire("chat:idle", chat.id); await t.call("project.set", { id, set: { lastPage: "code" } }); await new Promise((r) => setTimeout(r, 100));      // an answer that changed nothing
   assert.equal(br.got.filter((m) => m.name === "open").length, 1);
+  // his own edit of a file the chat changed earlier is no news; of two files the one this answer changed opens
+  t.h.ctx.areas.changes = { handlers: { "changes.of": async () => ({ files: [{ path: "r/a.py" }, { path: "r/z.py" }] }), "changes.diff": async () => ({ before: "1\n", after: "his\n" }) } }; const code = async (files) => { t.h.ctx.fire("chat:idle", chat.id, "done", files); await t.call("project.set", { id, set: { lastPage: "chat" } }); await t.call("project.set", { id, set: { lastPage: "code" } }); await new Promise((r) => setTimeout(r, 100)); return br.got.filter((m) => m.name === "open").map((m) => m.args.path); };
+  assert.deepEqual(await code([]), ["r/a.py"]); assert.deepEqual(await code([["r/z.py", 1, 0]]), ["r/a.py", "r/z.py"]);
   br.end(); await t.h.close();
 });
 
@@ -285,7 +288,7 @@ test("the change that takes its time never opens over the file he has chosen or 
   const top = tmp(), r = path.join(top, "r"); repo(r, { "a.py": "1\n", "b.py": "1\n" });
   const t = await start(), { id } = await t.call("project.add", { folders: [r] }), br = fakeBridge(t.data, id); await until(() => t.P.bridge.connected(id)); const chat = t.h.ctx.chats.create({ project: id }), nap = (ms) => new Promise((r) => setTimeout(r, ms)), opened = () => br.got.filter((m) => m.name === "open").map((m) => m.args.path);
   let ms = 150, n = 0; t.h.ctx.areas.changes = { handlers: { "changes.of": async () => { await nap(ms); return { files: [{ path: "r/a.py" }] }; }, "changes.diff": async () => ({ before: "1\n", after: `${++n}x\n` }) } };
-  const go = async (then) => { t.h.ctx.fire("chat:idle", chat.id); await t.call("project.set", { id, set: { lastPage: "code" } }); await nap(50); await then?.(); await nap(ms + 100); }; br.send("editor", { path: "r/b.py", line: 1 }); await until(() => t.P.bridge.editor(id));
+  const go = async (then) => { t.h.ctx.fire("chat:idle", chat.id, "done", [["r/a.py", 1, 1]]); await t.call("project.set", { id, set: { lastPage: "code" } }); await nap(50); await then?.(); await nap(ms + 100); }; br.send("editor", { path: "r/b.py", line: 1 }); await until(() => t.P.bridge.editor(id));
   await go(() => t.call("files.open", { project: id, path: "r/b.py" })); await go(() => br.send("editor", { path: "r/b.py", line: 2 })); await go(() => br.send("editor", { path: "r/a.py", line: 1 })); await go(() => br.send("dirty", { paths: ["r/b.py"] })); assert.deepEqual(opened(), ["r/b.py"], "only his own");
   await go(() => t.call("project.set", { id, set: { lastPage: "chat" } })); assert.equal(opened().length, 1, "he left"); await t.call("project.set", { id, set: { lastPage: "code" } }); await nap(250); assert.deepEqual(opened(), ["r/b.py", "r/a.py"], "and came back");
   ms = 700; await go(); assert.equal(opened().length, 2, "too late"); ms = 10; await go(); assert.equal(opened().length, 3); br.end(); await t.h.close();

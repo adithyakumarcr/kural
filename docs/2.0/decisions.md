@@ -136,7 +136,7 @@ Written out in [eleventh-round.md](eleventh-round.md); it wins over older pages.
 | Tab model | `qwen2.5-coder:1.5b-base` stays the first choice. Measured on his computer with real typing (811 keys, Python, C++, JavaScript, YAML): 1.5b median 64 ms, 97 % within 150 ms, next word right 85 %, whole line right 57 %. 3b: 102 ms, 79 %, 87 %, 61 % |
 | Release | He merges the pull request to `main`; then a pre-release v2.0.0-alpha, later the beta |
 
-## Rounds 12 to 14 (26 and 27 Dec 2026, security, stability and optimisation)
+## Rounds 12 to 17 (26 and 27 Dec 2026, security, stability and optimisation)
 No new features. What was decided while repairing:
 | Topic | Decision |
 |---|---|
@@ -149,3 +149,9 @@ No new features. What was decided while repairing:
 | Installed by MacPorts, and sqlite3 | Known programs: no robot card. /opt/local counts only on a Mac. What sqlite3, psql, mysql, vim, tar and others like them give to a shell inside them is judged like a command, also from a file or a heredoc; an encoded text asks. So is what ssh, scp and sftp start here themselves (ProxyCommand) |
 | A command on another computer that a signal ended | Its exit code comes with the name ("Exit code 139: Segmentation fault") |
 | `release-2.*` branches | GitHub builds and tests them on all systems, and never releases from them |
+| Paths on Windows | One folder is one folder by whichever letters and slashes a program writes it: compared in one helper per side (`app/frame/paths.js`, `bridge/paths.js`, the host's `real()`, the page's `sameFolder()`). A whole drive is not a project |
+| What Kural started for itself | Sign-ins, checks and installers end with Kural, also after a crash at the next start. A chat's server or a browser it started on purpose, apps and terminals stay as before |
+| Installers | Fetched whole over https into a folder of their own, run only if the last address belongs to that company. Test copies (`KURAL_TEST_COPY`) can't install, sign in or download at all |
+| Trust given later | The folder gets back the access that "No" took. Context only that he chose himself stays |
+| Another build than last time | VS Code's kept list of its built-in extensions goes at the start, also after an installation by hand (`app/frame/fresh.js`) |
+| Commands on Windows | Auto asks as Agent does. `dir`, `type` and `where` are reading commands. npm, node and python ask as on Linux in Agent |

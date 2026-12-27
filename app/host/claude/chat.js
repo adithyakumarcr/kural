@@ -437,7 +437,7 @@ class Chat {
     }
     const how = !stop ? "done" : stop.why === "user" ? "stopped" : "bad", here = this.here(); this.set({ status: "idle", sub: stop ? (stop.why === "user" ? "Stopped" : S.short(stop.t, 80)) : sub, sign: here || how === "stopped" ? "" : how, seen: here || how === "stopped", ...time, cut: !!stop, at: Date.now() });
     if (held) { this.E.held.add(this.id); if (!this.acc.blocked() && !this.ctx.disk.full) setTimeout(() => this.E.release(), 0); } else if (!stop) { const l = this.waiting(); if (l.length) setTimeout(() => !this.busy && this.c && this.begin(this.waiting()), 0); }
-    if (how !== "stopped") this.tell(how, how === "bad" ? stop.t : plainText(this.c.items.findLast((i) => i.k === "ans" || i.k === "plan")?.t) || "Ready"); this.ctx.fire("chat:idle", this.id, how); this.rest(); if (this.c && !this.turn && this.openAsks().length) this.set({ status: "ask", sign: "ask", sub: S.short(this.openAsks().at(-1).t, 80) });
+    if (how !== "stopped") this.tell(how, how === "bad" ? stop.t : plainText(this.c.items.findLast((i) => i.k === "ans" || i.k === "plan")?.t) || "Ready"); this.ctx.fire("chat:idle", this.id, how, files); this.rest(); if (this.c && !this.turn && this.openAsks().length) this.set({ status: "ask", sign: "ask", sub: S.short(this.openAsks().at(-1).t, 80) });
   }
   /** Two chats in one repository share the folder, and it stands on the branch of the first. This one says so once, or he looks for its lines on the wrong branch. */
   async stands(files) {
