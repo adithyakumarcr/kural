@@ -130,6 +130,7 @@ test("the bridge: token, dirty and save, drafts, a lost one comes back", async (
   br.send("draft", { text: "And this." }); br.send("chat.send", { id: "x", text: "do it" }); br.send("editor", { nonsense: 1 });
   const c = await until(() => t.h.ctx.chats.all().find((c) => c.project === id)); await until(() => t.h.ctx.chats.get(c.id).draft.text.includes("And this."));
   const d = t.h.ctx.chats.get(c.id).draft; assert.equal(d.text, "Why?\nAnd this."); assert.deepEqual(d.chips.map((x) => x.data.text), ["1", undefined]); assert.equal(t.h.ctx.chats.get(c.id).items.length, 0);
+  br.send("ui.end", { a: 7 }); await until(() => t.events.some(([n, x]) => n === "bridge.ui.end" && x.a === 7 && x.project === id));      // the editor doesn't wait for this answer any more
   br.send("focusChat", {}); br.send("review", { path: "r/a.py" }); await until(() => t.events.some(([n, x]) => n === "go" && x.to === "review" && x.path === "r/a.py" && x.chat === c.id)); assert.ok(t.events.filter(([n, x]) => n === "go" && x.to === "box").length >= 3);
   assert.ok(B.send(id, "marks", { files: { "r/a.py": { add: [[1, 1]], rem: [] } } })); assert.throws(() => B.send(id, "nothing", {}));
   br.end(); await until(() => !B.connected(id)); assert.equal(t.S.bridge[id], undefined); assert.equal(B.dirty(id).size, 0);

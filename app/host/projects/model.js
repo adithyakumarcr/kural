@@ -41,7 +41,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
   /** The workspace file says which folders Code shows. Other keys in it (the user's workspace settings) stay. */
   function writeWorkspace(p) {
     const file = p.workspace; let was = null, old = {};
-    try { was = fs.readFileSync(file, "utf8"); old = JSON.parse(was); } catch { /* new, or comments in it */ if (was !== null) try { fs.copyFileSync(file, file + ".old"); } catch { /* lost then */ } }
+    try { was = files.again(() => fs.readFileSync(file, "utf8")); old = JSON.parse(was); } catch (e) { /* new, or comments in it */ if (was === null && e.code !== "ENOENT") return ctx.log(`workspace: ${file} can’t be opened (${e.code})`); /* his own settings stand in it: written another time */ if (was !== null) try { fs.copyFileSync(file, file + ".old"); } catch { /* lost then */ } }
     const settings = { ...old.settings };
     // several repositories: Source Control shows all of them. Up to alpha 3 Kural wrote "single" here; that goes once, one he sets himself later stays
     if (settings["kural.scm"] !== "all") { if (settings["scm.repositories.selectionMode"] === "single") delete settings["scm.repositories.selectionMode"]; settings["kural.scm"] = "all"; }

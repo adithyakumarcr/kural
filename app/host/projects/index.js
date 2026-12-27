@@ -216,6 +216,7 @@ module.exports = async (ctx) => {
       ctx.emit("bridge.ui", { project, a, kind, t: t.slice(0, 1000), items: list, ...(place ? { at: place } : {}), ...(calm ? { calm: true } : {}) });
       if (kind === "say") bridge.send(project, "answer", { a, ok: true });
     },
+    "ui.end"(project, { a }) { ctx.emit("bridge.ui.end", { project, a }); },
     gone(project) { ctx.areas.quick?.drop(project); signed.delete(project); openFile(project); },
     review(project, a) { ctx.emit("go", { project, chat: lastChat(project).id, to: "review", ...(a.path ? { path: a.path } : {}) }); },
   });
@@ -292,7 +293,7 @@ module.exports = async (ctx) => {
       model.names();
       // first find out what is there: nothing below may touch a folder that hangs, also not the workspace's file, which asks Git's for the main branch
       await look(); for (const p of opened()) try { model.place(p); } catch (e) { ctx.log(`workspace: ${e.message}`); }
-      for (const p of ctx.S.projects) if (p.closed) model.lessKept(p);
+      for (const p of ctx.S.projects) if (p.closed) try { if (p.repos.length && !p.workspace) model.place(p); /* it came from 1.x and its folder was gone: without this file a damaged list would lose it */ else model.lessKept(p); } catch (e) { ctx.log(`workspace: ${e.message}`); }
       ctx.save(); model.trusted(); model.tabs(); apps.publish(); for (const p of opened()) refresh(p.id);
       // a folder that went away or came back (a drive, a network share), a repository made later: nothing else would tell
       slow = setInterval(() => look().catch((e) => ctx.log(`folders: ${e.stack}`)), ctx.options?.round || 10000);

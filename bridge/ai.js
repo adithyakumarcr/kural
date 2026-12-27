@@ -15,7 +15,7 @@ module.exports = (send) => {
         waiting.set(a, (v) => { clearTimeout(t); sub?.dispose(); done(v); });
         if (more) hears.set(a, more);
         if (!send(name, { ...args, a })) return settle(a, { ok: false, t: "Kural isn’t connected." });
-        sub = token?.onCancellationRequested(() => { send("ai.stop", { a }); settle(a, null); });
+        sub = token?.onCancellationRequested(() => { send(name === "ui" ? "ui.end" : "ai.stop", { a }); settle(a, null); });
       });
     },
     /** The host is gone: nothing will answer. */

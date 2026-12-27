@@ -7,6 +7,7 @@ import { floats, S, project, chat, chatsOf, base, repoName, inSight, tabbed, fac
 import * as P from "./panes.js";
 import { createLink } from "./link.js";
 import { createDrafts, takes } from "./drafts.js";
+import { makeKept } from "./unsent.js";
 import { applyLook, mode as modeNow } from "./look.js";
 import { notify, clearNotice } from "./notify.js";
 import { run } from "./keys.js";
@@ -17,7 +18,7 @@ export const frame = () => (S.app ? window.kural.frame : null);
 // A message belongs to the project it was said in. One about files (said right after an undo or redo) goes with the next of them.
 let ofFiles = false;
 const files = () => { if (S.toast?.files) S.toast = null; }, filesDone = (r) => { ofFiles = true; setTimeout(() => (ofFiles = false)); return r; };
-export const toast = (text, undo) => { const n = Math.random(); S.toast = { text, undo, n, project: S.projectId, files: ofFiles }; setTimeout(() => { if (S.toast?.n === n) S.toast = null; }, ofFiles ? 8000 : undo ? 30000 : 7000); };   // a way back stays long enough to be found
+export const toast = (text, undo) => { const n = Math.random(); S.toast = { text, undo, n, project: S.projectId, files: ofFiles }; setTimeout(() => { if (S.toast?.n === n) S.toast = null; }, undo ? 30000 : ofFiles ? 8000 : 7000); };   // a way back stays long enough to be found
 /** The keyboard into the chat box. It may be in the editor or in the previewed page: a focus() in the page alone doesn't bring it. */
 export async function toBox() { await frame()?.call("ui.focus"); await nextTick(); S.focusBox++; }
 /** A card's button is gone once he used it: the keyboard must not be left on nothing. */
@@ -30,7 +31,8 @@ export async function act(name, args) {
   return r || { ok: false };
 }
 
-export const drafts = createDrafts({ send: (id, d) => call("chat.set", { id, set: { draft: d } }), num: (id) => S.open[id]?.dn || 0 });
+const unsent = makeKept();
+export const drafts = createDrafts({ kept: unsent, send: (id, d) => call("chat.set", { id, set: { draft: d } }), num: (id) => S.open[id]?.dn || 0 });
 
 // ---------- the host
 const opening = new Map(), loads = new Map(), seqs = new Map();   // chat -> events that came while it was asked for; -> number of its last event
@@ -73,6 +75,7 @@ async function hello() {
   sync(); for (const id of Object.keys(S.inner)) if (!chats[id] || !chats[S.inner[id]]) delete S.inner[id];
   const seen = S.projectId ? P.panes(rowsOf(S.projectId)).flatMap((p) => [p.on, S.inner[p.on]]).filter(Boolean) : [];
   for (const id of Object.keys(S.open)) if (!seen.includes(id)) { if (drafts.isDirty(id)) seen.push(id); else delete S.open[id]; }      // words the host never took: read again with them, read() sends them
+  for (const id of unsent.old) if (chats[id] && !seen.includes(id)) seen.push(id);      // and words from the window before
   if (!S.projectId && !["welcome", "settings"].includes(S.page)) S.page = "chat";      // nothing is open: the Welcome page, also when he was in Code
   if (!S.projectId) { S.spares[""] ||= blank({ model: lastModel(), at: Date.now() }); await Promise.all(seen.map(load)); S.ready = true; return; }
   await Promise.all(seen.map(load)); if (!S.chatId || !S.chats[S.chatId]) await openProject(S.projectId, S.page);
@@ -91,7 +94,7 @@ async function read(id) {
   const r = await call("chat.open", { id }), waiting = opening.get(id) || [];
   opening.delete(id);
   if (!r.ok) return;
-  const mine = S.open[id], keep = mine && drafts.isDirty(id) && (mine.dn || 0) >= (r.chat.dn || 0) ? mine.draft : null;
+  const back = unsent.back(id, r.chat), mine = S.open[id], keep = back || (mine && drafts.isDirty(id) && (mine.dn || 0) >= (r.chat.dn || 0) ? mine.draft : null);
   S.open[id] = { ...blank(), ...r.chat };
   drafts.hostHas(id, r.chat.draft);
   seqs.set(id, r.n);
@@ -149,6 +152,7 @@ export function onEvent(name, a) {
   else if (name === "code.open") openProject(a.project, "code");
   else if (name === "do") asked(a);
   else if (name === "bridge.ui") fromEditor(a);
+  else if (name === "bridge.ui.end") { const id = `bridge ${a.project} ${a.a}`; quiet.delete(id); S.asks = S.asks.filter((q) => q.id !== id); }
   else if (name === "go") goTo(a);
   else if (name.startsWith("voice.")) onVoice(name, a);
   else if (name === "enhance") onEnhance(a);
@@ -159,7 +163,7 @@ export function onEvent(name, a) {
 function fromEditor({ project: pid, a, kind, t, items = [], at, calm }) {
   if (kind === "say") return toast(t);
   const done = (v) => call("bridge.answer", { project: pid, a, ...(v === undefined ? {} : { v }) });
-  if (kind === "ask") return void (calm ? quietly : ask)({ id: `bridge ${pid} ${a}`, project: pid, ask: { type: "question", message: t, buttons: [...items, "Cancel"], cancel: items.length, ...(calm ? { calm } : {}) }, done: (i) => done(items[i]) });
+  if (kind === "ask") { const id = `bridge ${pid} ${a}`; if (calm) quiet.add(id); return void (calm ? quietly : ask)({ id, project: pid, ask: { type: "question", message: t, buttons: [...items, "Cancel"], cancel: items.length, ...(calm ? { calm } : {}) }, done: (i) => done(items[i]) }); }
   answerEditor(); S.menu = null; S.fromEditor = { project: pid, t, items, at, done };
 }
 /** A question of an editor. It leaves S.asks only with his answer, or when nobody waits for one any more. */
@@ -167,9 +171,9 @@ function ask(q) {
   S.menu = null; S.quick = null; const i = q.ask.inputs;
   S.asks.push({ ...q, checked: !!q.ask.checkbox?.checked, values: i ? i.map((x) => x.value || "") : undefined });
 }
-let typed = -Infinity; const CALM = 1500;
+let typed = -Infinity; const CALM = 1500, quiet = new Set();      // quiet: the questions that still wait for a calm moment
 /** Nobody asked for this question now: not while he types here, in an editor or in a terminal. */
-async function quietly(q) { const { ms = Infinity } = (await frame()?.call("ui.typed").catch(() => null)) || {}, left = CALM - Math.min(ms, performance.now() - typed); if (left > 0) setTimeout(quietly, left, q); else ask(q); }
+async function quietly(q) { const { ms = Infinity } = (await frame()?.call("ui.typed").catch(() => null)) || {}, left = CALM - Math.min(ms, performance.now() - typed); if (!quiet.has(q.id)) return; if (left > 0) return void setTimeout(quietly, left, q); quiet.delete(q.id); ask(q); }
 export function answerAsk(q, button) {
   const i = S.asks.indexOf(q); if (i < 0) return; S.asks.splice(i, 1); S.leaving = false;
   if (q.done) q.done(button); else frame()?.call("code.answer", { id: q.id, button, ...(q.ask.checkbox ? { checked: q.checked } : {}), ...(q.values ? { values: [...q.values] } : {}) });
@@ -225,7 +229,7 @@ function onFrame(name, a) {
   else if (name === "notify.click") { bring(a.chat, a.project).then(toBox); }
   else if (name === "key") a.name === "esc" ? talkEsc() : a.name === "talk" ? (a.up ? talkUp() : talkDown()) : a.up || run(a.name);
   else if (name === "open.ask") offer(a);
-  else if (name === "close.ask") askClose(a.chats);
+  else if (name === "close.ask") askClose(a);
   else if (name === "trust.ask") openProject(a.project, "project");   // "Manage" in Restricted Mode: the answer is given in Manage project
   else if (name === "host.state") { S.host = a.ok ? "" : a.t || ""; if (!a.ok && !a.slow) link.lost(); }
 }
@@ -247,9 +251,9 @@ export function setAccess(pid, repo, access) {
 }
 
 /** He closes the window while chats work. The frame waits for exactly one answer: the watcher below sends it however the box goes. */
-function askClose(chats) {
-  if (S.dialog?.name === "close") S.dialog.chats = chats;
-  else S.dialog = { name: "close", chats };
+function askClose({ chats, unsaved = false }) {
+  if (S.dialog?.name === "close") Object.assign(S.dialog, { chats, unsaved });
+  else S.dialog = { name: "close", chats, unsaved };
 }
 export function answerClose(how) {
   if (S.dialog?.name !== "close") return;
@@ -450,12 +454,13 @@ export async function send(c, text, chips = [], o = {}) {
   if (!c.id) return begin(c, text, chips, o);
   // only a message from the chat box empties it. A button that sends (Fix it, Fix them ...) says keep: what he typed stays
   const was = { text: c.draft.text, chips: c.draft.chips };
-  if (!o.keep) { drafts.sent(c.id); c.draft = { text: "", chips: [] }; }
+  const hangs = unsent.has(c.id); if (!o.keep) { drafts.sent(c.id); c.draft = { text: "", chips: [] }; }
   // the host hangs: the message stands in the chat as waiting. It takes its own place when the host has it (onEvent), or is in the box again
-  const id = c.id, i = { id: `going${++goes}`, k: "me", t: text, chips }, late = setTimeout(() => { (S.going[id] ||= []).push(i); }, LATE);
+  const id = c.id, i = { id: `going${++goes}`, k: "me", t: text, chips }, at = Date.now(), late = setTimeout(() => { (S.going[id] ||= []).push(i); if (!o.keep) unsent.sent(id, { key: i.id, t: text, chips, at, dn: c.dn || 0 }); }, hangs ? 0 : LATE);
   const r = await act("chat.send", { id, text, chips, ...(o.by && !c.parent ? { by: o.by } : {}), ...(o.agents ? { agents: true } : {}), ...(o.keep ? { keep: true } : {}) });
   clearTimeout(late); taken(id, (x) => x.id === i.id);
-  if (!r.ok && !o.keep) { const n = c.draft; setDraft(c, [was.text, n.text].filter(Boolean).join("\n\n"), [...was.chips, ...n.chips]); }      // (what he typed meanwhile stays)
+  if (!r.ok && !o.keep) { const n = c.draft; setDraft(c, [was.text, n.text].filter(Boolean).join("\n\n"), [...was.chips, ...n.chips]); unsent.draft(id, c.draft, c.dn); }      // (what he typed meanwhile stays)
+  unsent.took(id, i.id);
   return r;
 }
 export const queue = (c, item, text, chips) => act("chat.queue", { id: c.id, item, ...(text ? { text } : {}), ...(chips ? { chips } : {}) });

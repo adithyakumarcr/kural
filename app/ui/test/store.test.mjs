@@ -144,3 +144,9 @@ test("many new chats at once: the lists and the numbers are worked out once, new
   A.onEvent("chat.meta", { id: "m7", set: { ...n[7], at: now + 9e6 } }); assert.equal(chatsOf("q7")[0].id, "m7", "it moves up when something happens in it"); assert.deepEqual(chatsOf("nowhere"), []);
   S.open.m9 = { id: "m9", title: "m9", items: [] }; A.onEvent("chat.metas", { list: [{ ...n[9], title: "Longer" }] }); assert.equal(S.open.m9.title, "Longer", "one that is open hears it too"); delete S.open.m9; e.effect.stop();
 });
+
+test("a question of the editor goes away when nobody waits for its answer any more, also one that still waits for a calm moment", async () => {
+  const pid = S.projectId, of = (a) => S.asks.some((q) => q.id === `bridge ${pid} ${a}`), ask = (a, calm) => A.onEvent("bridge.ui", { project: pid, a, kind: "ask", t: "Which one?", items: ["Mine"], ...(calm ? { calm } : {}) });
+  ask(901); ask(902); assert.ok(of(901) && of(902)); A.onEvent("bridge.ui.end", { project: pid, a: 901 }); assert.ok(!of(901) && of(902)); A.onEvent("bridge.ui.end", { project: pid, a: 902 });
+  ask(903, true); ask(904, true); A.onEvent("bridge.ui.end", { project: pid, a: 903 }); await until(() => of(904)); assert.equal(of(903), false); A.onEvent("bridge.ui.end", { project: pid, a: 904 }); assert.equal(S.asks.length, 0);
+});

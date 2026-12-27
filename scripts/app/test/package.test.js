@@ -14,9 +14,11 @@ function repository() {
   put(root, { "app/ui/dist/index.html": "<p>page</p>" });
   for (const n of Object.keys(JSON.parse(read(root, "app/package.json")).dependencies)) put(root, { [`app/node_modules/${n}/LICENSE`]: `licence of ${n}` });
 }
+/** VS Code's own words (modelService.ts, minified): what changed on disk comes into an editor as one piece. */
+const VSCODE_TAKES = 'class j{constructor(a,b,c,d){Object.assign(this,{startLineNumber:a,startColumn:b,endLineNumber:c,endColumn:d})}}const _r={replaceMove:(r,t)=>({range:r,text:t,forceMoveMarkers:!0})};class P1{static _commonPrefix(e,t,i,n,r,a){let c=Math.min(t,r),l=0;for(let u=0;u<c&&e.getLineContent(i+u)===n.getLineContent(a+u);u++)l++;return l}static _commonSuffix(e,t,i,n,r,a){let c=Math.min(t,r),l=0;for(let u=0;u<c&&e.getLineContent(i+t-u)===n.getLineContent(a+r-u);u++)l++;return l}static _computeEdits(e,t){let i=e.getLineCount(),n=t.getLineCount(),r=this._commonPrefix(e,i,1,t,n,1);if(i===n&&r===i)return[];let a=this._commonSuffix(e,i-r,r,t,n-r,r),c,l;return a>0?(c=new j(r+1,1,i-a+1,1),l=new j(r+1,1,n-a+1,1)):r>0?(c=new j(r,e.getLineMaxColumn(r),i,e.getLineMaxColumn(i)),l=new j(r,1+t.getLineLength(r),n,1+t.getLineLength(n))):(c=new j(1,1,i,e.getLineMaxColumn(i)),l=new j(1,1,n,1+t.getLineLength(n))),[_r.replaceMove(c,t.getValueInRange(l,0))]}}';
 /** What VS Code's build writes into resources/app, as far as package.py reads it. */
 const WB = 'var a=1;R.registerCommand("_workbench.colorizeTextMateTokens",async(e,t)=>{let i=e.get(TF),r=t?(await i.files.resolve(t)):0});R.registerCommand("_workbench.changes",async(e)=>({resource:U.revive(e)}));'
-  + 'XE=mk("explorerService"),CS=mk("commandService");class S{onSaveError(e,t,i){let r=e,n=t.resource,o=1;t.lastResolvedFileStat}};q={_reason:"openFileHandler",extraFileResources:this.instantiationService.invokeFunction(gg),x:1};export{a as main};';
+  + 'XE=mk("explorerService"),CS=mk("commandService");class S{onSaveError(e,t,i){let r=e,n=t.resource,o=1;t.lastResolvedFileStat}};q={_reason:"openFileHandler",extraFileResources:this.instantiationService.invokeFunction(gg),x:1};' + VSCODE_TAKES + 'export{a as main};';
 const inside = {
   "product.json": { nameShort: "VSCodium", nameLong: "VSCodium", applicationName: "codium", dataFolderName: ".vscode-oss", updateUrl: "https://x", win32AppUserModelId: "VSCodium.VSCodium", checksums: { "vs/workbench/workbench.desktop.main.js": "old" } },
   "package.json": { name: "VSCodium", version: "1.140.0" }, "out/nls.messages.json": ["Welcome to VSCodium", "https://vscodium.com/VSCodium"], "out/main.js": 'p={applicationName:"codium",nameShort:"VSCodium"}',
@@ -72,4 +74,17 @@ test("Windows: Kural.exe, both commands, tiles, line ends as they were", { skip 
   const v = JSON.parse(read(ROOT, "app/package.json")).version; assert.equal(read(out, "bin/kural-2.cmd"), '@echo off\r\n' + ["-v", "--version", "-h", "--help"].map((a) => `if "%~1"=="${a}" echo Kural ${v}\r\n`).join("") + '"%~dp0..\\Kural.exe" "%~dp0..\\resources\\app\\out\\cli.js" %*\r\n');
   assert.equal(read(out, "bin/kural"), `#!/usr/bin/env sh\ncase "$1" in -v|--version|-h|--help) echo "Kural ${v}";; esac\n` + 'APP_NAME="kural-2"\nNAME="Kural"\nSERVERDATAFOLDER=".kural-2-server"\nELECTRON="$VSCODE_PATH/$NAME.exe"\n');
   assert.equal(read(out, "Kural.VisualElementsManifest.xml"), '<V ShortDisplayName="Kural" />'); assert.notEqual(read(out, "resources/app/resources/win32/code.ico"), "old");
+});
+
+test("a file that changed on disk comes into an open editor place by place: the cursor stays in its line", { skip }, () => {
+  const out = path.join(T, "places"); put(out, Object.fromEntries(Object.entries(inside).map(([f, t]) => [`resources/app/${f}`, t]))); put(out, { codium: "x", "bin/codium": "#!/usr/bin/env sh\n", "resources/app/resources/linux/code.png": "old" }); run(out);
+  const js = read(out, "resources/app/out/vs/workbench/workbench.desktop.main.js"), takes = new Function(`${js.slice(js.indexOf("class j{"), js.indexOf("R.registerCommand", js.indexOf("class j{")))};return P1`)();
+  const model = (text) => { const nl = text.includes("\r\n") ? "\r\n" : "\n", l = text.split(nl), at = [0]; for (const x of l) at.push(at.at(-1) + x.length + nl.length); const off = (n, c) => { assert(n >= 1 && n <= l.length && c >= 1 && c <= l[n - 1].length + 1, `no such place ${n}:${c}`); assert(!/[\ud800-\udbff]/.test(l[n - 1][c - 2]), `in the middle of a letter ${n}:${c}`); return at[n - 1] + c - 1; };
+    return { off, getLineCount: () => l.length, getLineContent: (n) => l[n - 1], getLineLength: (n) => l[n - 1].length, getLineMaxColumn: (n) => l[n - 1].length + 1, getValueInRange: (r) => text.slice(off(r.startLineNumber, r.startColumn), off(r.endLineNumber, r.endColumn)) }; };
+  const take = (a, b) => { const m = model(a), l = takes._computeEdits(m, model(b)).map((e) => [m.off(e.range.startLineNumber, e.range.startColumn), m.off(e.range.endLineNumber, e.range.endColumn), e.text]); let t = a; for (const [s, e, x] of [...l].reverse()) t = t.slice(0, s) + x + t.slice(e); assert.equal(t, b); return l; };
+  const rows = Array.from({ length: 200 }, (_, i) => `row_${i + 1} = ${i + 1}`), text = (set, nl = "\n") => rows.map((r, i) => set[i + 1] ?? r).join(nl) + nl;
+  for (const nl of ["\n", "\r\n"]) assert.deepEqual(take(text({}, nl), text({ 140: "row_140 = 15", 150: "row_150 = 16" }, nl)).map(([, , t]) => t), ["5", "6"]);
+  const abc = ["a", "b", "ab", "", "c", "\u{1F7E2}", "\u{1F534} a", "\u{1F634}"]; let seed = 7; const any = (n) => (seed = (seed * 48271) % 2147483647) % n;      // every kind of change, with and without a last line end
+  for (let i = 0; i < 3000; i++) { const one = () => Array.from({ length: any(9) }, () => abc[any(8)]), nl = i % 2 ? "\n" : "\r\n"; take(one().join(nl), one().join(nl)); }
+  const big = Array.from({ length: 100000 }, (_, i) => `line ${i}`), t0 = Date.now(); take(big.join("\n"), big.map((x, i) => (i % 99999 ? x : x + "!")).join("\n")); take(big.join("\n"), big.map((x) => x + "!").join("\n")); assert(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);
 });

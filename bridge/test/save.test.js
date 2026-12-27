@@ -26,11 +26,13 @@ const stub = {
     },
   },
   window: { activeTextEditor: undefined, onDidChangeActiveTextEditor: on("active"), showTextDocument: async (u) => { front.push(u); }, tabGroups: { get all() { return [{ tabs, viewColumn: 1 }]; }, close: async (l) => { for (const t of l) tabs.splice(tabs.indexOf(t), 1); } }, showWarningMessage: async (m) => { warned.push(m); } },
-  Range: class { constructor(from, to) { this.from = from; this.to = to; } }, TextEdit: { replace: (range, text) => ({ range, text }) },
-  WorkspaceEdit: class { map = new Map(); replace(u, range, text) { (this.map.get(u) || this.map.set(u, []).get(u)).push({ range, text }); } },
+  Range: class { constructor(from, to) { this.from = from; this.to = to; } },
+  CancellationTokenSource: class { token = { isCancellationRequested: false, onCancellationRequested: (f) => ((this.f = f), { dispose() {} }) }; cancel() { this.token.isCancellationRequested = true; this.f?.(); } },
+  WorkspaceEdit: class { map = new Map(); replace(u, range, text, about) { (this.map.get(u) || this.map.set(u, []).get(u)).push({ range, text, about }); } },
   commands: {
     registerCommand: (n, f) => ((events[n] = f), { dispose() {} }),
     executeCommand: async (name, ...a) => {
+      if (name === "_kural.disk" && a[1] === true) { const d = byUri(a[0]); if (!d.isDirty) { d.text = read(d); d.version++; events.change({ document: d }); } return true; }      // VS Code reads it again
       if (name === "_kural.disk") { known.set(a[0].fsPath, a[1] ? { ...a[1] } : { mtime: 0, poisoned: true }); return true; }
       if (name === "notifications.showList") lists++;
       if (name === "vscode.diff") { shown.push(a); if (!tabs.some((t) => t.input.original === a[0])) tabs.push({ label: a[2], isActive: true, group: { isActive: true }, input: { original: a[0], modified: a[1] } }); }
@@ -46,7 +48,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function file(name) {
   const f = path.join(dir, name); fs.writeFileSync(f, START);
   const s = fs.statSync(f); known.set(f, { mtime: s.mtimeMs, size: s.size });
-  return { uri: { scheme: "file", fsPath: f, toString: () => f }, text: START, isDirty: false, version: 1, eol: 1, edits: [], getText() { return this.text; }, positionAt: (n) => n,
+  return { uri: { scheme: "file", fsPath: f, toString: () => f }, text: START, isDirty: false, version: 1, eol: 1, edits: [], getText(r) { return r ? this.text.slice(r.from, r.to) : this.text; }, positionAt: (n) => n,
     async save() { if (refuses(this)) return false; fs.writeFileSync(f, this.text); this.isDirty = false; const s = fs.statSync(f); known.set(f, { mtime: s.mtimeMs, size: s.size }); return true; } };
 }
 /** Files open in editors that have read them, then lines he typed and did not save. */
@@ -129,6 +131,43 @@ test("Ctrl+S while the page is about to ask: no list of VS Code takes the keyboa
   await other(d, START.replace("0.5", "0.6")); await wait(2500); assert.ok(answer); stub.window.activeTextEditor = { document: d }; await events["kuralBridge.clashSave"](); assert.equal(lists, was);
   answer({ ok: true }); await wait(20); ui.init(null); stub.window.showWarningMessage = () => new Promise((r) => { answer = r; }); events["kuralBridge.clashSave"](); await wait(20); await events["kuralBridge.clashSave"](); assert.equal(lists, was + 1, "in VS Code's look it can be in the list");
   answer(); stub.window.showWarningMessage = async (m) => { warned.push(m); }; stub.window.activeTextEditor = undefined;
+});
+test("Save my text: his lines win only where both changed the same ones, what changed elsewhere in the file stays; after a new start the question says what goes", async () => {
+  await start(["o.py", "p.py"], (t) => t.replace("0.5", "0.7")); const [d, p] = docs; for (const x of docs) await other(x, START.replace("0.5", "0.6").replace("d = 3", "d = 30\nnew = 1")); await wait(900);
+  stub.window.showWarningMessage = async (m) => { warned.push(m); return "Save my text"; }; stub.window.activeTextEditor = { document: d }; await events["kuralBridge.clashSave"]();
+  assert.equal(read(d), START.replace("0.5", "0.7").replace("d = 3", "d = 30\nnew = 1")); assert.equal(d.text, read(d)); assert.equal(d.isDirty, false); assert.doesNotMatch(warned.at(-1), /takes back/);
+  subs.splice(0).forEach((x) => x.dispose()); save({ subscriptions: subs }, { virtual: (n, t) => ({ text: t }) }); await wait(50); assert.equal(await p.save(), false); await events["kuralBridge.clashSave"](p.uri.fsPath, 1);
+  assert.match(warned.at(-1), /Save my text also takes back everything else/); assert.equal(read(p), START.replace("0.5", "0.7"));
+  stub.window.showWarningMessage = async (m) => { warned.push(m); }; stub.window.activeTextEditor = undefined;
+});
+test("he types while his answer is carried out: he is asked again, nothing he typed is gone", async () => {
+  await start(["t.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs; await other(d, START.replace("0.5", "0.6")); await wait(900); stub.window.activeTextEditor = { document: d }; const n = warned.length, real = stub.workspace.decode; let once = true, at = 0, again = 0;
+  stub.workspace.decode = async (b) => { if (once && warned.length > n) { once = false; d.text += "typed\n"; d.version++; events.change({ document: d }); at = Date.now(); } return b.toString(); }; stub.window.showWarningMessage = async (m) => { warned.push(m); again = Date.now(); return "Save my text"; };
+  await events["kuralBridge.clashSave"](); assert.equal(read(d), START.replace("0.5", "0.7") + "typed\n"); assert.equal(warned.length, n + 2); assert.ok(again - at > 1400, "not in the middle of his typing: his next key would answer it");
+  stub.workspace.decode = real; stub.window.showWarningMessage = async (m) => { warned.push(m); }; stub.window.activeTextEditor = undefined;
+});
+test("the question goes away when nothing is left to decide: the disk is as it was, or his text is no longer unsaved", async () => {
+  await start(["e.py", "f.py"], (t) => t.replace("0.5", "0.7")); const [e, f] = docs, ui = require("../ui"), sent = [], n = warned.length; ui.init(require("../ai")((name, a) => sent.push([name, a.a, a.t])));
+  for (const d of docs) await other(d, START.replace("0.5", "0.6")); await wait(2500); const of = (d) => sent.find(([name, , t]) => name === "ui" && t.startsWith(path.basename(d.uri.fsPath)))[1], over = (d) => sent.some(([name, a]) => name === "ui.end" && a === of(d));
+  assert.equal(over(e) || over(f), false); await other(e, START); f.isDirty = false; await wait(1700); assert.equal(over(e), true); assert.equal(over(f), true);
+  assert.equal(await e.save(), true); assert.equal(read(e), START.replace("0.5", "0.7")); assert.equal(warned.length, n, "and none in VS Code's look instead"); ui.init(null);
+});
+test("a clash is over while its question still waits, then comes another: he is asked about that one", async () => {
+  await start(["n.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs, n = warned.length, type = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) events.change({ document: d }); };
+  await other(d, START.replace("0.5", "0.6")); await type(900); await other(d, START); await type(900); await other(d, START.replace("0.5", "0.8")); await type(900); assert.equal(warned.length, n); await wait(1800); assert.equal(warned.length, n + 1);
+});
+test("he takes his text back himself while the file is in clash: the editor shows what is on disk, not what was there before", async () => {
+  const kural = await start(["b.py"], (t) => t.replace("0.5", "0.7")), [d] = docs; await other(d, START.replace("0.5", "0.6")); await wait(900); assert.equal(kural.stale(d.uri), true);
+  d.text = START; d.isDirty = false; d.version++; events.change({ document: d }); await wait(900); assert.equal(d.text, read(d)); assert.equal(d.isDirty, false); assert.equal(kural.stale(d.uri), false);
+});
+test("another emoji in his file: it comes in whole, an editor has no place in the middle of one", async () => {
+  await start(["em.md"]); const [d] = docs; for (const x of ["\u{1F7E2}", "\u{1F534}", "\u{1F634}", "\u{1F534}\u{1F534}"]) { await other(d, START.replace("0.5", x)); await wait(900); assert.equal(d.text, START.replace("0.5", x).replace("e = 4", "e = 40")); }
+  for (const e of d.edits) assert.ok(e.text.isWellFormed() && e.about, "VS Code would cut it again");
+});
+test("a file in clash was deleted and its place can't be written: one try, then VS Code says why", async () => {
+  await start(["k.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs; await other(d, START.replace("0.5", "0.6")); await wait(900); fs.unlinkSync(d.uri.fsPath); let tries = 0, told = 0;
+  d.save = async () => { if (++tries > 20) return false; if (known.get(d.uri.fsPath).poisoned) await events["kuralBridge.clashSave"](d.uri.fsPath, 1); else told++; return false; };      // as VS Code does (scripts/app/package.py)
+  stub.window.activeTextEditor = { document: d }; await events["kuralBridge.clashSave"](); assert.deepEqual([tries, told], [1, 1]); assert.equal(d.isDirty, true); assert.match(d.text, /0\.7/); stub.window.activeTextEditor = undefined;
 });
 test("Use the file on disk", async () => {
   await start(["u.py"], (t) => t.replace("0.5", "0.7")); const [d] = docs; await other(d, START.replace("0.5", "0.6")); await wait(900);

@@ -14,15 +14,17 @@ module.exports = (ctx) => {
   const PASSING = new Set(["sub", "at"]), passing = (a, b) => a?.status === "run" && b.status === "run" && Object.keys(b).every((k) => PASSING.has(k) || same(a[k], b[k])), saveSoon = () => { stale = true; slow ||= setTimeout(() => { slow = null; if (stale) saveList(); }, ctx.options?.slow || 6e4); slow.unref?.(); };
   /** A line in the middle that can't be read: the file is kept once as it is, for the short form would be written over it. */
   const bad = (id, at, len) => { const f = `${file(id)}.damaged`; if (!fs.existsSync(f)) try { ctx.log(`chat ${id}: ${len} bytes at ${at} can't be read, the file is kept as it is`); fs.copyFileSync(file(id), f); } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } };
+  /** Nothing of a chat can be read, or not what it is: its file is kept beside its place, and host.js tells him. */
+  let old = null; const broken = [], known = (id) => S.chats[id] || old?.[id], lost = (id) => { const f = `${file(id)}.damaged`; ctx.log(`chat ${id}: its file can't be read, it is kept as it is`); try { files.again(() => fs.renameSync(file(id), fs.existsSync(f) ? `${f}-${Date.now()}` : f)); } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } broken.push(known(id)?.title || ""); if (S.chats[id]) { delete S.chats[id]; gen++; saveList(); ctx.emit("chat.gone", { id }); } ctx.fire("chat:broken"); };
   // x = {chat, n, lines, wait: text events that are not on disk yet, h: open file}
   function load(id) {
     let x = open.get(id); if (x) { x.used = Date.now(); return x; } if (!okId(id)) return null; let b; try { b = fs.readFileSync(file(id)); } catch (e) { if (e.code === "ENOENT") return null; ctx.log(`chat ${id}: ${e.message}`); throw ctx.no("read", `This chat could not be read (${e.code || e.message}). It is still on the disk.`); }
-    x = { chat: newChat({ id }), n: 0, lines: 0, more: 0, wait: [], h: null, t: null };
+    x = { chat: newChat({ id }), n: 0, lines: 0, more: 0, wait: [], h: null, t: null }; let whole = b.length > 0;      // the first line says what the chat is. The list knows that too: then what follows is still his
     for (let i = 0; i < b.length;) {                                                      // line by line: a file can be longer than a text may be
-      let j = b.indexOf(10, i); if (j < 0) j = b.length; const len = j - i; let e = null; if (len) try { e = JSON.parse(b.toString("utf8", i, j)); } catch { if (j < b.length) bad(id, i, j - i); /* cut off by a crash, or damaged */ } i = j + 1; if (!e) continue;
+      let j = b.indexOf(10, i); if (j < 0) j = b.length; const len = j - i; let e = null; if (len) try { e = JSON.parse(b.toString("utf8", i, j)); } catch { if (!i) { whole = false; if (!known(id)) break; x.chat = newChat({ ...known(id), id }); } if (j < b.length) bad(id, i, j - i); /* cut off by a crash, or damaged */ } i = j + 1; if (!e) continue;
       x.lines++; if (e.k === "all") { x.chat = newChat(e.chat); x.n = e.n; x.more = 0; } else { apply(x.chat, e); x.n++; x.more += len; }
     }
-    x.used = Date.now(); open.set(id, x); return x;
+    if (!whole && !x.lines) return lost(id), null; x.used = Date.now(); open.set(id, x); if (!whole) { broken.push(x.chat.title); try { short(id, x); } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } ctx.fire("chat:broken"); } return x;
   }
   const put = (id, x, text) => { if (x.h === null) { fs.mkdirSync(path.dirname(file(id)), { recursive: true, mode: 0o700 }); x.h = fs.openSync(file(id), "a", 0o600); try { const { size } = fs.fstatSync(x.h); if (size) { const b = Buffer.alloc(1), r = fs.openSync(file(id), "r"); fs.readSync(r, b, 0, 1, size - 1); fs.closeSync(r); if (b[0] !== 10) fs.writeSync(x.h, "\n"); } } catch { /* a new file */ } } const was = fs.fstatSync(x.h).size; try { fs.writeFileSync(x.h, text); x.more += Buffer.byteLength(text); } catch (e) { try { fs.ftruncateSync(x.h, was); } catch { try { fs.closeSync(x.h); } catch { /* gone */ } x.h = null; /* half a line stays (Windows refuses this for a file that is only added to): opened again, the next one begins on a line of its own */ } throw e; } };
   const flushOne = (id, x) => { clearTimeout(x.t); x.t = null; if (x.wait.length) { put(id, x, x.wait.map((e) => JSON.stringify(e) + "\n").join("")); x.lines += x.wait.length; x.wait = []; } };
@@ -58,11 +60,11 @@ module.exports = (ctx) => {
   }
   function restore(id) { if (!okId(id) || !fs.existsSync(path.join(bin, id))) throw ctx.no("gone", "This chat is not there any more."); files.again(() => fs.renameSync(path.join(bin, id), path.join(dir, id))); fs.rmSync(path.join(dir, id, GONE), { force: true }); meta(load(id)); }
   // the list is only a copy, written a moment later than the chats: a chat that is missing in it or newer than it (a crash) is read from its own file
-  { let old = null, when = 0; for (const f of [list, `${list}.old`]) if (!old) try { when = time(f); old = JSON.parse(files.again(() => fs.readFileSync(f, "utf8"))); } catch (e) { old = null; if (e.code !== "ENOENT") ctx.log(`${path.basename(f)}: ${e.message}. The chats are read from their own files`); } old ||= {};
+  { let when = 0; for (const f of [list, `${list}.old`]) if (!old) try { when = time(f); old = JSON.parse(files.again(() => fs.readFileSync(f, "utf8"))); } catch (e) { old = null; if (e.code !== "ENOENT") ctx.log(`${path.basename(f)}: ${e.message}. The chats are read from their own files`); } old ||= {};
     for (const id of fs.readdirSync(dir)) if (okId(id)) { if (old[id] && time(file(id)) <= when) S.chats[id] = { ...META(), ...old[id] }; else { let x = null; try { x = load(id); } catch { if (old[id]) S.chats[id] = { ...META(), ...old[id] }; } if (x) S.chats[id] = metaOf(x.chat); } } saveList(); }
   empty(); setInterval(empty, 216e5).unref();
   return {
-    get gen() { return gen; }, uid, get, need, ev, add, create, told, remove, restore, all: () => Object.values(S.chats), set: (c, set, many) => ev(c, { k: "chat", set }, false, many),
+    get gen() { return gen; }, broken, get unwritten() { return [...open.values()].some((x) => x.wait.length > 0); }, uid, get, need, ev, add, create, told, remove, restore, all: () => Object.values(S.chats), set: (c, set, many) => ev(c, { k: "chat", set }, false, many),
     flush() { for (const [id, x] of open) try { flushOne(id, x); } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } if (stale) saveList(); try { saveList.now(); } catch (e) { ctx.log(`chats: ${e.message}`); /* the next start makes it again */ } },
     handlers: { "chat.open": ({ id }) => { need(id); const x = load(id); return { chat: x.chat, n: x.n }; } },   // the others are the engine's (claude/)
   };

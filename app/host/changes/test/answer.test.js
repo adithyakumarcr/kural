@@ -21,3 +21,8 @@ test("committed: a later answer that changes nothing leaves the chat what it was
   w.h.ctx.chats.set(c, { sub: "" }); w.h.ctx.fire("chat:idle", c, "done"); await until(() => w.S.chats[c].sub === "committed, not pushed"); w.h.ctx.chats.set(c, { sub: "Stopped", cut: true }); w.h.ctx.fire("chat:idle", c, "stopped"); await new Promise((r) => setTimeout(r, 200)); assert.equal(w.S.chats[c].sub, "Stopped");
   await w.H["commit.takeBack"]({ id: c, item, repo: "api" }); assert.equal((await w.H["commit.plan"]({ id: c })).repos[0].fresh, false); await w.close();
 });
+test("undone in part: a file whose lines he changed stays, and Redo still brings the others back", async () => {
+  const w = await start({ r: { "a.txt": T("1", "2", "3"), "b.txt": T("1", "2", "3") } }), c = w.chat("Two"), t = await w.edit(c, { "r/a.txt": T("1", "K", "3"), "r/b.txt": T("1", "K", "3") }), { item } = await w.end(c, t); w.write("r/b.txt", T("1", "mine", "3")); const it = () => w.item(c, item), look = async () => { await w.of(c); return it(); };
+  assert.equal((await look()).part || false, false); const r = await w.undo(c, { item, force: true }); assert.deepEqual([r.files, r.left.length], [["r/a.txt"], 1]); await look(); assert.deepEqual([!!it().undone, it().part, it().can, it().f.map((x) => x[0])], [false, true, false, ["r/b.txt"]]);
+  assert.deepEqual((await w.H["changes.redo"]({ id: c, item })).files, ["r/a.txt"]); assert.equal(w.read("r/a.txt"), T("1", "K", "3")); assert.equal(w.read("r/b.txt"), T("1", "mine", "3")); assert.equal((await look()).part, false); await w.close();
+});

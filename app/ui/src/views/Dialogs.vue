@@ -2,7 +2,8 @@
 // The few things that need an answer before anything happens: a new project, and Auto the first time.
 import { computed, nextTick, ref, watch } from "vue"; import { S } from "../core/store.js"; import * as A from "../core/actions.js"; import * as PC from "../core/computers.js"; import Clone from "./Clone.vue"; import TabCard from "../core/TabCard.vue"; import { card } from "../core/tabcard.js"; import { AIS, aiOf } from "../core/ais.js";
 const root = ref(null), path = ref(""), busy = ref(false);
-watch(() => S.dialog, async (d) => { path.value = ""; busy.value = false; if (d) { await nextTick(); (root.value?.querySelector("input,[autofocus]") || root.value?.querySelector("button"))?.focus(); } });
+watch(() => S.dialog, async (d) => { path.value = ""; busy.value = false; if (d) { await nextTick(); first(); } });
+const first = () => (root.value?.querySelector("input,[autofocus]") || root.value?.querySelector("button"))?.focus();
 const close = () => { if (S.dialog?.name === "trust") A.trustSeen(S.dialog.project); else if (S.dialog?.name === "tab" && !S.tab?.job) A.act("tab.do", { what: "no" }); S.dialog = null; };
 // the faster Tab completion: in the middle of the window when he asked for it (the sparkle's menu, the title bar's button)
 const tabCard = computed(() => card(S.tab && { ...S.tab, ask: true }, navigator.platform)), done = () => (S.dialog = null);
@@ -17,6 +18,8 @@ const working = computed(() => of("run")), waiting = computed(() => of("ask")), 
 const helpers = computed(() => Object.values(S.chats).filter((c) => c.parent && c.status === "run" && ids.value.includes(c.parent)).length);
 const many = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const says = computed(() => [working.value && many(working.value, "chat is working", "chats are working"), waiting.value && (working.value ? many(waiting.value, "waits for your answer", "wait for your answer") : many(waiting.value, "chat waits for your answer", "chats wait for your answer")), helpers.value && many(helpers.value, "agent is still working", "agents are still working")].filter(Boolean).join(", "));
+const unsaved = computed(() => S.dialog?.unsaved && S.faults.find((f) => f.id === "disk"));      // the disk is full, and something of the chats is only in memory
+watch(() => [!working.value, !waiting.value, !unsaved.value].join(), () => { if (S.dialog?.name === "close" && !root.value?.contains(document.activeElement)) first(); }, { flush: "post" });      // other buttons stand there now: the keyboard goes with them
 function show() { const id = ids.value.find((x) => S.chats[x]?.status === "ask"); A.answerClose("keep"); A.openChat(id); }
 // opening the project may ask the next thing already: only the box he answered goes away
 async function open(folders) { const mine = S.dialog; busy.value = true; const ok = await A.addProject(folders); busy.value = false; if (ok && S.dialog === mine) { close(); S.focusBox++; } }
@@ -52,8 +55,10 @@ const trap = (e) => { if (e.key !== "Tab") return; const l = [...root.value.quer
       <p v-if="doomed.works" class="s2">{{ many(doomed.works, "chat that works is", "chats that work are") }} stopped first.</p>
       <p class="s2">Your files stay as they are, and branches keep their commits, also those that are nowhere else.</p>
       <div class="do"><button class="btn danger" @click="clear">Clear chats</button><button class="btn q" autofocus @click="close">Cancel</button></div></template>
-    <template v-else-if="S.dialog.name === 'close'"><h2 id="dlg-h" class="t16">{{ says || "The chats have finished" }}.</h2>
-      <div v-if="!working && !waiting" class="do"><button class="btn p" autofocus @click="A.answerClose('finish')">Close Kural</button><button class="btn q" @click="A.answerClose('keep')">Cancel</button></div>
+    <template v-else-if="S.dialog.name === 'close'"><h2 id="dlg-h" class="t16">{{ says || (unsaved ? "The last part of your chats is not saved" : S.dialog.unsaved ? "Everything is saved now" : "The chats have finished") }}.</h2>
+      <p v-if="unsaved" class="bad">{{ says ? "The last part of your chats is not saved. " : "" }}{{ unsaved.t }} If you close Kural before, that part is lost.</p>
+      <div v-if="unsaved && !working && !waiting" class="do"><button class="btn p" autofocus @click="A.answerClose('keep')">Cancel</button><button class="btn" @click="A.answerClose('stop')">Close anyway</button></div>
+      <div v-else-if="!working && !waiting" class="do"><button class="btn p" autofocus @click="A.answerClose('finish')">Close Kural</button><button class="btn q" @click="A.answerClose('keep')">Cancel</button></div>
       <div v-else-if="!working" class="do"><button class="btn p" autofocus @click="show">{{ one ? "Show it" : "Show one" }}</button><button class="btn" @click="A.answerClose('stop')">{{ one ? "Stop it" : "Stop them" }}</button><button class="btn q" @click="A.answerClose('keep')">Cancel</button></div>
       <div v-else class="do"><button class="btn p" autofocus @click="A.answerClose('finish')">{{ one ? "Let it finish" : "Let them finish" }}</button><button class="btn" @click="A.answerClose('stop')">{{ one ? "Stop it" : "Stop them" }}</button><button class="btn q" @click="A.answerClose('keep')">Cancel</button></div></template>
     <template v-else-if="S.dialog.name === 'find'"><h2 id="dlg-h" class="t16">{{ S.dialog.t }}</h2><p class="s2 mono path"><span v-for="(x, i) in parts(S.dialog.dir)" :key="i">{{ x }}</span></p>

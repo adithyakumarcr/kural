@@ -5,7 +5,7 @@ const vscode = require("vscode");
 const LONG = 10 * 60000;      // a question waits for him
 let ai = null, own = 0;      // own: questions that stand in VS Code's look now
 const init = (a) => { ai = a; };
-const asked = async (args) => (ai ? ai.ask("ui", args, undefined, LONG) : null);
+const asked = async (args, token) => (ai ? ai.ask("ui", args, token, LONG) : null);
 /** Where the status bar item stands (or what he pressed last): {x, y, w, h} in the workbench, or nothing. */
 const where = async (id) => { try { return (await vscode.commands.executeCommand("_kural.where", id)) || undefined; } catch { return undefined; } };
 
@@ -17,11 +17,12 @@ async function menu(title, items, statusId) {
   const pick = await vscode.window.showQuickPick(items.map((i, n) => ({ label: i.t, n })), { placeHolder: title });
   return pick?.n;
 }
-/** A question with buttons, the first one is the main one -> the chosen words, or undefined (Esc, closed). calm(): nobody asked for it, it comes by
- *  itself: a key he was typing is no answer to it (app/ui, Asked.vue). */
-const ask = (text, ...buttons) => put(text, buttons), calm = (text, ...buttons) => put(text, buttons, true);
-async function put(text, buttons, self) {
-  const r = await asked({ kind: "ask", t: text, items: buttons, ...(self ? { calm: true } : {}) });
+/** A question with buttons, the first one is the main one -> the chosen words, or undefined (Esc, closed). put with self: nobody asked for it, it comes by
+ *  itself: a key he was typing is no answer to it (app/ui, Asked.vue). token: takes the question away when there is nothing left to decide. */
+const ask = (text, ...buttons) => put(text, buttons);
+async function put(text, buttons, self, token) {
+  const r = await asked({ kind: "ask", t: text, items: buttons, ...(self ? { calm: true } : {}) }, token);
+  if (token?.isCancellationRequested) return undefined;
   if (r?.ok) return buttons.includes(r.v) ? r.v : undefined;
   own++; try { return await vscode.window.showWarningMessage(text, ...buttons); } finally { own--; }
 }
@@ -30,4 +31,4 @@ async function say(text, warn) {
   const r = await asked({ kind: "say", t: text });
   if (!r?.ok) (warn ? vscode.window.showWarningMessage : vscode.window.showInformationMessage)(text);
 }
-module.exports = { init, menu, ask, calm, say, where, own: () => own > 0 };
+module.exports = { init, menu, ask, put, say, where, own: () => own > 0 };

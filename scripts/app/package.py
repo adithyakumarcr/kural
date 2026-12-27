@@ -68,8 +68,23 @@ if not (all(ids.values()) and len(save_error.findall(text)) == 1 and len(quick.f
 explorer, commands = ids["explorerService"].group(1), ids["commandService"].group(1)
 text = save_error.sub(lambda m: m.group(0) + f'if({m.group(2)}?.lastResolvedFileStat?.etag==="kural-clash"){{this.instantiationService.invokeFunction(k=>k.get({commands}).executeCommand("kuralBridge.clashSave",{m.group(2)}.resource.toString(),{m.group(3)}?.reason));return}}', text)
 text = quick.sub(lambda m: f'_reason:"openFileHandler",extraFileResources:[...{m.group(1)}??[],...globalThis.kuralBeside??[]],', text)
+# A file that changed on disk comes into an open editor as ONE piece from the first changed line to the last, and the cursor lands behind
+# it. Taken in place by place (the same comparison of lines as in bridge/save.js) it stays in its line. 600 and
+# 1000: this runs where he types, a file that was written anew comes as one piece
+whole = re.compile(rf'static _computeEdits\((?={W},{W}\)\{{let {W}={W}\.getLineCount\(\))')
+with open(os.path.join(root, "app", "host", "changes", "merge.js"), encoding="utf-8") as h: merge = h.read()
+parts = [re.search(p, merge, re.M | re.S) for p in (r"^const lines = .*?;$", r"^function ops\(.*?^}$", r"^const fine = .*?;$", r"^function ends\(.*?^}$")]
+if not (all(parts) and len(whole.findall(text)) == 1): sys.exit("package.py: VS Code's way to take in a changed file, or merge.js, isn't what it was")
+text = whole.sub("static _computeEdits(m,b){return kuralPlaces(m,this._kuralWhole(m,b))}static _kuralWhole(", text)
 end = text.rfind("export{")
-with open(wb, "w", encoding="utf-8", newline="") as h: h.write(text[:end] + f'{reg}.registerCommand("_kural.selected",s=>s.get({explorer}).getContext(!0).map(x=>x.resource.toString()));{reg}.registerCommand("_kural.beside",(s,l)=>{{globalThis.kuralBeside=l.map(u=>{URI}.revive(u))}});' + f'{reg}.registerCommand("_kural.disk",async(s,u,v)=>{{let m=s.get({files}).files.get({URI}.revive(u)),o=m&&m.lastResolvedFileStat;if(!o)return!1;m.lastResolvedFileStat={{...o,...v?{{mtime:v.mtime,size:v.size,etag:"kural-seen"}}:{{mtime:0,etag:"kural-clash"}}}};return!0}});' + text[end:])
+text = text[:end] + "const kuralPlaces=(()=>{const MOST=600;" + "\n".join(m.group(0) for m in parts) + """
+return(m,all)=>all.flatMap(whole=>{const{range:r,text}=whole,a=lines(m.getValueInRange(r)),l=fine(ops(a,lines(text)));if(l.length>1000)return whole;
+const at=(n,t)=>{const l=(t.match(/\\n/g)||[]).length,c=t.length-t.lastIndexOf("\\n")-1;return[n+l,c+(l||n>r.startLineNumber?1:r.startColumn)]};
+return l.map(o=>{const x=a.slice(o.s,o.e).join(""),y=o.l.join(""),[i,j]=ends(x,y),[s,c]=at(r.startLineNumber+o.s,x.slice(0,i)),[e,d]=at(r.startLineNumber+o.s,x.slice(0,x.length-j));
+return{range:{startLineNumber:s,startColumn:c,endLineNumber:e,endColumn:d},text:y.slice(i,y.length-j),forceMoveMarkers:!0}})})})();
+""" + text[end:]
+end = text.rfind("export{")
+with open(wb, "w", encoding="utf-8", newline="") as h: h.write(text[:end] + f'{reg}.registerCommand("_kural.selected",s=>s.get({explorer}).getContext(!0).map(x=>x.resource.toString()));{reg}.registerCommand("_kural.beside",(s,l)=>{{globalThis.kuralBeside=l.map(u=>{URI}.revive(u))}});' + f'{reg}.registerCommand("_kural.disk",async(s,u,v)=>{{let m=s.get({files}).files.get({URI}.revive(u)),o=m&&m.lastResolvedFileStat;if(!o)return!1;if(v===!0)return m.resolve().then(()=>!0);m.lastResolvedFileStat={{...o,...v?{{mtime:v.mtime,size:v.size,etag:"kural-seen"}}:{{mtime:0,etag:"kural-clash"}}}};return!0}});' + text[end:])
 for f in list(product.get("checksums", {})):                      # VS Code calls itself broken when one of these files doesn't fit
     with open(os.path.join(app, "out", f), "rb") as h: product["checksums"][f] = base64.b64encode(hashlib.sha256(h.read()).digest()).decode().rstrip("=")
 save(pp, product, indent=1)

@@ -191,3 +191,7 @@ test("a chat of ChatGPT stays there when Kural 2 has it; what goes on with Claud
   const g = fixture(t); g.chat("own", { model: "ollama:qwen3" }); g.chat("exact", { model: "codex:gpt-b" }); h = await g.host(); h.ctx.S.ais = { codex: { state: "look" } }; h.ctx.areas.ai = { look: async () => { h.ctx.S.ais = { codex: { state: "ok", models: [{ id: "codex:gpt-a" }, { id: "codex:gpt-b" }] } }; } };
   r = await run(h, ["chats"]); assert.equal(model(h, "two"), "codex:gpt-a", "the usual one"); assert.equal(model(h, "exact"), "codex:gpt-b"); assert.equal(model(h, "one"), "sonnet"); assert.ok(r.left.includes("1 chat was on a model on this computer in 1.3 and goes on with Claude."), r.left.join("\n"));
 });
+test("a chat whose folder is gone keeps its project when both copies of the list are damaged later", async (t) => {
+  const f = fixture(t), of = (h) => { const c = h.ctx.chats.all().find((c) => c.title === "Chat three"); return h.ctx.S.projects.find((p) => p.id === c.project); }; let h = await f.host(); await run(h); const id = of(h).id; await h.close(); h = await f.host(); await h.close(); for (const n of ["state.json", "state.json.old"]) fs.writeFileSync(path.join(f.data, n), "\0\0");
+  h = await f.host(); assert.deepEqual([of(h)?.id, of(h)?.name, of(h)?.repos.map((r) => [r.dir, r.missing])], [id, "gone", [[f.lost, true]]]); await h.close();
+});

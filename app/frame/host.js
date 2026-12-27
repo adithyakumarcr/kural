@@ -6,7 +6,7 @@ module.exports = function hostProcess(electron, { app, data, log, onReady, onWor
   const { utilityProcess, MessageChannelMain } = electron, WAIT = [200, 1000, 3000, 10000, 30000];
   let down = false; const says = (ok, t, slow) => { if (ok && !down) return; down = !ok; onState(ok, t, slow); };       // ok only after something was wrong
   let life = null, lost = 0, n = 0;                                                  // life: does it answer. lost: the number of one that was ended and is still in the list of processes
-  let child = null, ending = null, tries = 0, timer = 0, since = 0, working = { run: [], ask: [] };       // working: the chats that answer, and those that wait for his answer
+  let child = null, ending = null, tries = 0, timer = 0, since = 0, working = { run: [], ask: [] };       // working: the chats that answer, and those that wait for his answer. unsaved: the disk is full, and what they did last is only in memory
   function start() {
     const flag = process.argv.find((a) => a.startsWith("--extensions-dir="));      // where VS Code has its extensions, for the list of themes and for bringing over 1.x's
     const env = { ...process.env, KURAL_DATA: data, KURAL_GONE: lost ? String(lost) : undefined, ...(flag ? { KURAL_EXT: path.resolve(flag.slice(17)), KURAL_EXTENSIONS_DIR: path.resolve(flag.slice(17)) } : {}) }; for (const k of Object.keys(env)) if (env[k] === undefined || /^(ELECTRON_|VSCODE_)/.test(k)) delete env[k];   // what it starts must not think it runs inside VS Code

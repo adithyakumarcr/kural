@@ -7,7 +7,7 @@
 // knows of the disk. It needs no editor in front, so the keyboard stays where it is.
 const vscode = require("vscode"), path = require("path"), ui = require("./ui");
 // app/host's three-way merge: beside bridge/ in the repository, elsewhere in the finished program
-const { merge, lines, ops, fine } = (() => { try { return require("../app/host/changes/merge"); } catch { return require("../../kural/app/host/changes/merge"); } })();
+const { merge, lines, ops, fine, ends } = (() => { try { return require("../app/host/changes/merge"); } catch { return require("../../kural/app/host/changes/merge"); } })();
 
 const latin = (bytes) => Buffer.from(bytes).toString("latin1");       // one character per byte: any encoding survives
 const lf = (t) => t.replace(/\r\n/g, "\n");
@@ -29,13 +29,8 @@ function edits(doc, text) {
   const now = doc.getText(), eol = doc.eol === 2 ? "\r\n" : "\n", a = lines(now), at = [0];
   for (const l of a) at.push(at.at(-1) + l.length);
   return fine(ops(a, lines(text.replace(/\r?\n/g, eol)))).map((o) => {
-    let from = at[o.s], to = at[o.e], put = o.l.join("");
-    const old = now.slice(from, to); let i = 0, j = 0;
-    while (i < old.length && i < put.length && old[i] === put[i]) i++;
-    while (j < old.length - i && j < put.length - i && old[old.length - 1 - j] === put[put.length - 1 - j]) j++;
-    // never between the two characters of a line end: there is no such place in an editor
-    if (old[i - 1] === "\r" && old[i] === "\n") i--;
-    if (j && old[old.length - j] === "\n" && old[old.length - j - 1] === "\r") j--;
+    const from = at[o.s], to = at[o.e], put = o.l.join("");
+    const [i, j] = ends(now.slice(from, to), put);
     return { range: new vscode.Range(doc.positionAt(from + i), doc.positionAt(to - j)), text: put.slice(i, put.length - j) };
   });
 }
@@ -43,19 +38,20 @@ function edits(doc, text) {
 async function put(doc, text, version) {
   if (doc.version !== version || doc.isClosed) return false;
   const e = new vscode.WorkspaceEdit(), list = edits(doc, text);
-  for (const x of list) e.replace(doc.uri, x.range, x.text);
+  // VS Code makes an edit in the editor in front smaller by itself and cuts emoji in half; one that says something about itself it takes as it is
+  for (const x of list) e.replace(doc.uri, x.range, x.text, /[\ud800-\udfff]/.test(doc.getText(x.range) + x.text) ? { label: "Kural", needsConfirmation: false } : undefined);
   return !list.length || vscode.workspace.applyEdit(e);
 }
-/** What the editor knows of the file on disk. null: "newer than anything you know", and it refuses to write. */
+/** What the editor knows of the file on disk. null: "newer than anything you know", and it refuses to write. true: read it again, if nothing in the editor is unsaved. */
 async function seen(doc, stat) {
-  try { return (await vscode.commands.executeCommand("_kural.disk", doc.uri, stat && { mtime: stat.mtime, size: stat.size })) === true; } catch { return false; }
+  try { return (await vscode.commands.executeCommand("_kural.disk", doc.uri, stat && stat !== true ? { mtime: stat.mtime, size: stat.size } : stat)) === true; } catch { return false; }
 }
 
 module.exports = (context, { virtual, changed = () => {} }) => {
   const base = new Map();      // uri -> the file as this editor last had it from disk, or wrote it
   const clash = new Map();     // uri -> what is on disk, when it couldn't be merged into his text
   const busy = new Map();      // uri -> the look that is waiting or running
-  const asking = new Set();    // the files whose question is open
+  const asking = new Map();    // uri -> what takes its open question away
   const reads = new Map();     // uri -> what was on disk when he chose Compare
   const waits = new Map();     // the files whose question waits until he doesn't type any more -> {now(): he wants to save, over: it was answered}
   let typed = 0, gone = false;      // when he last typed, in any file; this window's bridge has ended
@@ -64,7 +60,7 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   const open = () => vscode.workspace.textDocuments.filter((d) => d.uri.scheme === "file");
 
   const mark = () => { const d = vscode.window.activeTextEditor?.document; vscode.commands.executeCommand("setContext", CLASH, !!d && clash.has(key(d))); };
-  function settled(doc) { reads.delete(key(doc)); if (clash.delete(key(doc))) { mark(); changed(); if (!doc.isDirty) closeCompares(doc, Date.now() - typed < CALM_MS); } }
+  function settled(doc) { reads.delete(key(doc)); if (clash.delete(key(doc))) { asking.get(key(doc))?.cancel(); mark(); changed(); if (!doc.isDirty) closeCompares(doc, Date.now() - typed < CALM_MS); } }
   // one compare for one file, and an answered question leaves none behind
   const title = (doc) => `${name(doc)}: on disk ↔ your unsaved text`;
   const compares = (doc) => (vscode.window.tabGroups?.all || []).flatMap((g) => g.tabs).filter((t) => t.label === title(doc) && t.input?.modified?.toString() === key(doc));
@@ -94,6 +90,8 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   const sameLines = (doc) => `${name(doc)} was changed on disk in the same lines as your unsaved text, so nothing was saved and nothing was changed.`;
   const deleted = (doc) => `${name(doc)} was deleted on disk while you have unsaved text in it, so Kural didn’t save it.`;
   const saves = async (doc) => { await doc.save(); if (!doc.isDirty) await closeCompares(doc); };
+  /** The file is gone: VS Code writes it anew. Without the mark of a clash: when its place can't be written, VS Code says why, and this isn't asked again and again. */
+  const anew = async (doc) => { await seen(doc, { mtime: 0, size: 0 }); await saves(doc); };
   /** One question for one file, however he came to it. No compare opens by itself: it would take his typing. The one he chose is his to read, without a question over it. */
   async function question(doc, disk, show) {
     await renew(doc, disk); const k = key(doc), w = waits.get(k);
@@ -101,7 +99,7 @@ module.exports = (context, { virtual, changed = () => {} }) => {
     if (asking.has(k)) return show && ui.own() ? vscode.commands.executeCommand("notifications.showList") : undefined;      // the page's comes by itself: the list would only take the keyboard
     let over; const asks = new Promise((r) => { over = r; });
     try {
-      let a; asking.add(k);
+      let a; asking.set(k, null);
       try {
         // it comes by itself: never in the middle of his typing, his next key would answer it
         if (!show) {
@@ -112,16 +110,21 @@ module.exports = (context, { virtual, changed = () => {} }) => {
           if (gone || doc.isClosed || !clash.has(k)) return;
           disk = clash.get(k);
         }
-        a = await (show ? ui.ask : ui.calm)(`${sameLines(doc)} To read both texts first, choose Compare, then save again.`, "Save my text", "Use the file on disk", "Compare");
+        const end = new vscode.CancellationTokenSource(); asking.set(k, end);      // from now on: a clash that was over while it waited doesn't take away the question about the next one
+        // after a new start nobody knows what the file was before both changed it
+        const all = base.has(k) ? "" : " Save my text also takes back everything else that changed on disk.";
+        a = await ui.put(`${sameLines(doc)}${all} To read both texts first, choose Compare, then save again.`, ["Save my text", "Use the file on disk", "Compare"], !show, end.token);
       } finally { asking.delete(k); }
       if (!a || doc.isClosed) return;
       if (!clash.has(k)) return a === "Save my text" && doc.isDirty ? await saves(doc) : undefined;      // the disk is as it was again
       if (a === "Compare") return await compare(doc, clash.get(k));
       const version = doc.version, now = await read(doc.uri);
       // it changed again while he read: his answer was about the older text, so he is asked about the new one
-      if (now.disk !== disk && now.disk !== null) { clash.set(k, now.disk); return question(doc, now.disk, show); }
-      if (now.disk !== disk) return a === "Save my text" ? await saves(doc) : void ui.say(deleted(doc), true);
-      if (a === "Use the file on disk" && !(await put(doc, await decode(doc, disk), version))) return;
+      if (now.disk !== disk && now.disk !== null) { clash.set(k, now.disk); return await question(doc, now.disk, show); }
+      if (now.disk !== disk) return a === "Save my text" ? await anew(doc) : void ui.say(deleted(doc), true);
+      // his text wins only where both changed the same lines: what changed elsewhere in the file stays
+      const text = a === "Use the file on disk" ? disk : base.has(k) ? merge(base.get(k), await inEditor(doc), disk).text : null;
+      if (text !== null && !(await put(doc, await decode(doc, text), version))) return doc.isClosed ? undefined : await question(doc, disk, false);      // he typed just now
       if (!(await seen(doc, now.stat))) return;
       base.set(k, disk); settled(doc); await saves(doc);
     } finally { over(); }
@@ -138,7 +141,8 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   /** "" when editor and disk agree on everything he didn't change himself, else the one sentence why not. */
   async function look(doc) {
     const unsaved = `${name(doc)} has text that is not saved. Save it, then try again.`;
-    if (!doc.isDirty || doc.isClosed) { settled(doc); return ""; }
+    // he took his text back himself: VS Code would go on showing what the disk was before
+    if (!doc.isDirty || doc.isClosed) { if (!doc.isClosed && clash.has(key(doc))) await seen(doc, true); settled(doc); return ""; }
     try {
       const version = doc.version, was = base.get(key(doc)), { stat, disk } = await read(doc.uri);
       if (disk === null) return deleted(doc);
@@ -157,7 +161,7 @@ module.exports = (context, { virtual, changed = () => {} }) => {
     busy.set(k, next); next.finally(() => { if (busy.get(k) === next) busy.delete(k); });
     return next;
   }
-  const timer = setInterval(() => { for (const d of open()) if (d.isDirty && !busy.has(key(d))) check(d); }, LOOK_MS);
+  const timer = setInterval(() => { for (const d of open()) if ((d.isDirty || clash.has(key(d))) && !busy.has(key(d))) check(d); }, LOOK_MS);
   timer.unref?.();
 
   /** His Ctrl+S on a file in clash (package.json), or a save VS Code just refused (scripts/app/package.py): File: Save
@@ -166,7 +170,7 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   async function ask(uri, reason) {
     const doc = typeof uri === "string" ? open().find((d) => key(d) === uri) : vscode.window.activeTextEditor?.document, k = doc && key(doc); if (!doc) return;
     const now = reason > 1 && clash.has(k) ? clash.get(k) : await onDisk(doc.uri).catch(() => undefined);
-    if (now === null) return saves(doc);
+    if (now === null) return anew(doc);
     // Kural was started again in between: VS Code still refuses, this bridge has to learn why. Else he could never save, without a word
     if (!clash.has(k)) { if (!doc.isDirty || now === undefined) return; if (typeof uri !== "string") return saves(doc); clash.set(k, now); mark(); changed(); }
     if (reason > 1 && reads.get(k) === clash.get(k) && compares(doc).length) return;
@@ -185,10 +189,8 @@ module.exports = (context, { virtual, changed = () => {} }) => {
         const version = doc.version, { stat, disk } = await read(doc.uri); if (disk === null || disk === was) return [];
         const m = merge(was, await inEditor(doc), disk);
         if (m.clash) { await clashes(doc, disk); return []; }
-        const list = edits(doc, await decode(doc, m.text));
-        if (doc.version !== version || !(await seen(doc, stat))) { await seen(doc, null); return []; }
-        base.set(key(doc), disk);
-        return list.map((x) => vscode.TextEdit.replace(x.range, x.text));
+        if ((await put(doc, await decode(doc, m.text), version)) && (await seen(doc, stat))) base.set(key(doc), disk); else await seen(doc, null);
+        return [];
       })());
     }),
   );

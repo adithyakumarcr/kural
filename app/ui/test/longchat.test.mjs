@@ -1,6 +1,6 @@
 // A long chat costs what a short one costs: only a part of it is drawn, and what grows draws only itself. Counted, never timed.
 import test from "node:test"; import assert from "node:assert/strict"; import { span, LAST, STEP } from "../src/views/chat/span.js"; import { page, heard, sizes } from "./page.mjs";
-const { Items, Stream, FileDiff, Changes, S, V, D, draw, h, reactive, nextTick } = await page("views/chat/Items.vue", "views/chat/Stream.vue", "views/changes/FileDiff.vue", "views/changes/Changes.vue");
+const { Items, Stream, FileDiff, Changes, Dialogs, S, V, D, draw, h, reactive, nextTick } = await page("views/chat/Items.vue", "views/chat/Stream.vue", "views/changes/FileDiff.vue", "views/changes/Changes.vue", "views/Dialogs.vue");
 
 const turn = (i) => [{ id: "m" + i, at: i * 1e5, k: "me", t: "Question " + i, spent: 4000 }, { id: "s" + i, at: i * 1e5 + 1, k: "step", t: "Read a.py", f: ["r/a.py"] }, { id: "f" + i, at: i * 1e5 + 2, k: "files", f: [["r/a.py", 1, 0]], turn: i }, { id: "a" + i, at: i * 1e5 + 3, k: "ans", t: "Answer " + i }];
 const chat = (n, o = {}) => reactive({ id: "c1", project: "p", title: "T", status: "idle", sub: "", writing: "", t0: 0, spent: 0, did: 1, parent: "", cut: false, draft: { text: "", chips: [] }, notes: [], items: Array.from({ length: n }, (_, i) => turn(i)).flat(), ...o });
@@ -88,4 +88,13 @@ test("Home and End are the page's own in every long chat, as Cmd and an arrow on
   await find(d, "nowhere"); await wait(40); assert.equal(blocks(d).length, 250, "all of it is drawn"); for (const x of [d, few]) x.el.all("button").find((b) => b.attrs.title === "Close")?.click(); await nextTick();
   assert.equal(press(d, { key: "End" }), 1); assert.equal(press(d, { key: "Home" }), 1); assert.equal(press(d, { key: "End", shiftKey: true }), 0); assert.equal(press(few, { key: "End" }), 0); assert.equal(press(d, { key: "ArrowUp", metaKey: true }), 0);
   const os = S.os; S.os = "mac"; assert.equal(press(d, { key: "ArrowUp", metaKey: true }), 1); assert.equal(press(d, { key: "ArrowDown", metaKey: true }), 1); assert.equal(press(d, { key: "ArrowUp" }), 0); S.os = os; d.end(); few.end();
+});
+test("an answer undone in part keeps a Redo; a message that waits for Claude itself doesn't speak of Continue", async () => {
+  const c = chat(1); Object.assign(c.items.find((i) => i.k === "files"), { part: true, can: false }); const d = draw(Items, { c }), has = (t) => new RegExp(t).test(d.el.textContent); await nextTick(); assert.ok(has("Redo")); assert.ok(!has("Undo"));
+  c.items.push({ id: "w", at: 9e9, k: "me", t: "later", wait: true }); Object.assign(c, { cut: true, sub: "Waits" }); await nextTick(); assert.ok(has("Goes out with Continue or your next message")); S.faults = [{ id: "login", t: "x" }]; await nextTick(); assert.ok(has("Goes out by itself when Claude is ready")); c.sub = "Stopped"; await nextTick(); assert.ok(has("Goes out with Continue"), "he stopped it: then it does not"); S.faults = []; d.end();
+});
+test("closing: the buttons change while the question stands there, and the keyboard is on the new ones", async () => {
+  const El = Object.getPrototypeOf(document.body), was = El.querySelector, all = (e) => [e, ...(e.kids || []).flatMap(all)]; El.querySelector = function () { return all(this).find((x) => x.attrs?.autofocus !== undefined || x.autofocus !== undefined) || null; };
+  const on = () => document.activeElement?.textContent.trim(), d = draw(Dialogs, {}); S.faults = [{ id: "disk", t: "The disk is full." }]; S.dialog = { name: "close", chats: [], unsaved: true }; await nextTick(); await nextTick(); assert.equal(on(), "Cancel");
+  S.faults = []; await nextTick(); assert.match(d.el.textContent, /Everything is saved now/); assert.equal(on(), "Close Kural"); S.dialog = null; El.querySelector = was; d.end();
 });

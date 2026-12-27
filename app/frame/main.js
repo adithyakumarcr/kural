@@ -131,6 +131,7 @@ async function start(vs) {
       frame.place(f.view, p.rect); const shown = () => { if (onScreen === p.id && p.f === f && !f.dead) V.show(f); }; if (!p.worn && last.bg) f.view.setBackgroundColor(last.bg); /* it is seen until the first picture is drawn */ p.worn ? shown() : theme.open(f.wc, last.dark, shown, () => p.up || 0).catch((e) => { log(`theme: ${e.stack}`); shown(); }); return f.window;
     },
     mayOpen({ folders, workspaces, files, dev }) {
+      log(`asked to open: ${folders.length} folders, ${files.length} files, ${workspaces.length} workspaces`);
       if (dev || (opening && workspaces.some((w) => byFile(w) === opening))) return true;
       // Started with several folders: VS Code makes a workspace file of its own for them. The folders are what he chose
       if (!workspaces.some(byFile)) workspaces = workspaces.filter((w) => { try { const all = JSON.parse(fs.readFileSync(w, "utf8")).folders.map((x) => path.resolve(path.dirname(w), x.path)); folders = [...new Set([...folders, ...all])]; return !all.length; } catch { return true; } });
@@ -194,7 +195,7 @@ async function start(vs) {
 
   // The page may load again at any time: it gets a new line, the state of the window and of every workbench
   wc.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) { stopped = /\/stopped\.html$/.test(e.url || ""); pageUp = false; asks.lost(); frame.lift(false); talk.set(false); } });
-  wc.ipc.on("kural:page", () => { if (stopped) return; pageUp = true; line(); tellWin(); if (hostState && !hostState.ok) emit("host.state", hostState); for (const p of projects.values()) if (p.state) state(p, p.state); for (const e of waiting.splice(0)) emit(...e); if (asked) emit("close.ask", { chats: asked.chats }); });
+  wc.ipc.on("kural:page", () => { if (stopped) return; pageUp = true; line(); tellWin(); if (hostState && !hostState.ok) emit("host.state", hostState); for (const p of projects.values()) if (p.state) state(p, p.state); for (const e of waiting.splice(0)) emit(...e); if (asked) emit("close.ask", asked.ask); });
   // It stopped, hung, or didn't load: it loads again, his drafts are in the host. A page that stops every time gets a growing wait, then the small page stands there
   let falls = 0, fell = -Infinity; const PAUSE = [500, 1000, 3000, 10000];
   const load = () => { if (wc.isDestroyed() || gone) return; fell = Date.now(); if (falls === PAUSE.length + 1) log("page: it stops again and again, that's enough"); wc.loadURL(falls > PAUSE.length ? "kural://app/stopped.html" : url).catch(() => {}); };
@@ -221,18 +222,18 @@ async function start(vs) {
     } finally { clearTimeout(seen); }
   }
   async function end() {
-    if (closing) { if (asked) { frame.front(); emit("close.ask", { chats: asked.chats }); } return; } closing = true;
+    if (closing) { if (asked) { frame.front(); emit("close.ask", asked.ask); } return; } closing = true;
     try {
-      let how = "stop"; const { run, ask } = host.working, chats = [...run, ...ask];
+      let how = "stop"; const { run, ask, unsaved } = host.working, chats = [...run, ...ask];
       if (pageUp && !(await hang.answers(wc))) { stuck.end("no answer, and he wants to close"); pageUp = false; for (let i = 0; i < 100 && !pageUp; i++) await new Promise((r) => setTimeout(r, 100)); }      // it hangs: a new one asks him
-      if (chats.length && pageUp) {       // a page that is down can't ask: then as with "stop", Continue is there afterwards
-        frame.front(); how = await new Promise((done) => { asked = { chats, done }; emit("close.ask", { chats }); }); asked = null;
+      if ((chats.length || unsaved) && pageUp) {       // a page that is down can't ask: then as with "stop", Continue is there afterwards
+        frame.front(); how = await new Promise((done) => { asked = { ask: { chats, ...(unsaved ? { unsaved } : {}) }, done }; emit("close.ask", asked.ask); }); asked = null;
         if (how !== "stop" && how !== "finish") return stay([]);
       }
       ending = true; const all = [...V.all.values()], open = all.filter((f) => vs.isDirty(f.id)); if (!(await mayClose([...open, ...all.filter((f) => !open.includes(f))]))) return;
       if (how === "finish") { vs.stay(); const now = { ask: host.working.ask, chats }, hide = () => { away = now; win.hide(); working(); }; mac && win.isFullScreen() ? outOfFull(hide) : hide(); return; }      // the workbenches go on too, the chats need them; that they stay they hear when the window comes back
       for (const f of all) if (!f.dead && !(await close(f))) { stay(all); again(); return; }
-      remember(); await host.quit(); preview.close(); gone = true; eapp.quit(); setTimeout(() => !win.isDestroyed() && win.destroy(), 300);
+      remember(); pageSession.flushStorageData?.(); /* words the page kept because the host hangs (core/unsent.js) */ await host.quit(); preview.close(); gone = true; eapp.quit(); setTimeout(() => !win.isDestroyed() && win.destroy(), 300);
     } finally { closing = false; if (!gone) ending = false; }
   }
   /** Hidden in full screen a Mac leaves an empty black one, so it leaves that first. Only then is he "away": on the way macOS says "show" by itself. */

@@ -441,7 +441,7 @@ module.exports = (ctx, store) => {
   /**
    * What became of the changes of one answer, from the records and from what stands in the files now. f: the files that are left (all of them when none
    * is), undone: nothing is left and Redo brings it back, none: nothing is left and there is nothing to redo either (he took it out himself),
-   * part: undone, but some lines had to stay because somebody changed them since, can: Undo would change a file, done: {path: commit}.
+   * part: undone, but some lines had to stay because somebody changed them since (with files left: the rest is undone, Redo brings it back, and Undo can do nothing more), can: Undo would change a file, done: {path: commit}.
    */
   const known = new Map();
   async function answer(k, turn, look) {
@@ -453,7 +453,7 @@ module.exports = (ctx, store) => {
       const x = now.get(p), big = x === undefined || x?.x || s.some((q) => q.a?.x || q.b?.x), w = big ? { to: x, clash: 1 } : await without(s, x, "ours"), stands = !big && !same(w.to, x), sent = left.some((r) => r.st === "done"); if (!stands && !w.clash && !sent) continue;      // he took it out himself
       if (!can) { const o = stands || !w.clash ? null : await apart(k.id, p, s, x); can = stands || (o ? !same(o.to, x) : !!w.clash && !big && (await since(k.id, p, s, x)) === "other"); } if (sent && !left.some((r) => r.st === "open")) done[p] = left.findLast((r) => r.st === "done").c; f.push([p, ...(stands && !w.clash ? diffOf(w.to, x) : nums(s))]);
     }
-    const last = !f.length && back ? took(k, lastUndo(k, (r) => String(r.turn) === turn), turn) : [], v = all.length ? { f: f.length ? f : last.length ? last : all, undone: !f.length && back, none: !f.length && !back, can, done, part: !f.length && back && l.some((r) => r.st === "undone" ? k.undos.some((u) => u.st === "done" && u.files.some((q) => q.cl && q.recs.includes(r.r))) : k.recs.some((q) => q.cl && q.of?.includes(r.r) && q.st !== "wait")) } : null; known.set(key, { sig, v }); return v;
+    const last = !f.length && back ? took(k, lastUndo(k, (r) => String(r.turn) === turn), turn) : [], v = all.length ? { f: f.length ? f : last.length ? last : all, undone: !f.length && back, none: !f.length && !back, can, done, part: f.length ? back && !can && !!lastUndo(k, (r) => String(r.turn) === turn) : back && l.some((r) => r.st === "undone" ? k.undos.some((u) => u.st === "done" && u.files.some((q) => q.cl && q.recs.includes(r.r))) : k.recs.some((q) => q.cl && q.of?.includes(r.r) && q.st !== "wait")) } : null; known.set(key, { sig, v }); return v;
   }
   /** The "files" items of a chat follow the records: after an undo in the editor too. One after another, so an older look never wins. */
   const going = new Map();

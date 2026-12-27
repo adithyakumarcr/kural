@@ -14,7 +14,7 @@
 //   ans    {t, live?}                       what Kural says (Markdown)
 //   think  {t}                              what it thought (a summary), between the steps; at most about 8000 letters an answer
 //   step   {t, now, f?, w?, cmds?, tool?, s?}   a thing it did: t "Read 3 files", now "Reading a.py". f: files it read. w: files it changed that no "files" item names. cmds: [{cmd, repo}] behind "Ran 1 command"
-//   files  {f: [[path, add, rem]], turn}    files of one answer. undone: true after Undo. done: {path: commit} for what is committed. f holds only the files that are left. none: nothing is left and nothing to redo. can: false when Undo would do nothing. part: undone except for lines changed since
+//   files  {f: [[path, add, rem]], turn}    files of one answer. undone: true after Undo. done: {path: commit} for what is committed. f holds only the files that are left. none: nothing is left and nothing to redo. can: false when Undo would do nothing. part: undone except for lines changed since, also with files that are left
 //   term   {repo, cmd, out, state, why?}    state: run | ok | err | stopped. why: also when it ran in the background and Kural closed
 //   ask    {t, s?, code?, buttons: [[label, key]], qs?, done?, off?, what?}   what: permission | question | files. qs: [{q, head, many, opts: [{t, s}]}]. done: what he chose. off: nobody can answer it any more. spent: ms the answer had worked when this came: a part's own time is the difference
 //   plan   {t, steps: [{repo, t}], text, state, spent?}   state: open | built | old

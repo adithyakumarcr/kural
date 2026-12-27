@@ -2,7 +2,7 @@
 // process.parentPort gets {port: "page"} with a MessagePort for every page that connects, and {quit: true} before the end; the host
 // answers {bye: true} when everything is on disk (protocol/README.md). {ping: n} is answered with {pong: n}, so the frame sees that it isn't stuck (frame/alive.js). {ready: true} says it runs, {failed: "why"} that it can't.
 // {close: true}: a new version is ready, the window closes as with the X; {stay: true} comes back when he chose to stay.
-// {working: {run: [ids], ask: [ids]}} after every change: the chats that work and those that wait for his answer (closing the window).
+// {working: {run: [ids], ask: [ids]}} after every change: the chats that work and those that wait for his answer (closing the window). unsaved: true with it while the disk is full and something of the chats is not on it.
 const fs = require("fs"), os = require("os"), path = require("path");
 const { createHost } = require("./host"), { portWire } = require("../protocol/link.mjs"), { logFile } = require("./core/log"), { hisPath } = require("./core/path"), files = require("./core/files"), { words } = require("./core/disk");
 
@@ -17,8 +17,8 @@ function main(parent, data, quit = (code) => process.exit(code)) {
   parent.on("message", (e) => { const m = e.data || {}; if (m.port === "page" && e.ports?.[0]) { if (host) connect(e.ports[0]); else early.push(e.ports[0]); } else if (m.quit) end(); else if (m.stay) host?.ctx.fire("stay"); else if (m.ping) parent.postMessage({ pong: m.ping, ...(debugged() ? { debug: true } : {}) }); });
   process.on("SIGTERM", end); process.on("SIGINT", end);
   const working = (h) => {
-    let last = ""; const say = () => { const l = h.ctx.chats.all().filter((m) => !m.parent), of = (s) => l.filter((m) => m.status === s).map((m) => m.id), working = { run: of("run"), ask: of("ask") }, t = JSON.stringify(working); if (t !== last) { last = t; parent.postMessage({ working }); } };
-    h.connect({ send: (m) => { if (m.ev === "chat.meta" || m.ev === "chat.gone") say(); }, on() {} }); say();
+    let last = ""; const say = () => { const l = h.ctx.chats.all().filter((m) => !m.parent), of = (s) => l.filter((m) => m.status === s).map((m) => m.id), working = { run: of("run"), ask: of("ask"), ...(h.ctx.disk.full && h.ctx.chats.unwritten ? { unsaved: true } : {}) }, t = JSON.stringify(working); if (t !== last) { last = t; parent.postMessage({ working }); } };
+    h.connect({ send: (m) => { if (m.ev === "chat.meta" || m.ev === "chat.gone" || (h.ctx.disk.full && m.ev === "chat.event")) say(); else if (m.ev === "state" && m.args.set?.faults) queueMicrotask(say); /* (what was refused is known a moment later) */ }, on() {} }); say();
   };
   hisPath().catch((e) => log(`PATH: ${e.message}`));      // begun here, and nobody waits for it at the start
   // Which window this one belongs to: the next one sees by it whether Kural was closed, or only this process ended (tester D23).

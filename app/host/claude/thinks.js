@@ -12,7 +12,7 @@ module.exports = (file, env, patience = 4000) => {
   });
   return async (bin) => {
     let key; try { const real = fs.realpathSync(bin), s = fs.statSync(real); key = `${real} ${s.size} ${s.mtimeMs}`; } catch { return false; }
-    const kept = files.readJson(file) || {}; if (key in kept) return kept[key];
+    let kept = {}; try { kept = files.readJson(file) || {}; } catch { /* it can't be opened now: asked again */ } if (key in kept) return kept[key];
     if (!asked.has(key)) asked.set(key, ask(bin).then((yes) => { if (yes === null) asked.delete(key); else try { files.write(file, JSON.stringify({ [key]: yes })); } catch { /* the disk is full: known now, asked again after the next start */ } return yes === true; }));
     return asked.get(key);
   };

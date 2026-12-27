@@ -456,11 +456,13 @@ class Chat {
   async stopNow() {        // (an agent that is done may have left something behind that sends)
     this.E.held.delete(this.id); const t = this.turn, quiet = Promise.all([this, ...this.team.rows().map((r) => this.team.chatOf(r))].map((x) => x?.disarm())).catch((e) => this.ctx.log(`stop: ${e.stack}`)); if (!t) await quiet; if (t?.compact) { this.free(); return this.compacted(t); } if (!t && this.back.size) return this.free("the user stopped it"); if (!t || this.halting) return; this.set({ sub: "Stopping" }); this.halting = true; const crew = this.team.halt().catch((e) => this.ctx.log(`agents: ${e.stack}`)), p = this.p, still = t.parked && !this.sent.size; const front = [...this.running].filter(([, x]) => x.tool === "Bash").map(([id]) => ({ id })); let sure = !!p && t.live;      // (still: its program has ended its reply, only the agents work)
     for (const id of [...this.asks.keys()]) this.settle(id, null); this.unlink(); this.helps.halt();      // (what runs on the other computer ends now, not when Claude has stopped)
+    // (looked for before Claude ends its shell, too: afterwards nobody knows whose child was whose, and a Mac shows the environment of its own programs, bash among them, to nobody)
+    const seen = sure && front.length ? await ofCmds(front, { claude: p.pid }).catch(() => []) : [];
     if (sure) { // what still waits comes back first, or Claude would go on with it
       await Promise.all([...this.sent].map(async ([u, id]) => { const out = await p.takeBack(u); if (out === false) this.took(id, true); else if (out === null) sure = false; })); this.sent.clear();
       const end = new Promise((r) => (this.halted = r)); if (!still && !t.ended && !t.over && !p.gone) { p.interrupt(); await Promise.race([end, new Promise((r) => setTimeout(() => { sure = false; r(); }, this.E.opt.patience || 3000))]); } this.halted = null;
     }
-    if (sure && front.length) this.ends(front.map((c) => c.id), async () => end(await ofCmds(front, { claude: p.pid })));      // (what the command in front had started and what didn't listen goes too: nobody says that it runs on)
+    if (sure && front.length) this.ends(front.map((c) => c.id), async () => end([...seen, ...await ofCmds(front, { claude: p.pid })]));      // (what the command in front had started and what didn't listen goes too: nobody says that it runs on)
     if (!sure) this.free(); else this.set({ claude: { ...this.c.claude, ok: true } }); await crew; await quiet; await this.do(() => this.end(t, { why: "user" })); this.halting = false;
   }
   /** Forget Claude's session: the conversation was changed. */

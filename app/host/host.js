@@ -22,11 +22,12 @@ const KEEP = ["projects", "tabs", "look", "prefs", "place", "notices"];   // the
 
 /** Files of Kural's own that could not be read at this start: written down, and he hears of those that held something of his. */
 const HIS = { "state.json": "the list of your projects, with your settings", "trust.json": "the folders you trust", "devices.json": "your computers", "apps.json": "the commands of your apps", "voice.json": "the settings of the voice" };
-function damaged(ctx, handlers) {
+function damaged(ctx) {
   const l = files.readJson.damaged.filter((x) => x.file.startsWith(ctx.data + path.sep)); files.readJson.damaged = files.readJson.damaged.filter((x) => !l.includes(x)); for (const x of l) ctx.log(`damaged: ${x.file}, kept beside it. ${x.lost ? "The older copy could not be read either" : "The older copy is used"}`);
-  const gone = l.filter((x) => x.lost).map((x) => path.basename(x.file)), his = gone.map((n) => HIS[n]).filter(Boolean); if (!his.length) return;
-  const act = handlers["fault.act"], back = ctx.S.projects.length && gone.includes("state.json"); handlers["fault.act"] = (a) => (a.id === "damaged" ? (ctx.set("faults", ctx.S.faults.filter((f) => f.id !== "damaged")), {}) : act?.(a) || {});
-  ctx.set("faults", [...ctx.S.faults, { id: "damaged", tone: "wait", t: `Damaged on the disk: ${his.join(", ")}. ${back ? "Kural found your projects and chats again. Please look at your settings." : "Please set this again."} The damaged file is kept.`, button: "OK" }]);
+  const gone = l.filter((x) => x.lost).map((x) => path.basename(x.file)), his = gone.map((n) => HIS[n]).filter(Boolean), chats = ctx.chats.broken.splice(0); if (!his.length && !chats.length) return;
+  if (chats.length) his.push(chats.length > 1 ? `${chats.length} chats${chats.some(Boolean) ? ` (${chats.filter(Boolean).slice(0, 5).map((t) => `“${t}”`).join(", ")})` : ""}` : chats[0] ? `the chat “${chats[0]}”` : "a chat");
+  const back = ctx.S.projects.length && gone.includes("state.json"), rest = ctx.S.faults.filter((f) => f.id !== "damaged"), was = ctx.S.faults.find((f) => f.id === "damaged");
+  ctx.set("faults", [...rest, { id: "damaged", tone: "wait", t: `${was ? `${was.t} ` : ""}Damaged on the disk: ${his.join(", ")}. ${back ? "Kural found your projects and chats again. Please look at your settings. " : his.length > (chats.length ? 1 : 0) ? "Please set this again. " : ""}The damaged file${chats.length > 1 ? "s are" : " is"} kept.`, button: "OK" }]);
 }
 
 async function createHost({ data, areas = AREAS, log = () => {}, options = {} }) {
@@ -52,7 +53,8 @@ async function createHost({ data, areas = AREAS, log = () => {}, options = {} })
   });
   for (const a of areas) { const x = (ctx.areas[a] = await require(`./${a}`)(ctx)); for (const [k, f] of Object.entries(x.handlers || {})) { if (handlers[k]) throw new Error(`${k} is answered twice`); handlers[k] = f; } }
   for (const a of areas) await ctx.areas[a].start?.();
-  damaged(ctx, handlers);
+  const act = handlers["fault.act"]; handlers["fault.act"] = (a) => (a.id === "damaged" ? (ctx.set("faults", S.faults.filter((f) => f.id !== "damaged")), {}) : act?.(a) || {});
+  damaged(ctx); ctx.on("chat:broken", () => damaged(ctx));      // (a chat can also be read for the first time long after the start)
   // what he asked for could not be written: he hears that, and not "That didn’t work."
   const said = Object.fromEntries(Object.entries(handlers).map(([k, f]) => [k, async (a) => { try { return await f(a); } catch (e) { const t = !e.why && ctx.disk.failed(e); if (t) throw no("disk", t); throw e; } }]));
   return {

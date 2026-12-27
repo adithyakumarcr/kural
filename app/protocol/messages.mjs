@@ -167,6 +167,7 @@ export const EVENTS = {
   "go": { project: "s", chat: "s?", to: "box|review", path: "s?" },      // the bridge asks: the keyboard into the chat box, or the changes of the chat (at this file)
   // the bridge's own menu, question or message, drawn by the page above the workbench. at: {x, y, w, h} in the workbench of what he clicked
   "bridge.ui": { project: "s", a: "n", kind: "menu|ask|say", t: "s", items: "a?", at: "o?", calm: "b?" },      // calm: a question that comes by itself. A key he was typing is no answer
+  "bridge.ui.end": { project: "s", a: "n" },                // that question isn't asked any more
 };
 
 // ---------- page <-> frame (window.kural.frame.call(name, args) and .on(fn), made by the frame's preload)
@@ -222,7 +223,7 @@ export const FRAME_EVENTS = {
   "key": { name: "s", up: "b?" },                                     // also from the menu bar of a Mac (frame/menu.js), with names of its own (ui/src/core/keys.js run). A Kural shortcut that was pressed inside the workbench or the preview (KEYS)
   "trust.ask": { project: "s" },                            // "Manage" in Restricted Mode: Kural's own answer is the only one, the page opens Manage project
   "notify.click": { chat: "s?", project: "s?" },
-  "close.ask": { chats: "a" },                              // he closes the window while these chats (ids) work: the page asks "Let them finish" or "Stop them"
+  "close.ask": { chats: "a", unsaved: "b?" },                              // he closes the window while these chats (ids) work: the page asks "Let them finish" or "Stop them". unsaved: the disk is full and the last part of the chats is only in memory
   "open.ask": { folders: "a", files: "a?", workspaces: "a?" },   // something in VS Code or the command line wants a folder that is no project: the page offers to make one
 };
 // Kural's own keys. The frame takes them out of the workbench and the preview; in the page the page handles them itself.
@@ -247,6 +248,7 @@ export const BRIDGE_UP = {
   "access": { dir: "s", access: "edit|context|ask" },     // "Access" at a folder in the Explorer. A folder without trust is asked about on the page first
   "place": { a: "n", path: "s", key: "s?", what: "undo|keep", force: "b?" },   // his click at such a place, no key: the whole file. -> "answer" {a, ok, t}, then "marks" again. It can only take back lines Kural wrote (three-way, Redo works); keep only takes the colour away
   "ai.stop": { a: "n" },
+  "ui.end": { a: "n" },                                     // this question of "ui" is over: nobody waits for its answer
   "ai.warm": { path: "s", before: "s", after: "s", top: "s?", others: "a?" },   // a code file is in front: the model on this computer reads it before the first key
   "tab.way": { by: "auto|local|claude|off|offer" },            // chosen at the sparkle. offer: the card that fetches the model
   "done": { r: "n", ok: "b", v: "any?" },                   // the answer to a message with r

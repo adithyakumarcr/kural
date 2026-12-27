@@ -27,6 +27,12 @@ const count = (a, b) => ops(lines(a), lines(b)).reduce((n, o) => [n[0] + o.l.len
 
 // three lines replaced by three: line by line, so one line that somebody changed doesn't hold the others back
 const fine = (l) => l.flatMap((o) => o.e - o.s > 1 && o.l.length === o.e - o.s ? o.l.map((x, i) => ({ s: o.s + i, e: o.s + i + 1, l: [x] })) : [o]);
+/** [i, j]: so many characters at the start and at the end of these two texts are the same. Never between the two characters of a line end or of an emoji:
+ * there is no such place in an editor, it would put half of the new one in the place of the whole old one. */
+function ends(old, put) {
+  let i = 0, j = 0; while (i < old.length && i < put.length && old[i] === put[i]) i++; while (j < old.length - i && j < put.length - i && old[old.length - 1 - j] === put[put.length - 1 - j]) j++;
+  if (old[i - 1] === "\r" && old[i] === "\n") i--; if (/[\ud800-\udbff]/.test(old[i - 1])) i--; if (j && /[\udc00-\udfff]/.test(old[old.length - j])) j--; if (j && old[old.length - j] === "\n" && old[old.length - j - 1] === "\r") j--; return [i, j];
+}
 const put = (B, list, s, e) => { const out = []; let p = s; for (const o of list) { out.push(...B.slice(p, o.s), ...o.l); p = o.e; } return [...out, ...B.slice(p, e)]; };
 const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]), cuts = (l) => l.every((o) => !o.l.length);
 /**
@@ -70,4 +76,4 @@ function merge(base, ours, theirs, { how = "ours", hint = null, cut = lines } = 
   }
   const all = [...out, ...B.slice(p)]; return { text: cut === lines ? join(all) : all.join(""), clash };
 }
-module.exports = { words, lines, ops, fine, count, merge, inOrder };
+module.exports = { words, lines, ops, fine, ends, count, merge, inOrder };

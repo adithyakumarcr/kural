@@ -20,3 +20,8 @@ test("a full disk at the start is said in plain words", async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "kural-main-")), parent = new EventEmitter(), got = [], real = fs.writeFileSync; parent.postMessage = (m) => got.push(m); fs.writeFileSync = () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC", syscall: "write" }); };
   try { await main(parent, data, () => {}); } finally { fs.writeFileSync = real; } assert.match(got[0].failed, /^The disk is full\. Make some room/); fs.rmSync(data, { recursive: true, force: true });
 });
+test("the frame hears that something of the chats is only in memory while the disk is full, and when it is written", async () => {
+  const { noRoom } = require("../claude/test/help"), data = fs.mkdtempSync(path.join(os.tmpdir(), "kural-main-")), parent = new EventEmitter(), got = [], wait = (ms) => new Promise((r) => setTimeout(r, ms)); parent.postMessage = (m) => m.working && got.push(m.working); const h = await main(parent, data, () => {}), c = h.ctx.chats.create({ project: "p" }); h.ctx.chats.flush();
+  const go = noRoom(data); try { assert.throws(() => h.ctx.chats.add(c.id, { k: "me", t: "refused" }, true), { why: "disk" }); await wait(20); assert.equal(got.at(-1).unsaved, undefined, "what was refused is with him"); h.ctx.chats.add(c.id, { k: "ans", t: "The end" }); await wait(20); assert.equal(got.at(-1).unsaved, true); } finally { go(); }
+  for (let i = 0; i < 200 && got.at(-1).unsaved; i++) await wait(50); assert.deepEqual(got.at(-1), { run: [], ask: [] }); parent.emit("message", { data: { quit: true } }); await wait(150); fs.rmSync(data, { recursive: true, force: true });
+});

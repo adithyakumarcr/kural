@@ -9,14 +9,14 @@ async function all() {
   return (await run("ps", ["-axo", "pid=,ppid=,pgid=,lstart="])).split("\n").flatMap((l) => { const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(l); return m ? [{ pid: +m[1], up: +m[2], sid: +m[3], at: m[4] }] : []; });
 }
 async function holders(file, l, dir) {
-  if (process.platform !== "linux") return (await run("lsof", ["-t", ...(dir ? ["+D"] : []), file])).split("\n").map(Number).filter(Boolean); let real = file; try { real = fs.realpathSync(file); } catch { /* as it is */ }
+  if (process.platform !== "linux") return (await run("lsof", ["-t", "-a", "-d", "1,2", ...(dir ? ["+D"] : []), file])).split("\n").map(Number).filter(Boolean); let real = file; try { real = fs.realpathSync(file); } catch { /* as it is */ }
   return l.map((p) => p.pid).filter((pid) => { try { return ["1", "2"].some((n) => { try { const at = fs.readlinkSync(`/proc/${pid}/fd/${n}`); return dir ? at.startsWith(`${real}/`) : at === real; } catch { return false; } }); } catch { return false; } });
 }
 /** What a program left behind that ended by itself, crashed or was killed: what is in its session, what writes its output into dir (a command with a
  *  session of its own), and all that came from those. Ends it. Resolves when nothing of it runs any more: until then the same command must not start again. */
-async function rest({ pid, dir, win = process.platform === "win32", exec = run }) {
-  // (there a child keeps the number of its parent, and taskkill ends the tree under it)
-  if (win) return void await exec("powershell.exe", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${+pid}' | ForEach-Object { taskkill /pid $_.ProcessId /T /F }`]);
+async function rest({ pid, since = 0, dir, win = process.platform === "win32", exec = run }) {
+  // (there a child keeps the number of its parent, and taskkill ends the tree under it. Numbers are given again: what is older than this parent is somebody else's)
+  if (win) return void await exec("powershell.exe", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${+pid}' | Where-Object { $_.CreationDate.ToUniversalTime() -ge [DateTimeOffset]::FromUnixTimeMilliseconds(${+since}).UtcDateTime } | ForEach-Object { taskkill /pid $_.ProcessId /T /F }`]);
   const l = await family({ dir, sid: pid }); await end(l);
 }
 /** file: its output. dir: the folder of its outputs. sid: its session. pids: [[pid, at]] others that are known to belong to it (a program that went its own way). */
@@ -37,9 +37,9 @@ async function ofCmds(cmds, { claude, pids = [], win = process.platform === "win
 const born = (pid) => { try { const s = fs.readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(")") + 2).split(" ")[19]; } catch { return ""; } };
 /** Waits until none of them is there any more, at most ms. */
 async function over(l, ms) { const up = (p) => { try { process.kill(p.pid, 0); return true; } catch { return false; } }; for (const t = Date.now(); l.some(up) && Date.now() - t < ms;) await new Promise((r) => setTimeout(r, 50)); }
-/** SIGTERM now, SIGKILL after `grace` for what is still there. */
+/** SIGTERM now, SIGKILL after `grace` for what is still there, and for what that started meanwhile (a script that starts its server again when it ends). */
 function end(l, grace = 2000) {
-  if (!l.length) return; const send = (sig, x) => { for (const p of x) try { process.kill(p.pid, sig); } catch { /* gone */ } }; const left = async () => { const now = new Map((await all()).map((p) => [p.pid, p.at])); return l.filter((p) => now.get(p.pid) === p.at); };
-  return left().then((x) => { send("SIGTERM", x); return over(x, grace); }).then(left).then((x) => { send("SIGKILL", x); return over(x, 1000); }).catch(() => {});
+  if (!l.length) return; const send = (sig, x) => { for (const p of x) try { process.kill(p.pid, sig); } catch { /* gone */ } }; const left = async (more) => { const a = await all(), now = new Map(a.map((p) => [p.pid, p.at])), x = l.filter((p) => now.get(p.pid) === p.at); if (more) for (const { pid } of x) x.push(...a.filter((p) => p.up === pid && !x.some((y) => y.pid === p.pid))); return x; };
+  return left().then((x) => { send("SIGTERM", x); return over(x, grace); }).then(() => left(true)).then((x) => { send("SIGKILL", x); return over(x, 1000); }).catch(() => {});
 }
 module.exports = { family, ofCmds, end, born, rest };

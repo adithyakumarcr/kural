@@ -1,8 +1,9 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { fileURLToPath } from "node:url";
 import { devHost } from "./dev-host.js";
 
-const root = new URL(".", import.meta.url).pathname;
+const root = fileURLToPath(new URL(".", import.meta.url));      // (its pathname is "/D:/…" on Windows)
 // The page is loaded from a file in the app, so every address is relative. The stand-in host stays a chunk of its own.
 export default defineConfig({
   root,

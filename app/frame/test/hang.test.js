@@ -58,3 +58,7 @@ test("his words are left out of the log also when they go over several lines", (
   assert.doesNotMatch(clean('Error: not closed "swordfish\nand more'), /swordfish/); assert.equal(clean("Error: one\nswordfish\n    at x (a.js:1:2)"), "Error: one\n    at x (a.js:1:2)");
 });
 test("the page can ask how long ago he pressed a key in an editor", async () => { const f = await withCode(); await f.open("p1"); assert.ok((await f.call("ui.typed")).ms > 1e6); f.all[0].webContents.key({ key: "a" }); assert.ok((await f.call("ui.typed")).ms < 5000); f.end(); });
+test("he closes the window while something of the chats is not written because the disk is full: he is asked, also when no chat works", async () => {
+  let quitting = false, quit = 0; const f = await start(() => ({ quitting: () => quitting })); f.electron.app.quit = () => quit++; f.page.executeJavaScript = async () => 1; f.page.ipc.emit("kural:page"); f.host.working = { run: [], ask: [], unsaved: true }; quitting = true; const asked = () => f.page.sent.filter(([, n]) => n === "close.ask").map(([, , a]) => a);
+  f.win.close(); await turn(); assert.deepEqual(asked(), [{ chats: [], unsaved: true }]); await f.call("win.close", { how: "keep" }); await turn(); assert.equal(quit, 0); f.win.close(); await turn(); assert.equal(asked().length, 2); await f.call("win.close", { how: "stop" }); await turn(12); assert.equal(quit, 1); f.end();
+});

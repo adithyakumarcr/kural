@@ -52,7 +52,7 @@ async function until(what, f, s = 60) {
 }
 let list = async () => [];
 /** For the log of a run that nobody watched: what is there, and what it says about itself. */
-async function pages() { try { return JSON.stringify([(await list()).map((t) => `${t.type} ${t.title} ${t.url.slice(0, 90)}`), ws ? await run("[location.href.slice(0, 90), document.visibilityState, innerWidth, document.body.innerText.slice(0, 300)]") : "none answers"]); } catch (e) { return e.message; } }
+async function pages() { try { return JSON.stringify([(await list()).map((t) => `${t.type} ${t.title} ${t.url.slice(0, 90)}`), ws ? await run("[location.href.slice(0, 90), document.visibilityState, innerWidth, document.body.innerText.slice(0, 1500), [...document.querySelectorAll('[role=dialog],[role=alert],[role=status]')].map((x) => x.innerText), [...document.querySelectorAll('button')].map((x) => x.innerText.trim()).filter(Boolean).join(' | ')]") : "none answers"]); } catch (e) { return e.message; } }
 async function picture(name, socket) {
   try { const p = (await send("Page.captureScreenshot", { format: "png" })).data; if (p) fs.writeFileSync(at(name), Buffer.from(p, "base64")); return p?.length > 8000; } catch { return false; }
 }

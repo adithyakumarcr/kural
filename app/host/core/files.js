@@ -8,9 +8,9 @@ function again(f) { for (const end = Date.now() + SPAN; ;) try { return f(); } c
 async function againSoon(f) { for (const end = Date.now() + SPAN; ;) try { return await f(); } catch (e) { if (!held(e) || Date.now() > end) throw e; await new Promise((r) => setTimeout(r, STEP)); } }
 /** A damaged file is never taken for none: it is kept beside its place (name.damaged-<time>), or the next write would be over it. readJson.damaged: [{file, lost: the older copy could not be read either}] */
 const keepBad = (x, why) => { try { again(() => fs.renameSync(x, `${x}.damaged-${Date.now()}`)); console.error(`damaged: ${x}: ${why}`); } catch { /* it can't be moved */ } };
-const BUSY = /^(EMFILE|ENFILE|ENOMEM|EAGAIN)$/;      // the computer can't open anything now: that says nothing about the file
+const BUSY = /^(EMFILE|ENFILE|ENOMEM|EAGAIN|EBUSY|EPERM|EACCES)$/;      // it can't be opened now (too much is open, a virus scanner holds it, no permission): that says nothing about what stands in it
 function readJson(f) {
-  let bad = null, v = null; for (const x of [f, f + ".old"]) { try { v = JSON.parse(again(() => fs.readFileSync(x, "utf8"))); if (v && typeof v === "object") break; v = null; keepBad(x, "no object"); } catch (e) { if (e.code === "ENOENT") continue; if (BUSY.test(e.code)) throw e; keepBad(x, e.message); } bad ||= { file: f, lost: true }; }
+  let bad = null, v = null; for (const x of [f, f + ".old"]) { try { v = JSON.parse(again(() => fs.readFileSync(x, "utf8"))); if (v && typeof v === "object") break; v = null; keepBad(x, "no object"); } catch (e) { if (e.code === "ENOENT") continue; if (BUSY.test(e.code)) throw Object.assign(new Error(`${x} can’t be opened (${e.code}).`), { code: e.code }); keepBad(x, e.message); } bad ||= { file: f, lost: true }; }
   if (bad) { bad.lost = !v; readJson.damaged.push(bad); } return v;
 }
 readJson.damaged = [];
