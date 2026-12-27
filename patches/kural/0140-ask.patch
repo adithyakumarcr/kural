@@ -1,0 +1,444 @@
+diff --git a/src/vs/workbench/contrib/kural/browser/find.ts b/src/vs/workbench/contrib/kural/browser/find.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/browser/find.ts
+@@ -0,0 +1,154 @@
++/*---------------------------------------------------------------------------------------------
++ *  Kural in Search: the switch "Search | Ask" above VS Code's own search, and Ask: a question about the project, its answer
++ *  and the places it names. Kural's bridge keeps the questions and asks; this only draws and says what he does.
++ *--------------------------------------------------------------------------------------------*/
++
++import './media/find.css';
++import { $, append, addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
++import { mainWindow } from '../../../../base/browser/window.js';
++import { onUnexpectedError } from '../../../../base/common/errors.js';
++import { Emitter } from '../../../../base/common/event.js';
++import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
++import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
++import { localize } from '../../../../nls.js';
++import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
++import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
++import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
++import { IMarkdownRendererService } from '../../../../platform/markdown/browser/markdownRenderer.js';
++
++/** What Kural's bridge says Ask shows. busy: what Claude looks at while the last question of the thread is answered. */
++interface IFindState { thread: { q: string; a: string; error?: string }[]; busy: string | null; recent: string[] }
++
++const PLACE = /^[^\s`:]*[\w)\]]\.\w{1,10}(?: L\d+(?:-L?\d+)?)?$|^\S+ L\d+(?:-L?\d+)?$/; // "api/a.js L3-L9", "Makefile L2", "src/x.ts"
++
++let state: IFindState = { thread: [], busy: null, recent: [] };
++let asking = false; // which of the two is up: one choice for the window, it stays when the view is closed
++const changed = new Emitter<void>(), chosen = new Emitter<boolean>();
++/** Find in Files (the menu, Ctrl+Shift+F) means VS Code's search. */
++export function kuralSearch(ask = false): void { if (asking !== ask) { asking = ask; chosen.fire(false); } }
++
++export class KuralFind extends Disposable {
++	private readonly bar: HTMLElement; private readonly panel = $('.kural-find');
++	private readonly buttons: HTMLButtonElement[];
++	private readonly words: HTMLTextAreaElement; private readonly log: HTMLElement; private readonly send: HTMLButtonElement;
++	private readonly inLog = this._register(new DisposableStore());
++	private shown = 0;
++
++	constructor(private readonly parent: HTMLElement, private readonly relayout: () => void, private readonly focusSearch: () => void,
++		@ICommandService private readonly commands: ICommandService, @IMarkdownRendererService private readonly markdown: IMarkdownRendererService) {
++		super();
++		this.bar = append(parent, $('.kural-switch', { role: 'tablist' }));
++		this.buttons = [localize('kuralSearch', "Search"), localize('kuralAskTab', "Ask")].map((label, i) => {
++			const b = append(this.bar, $<HTMLButtonElement>('button', { type: 'button', role: 'tab' })); b.textContent = label;
++			this._register(addDisposableListener(b, 'click', () => this.choose(i === 1)));
++			return b;
++		});
++		this._register(addDisposableListener(this.bar, 'keydown', (e: KeyboardEvent) => {
++			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); this.choose(e.key === 'ArrowRight', true); }
++		}));
++		append(parent, this.panel);
++		const box = append(this.panel, $('.kural-find-box'));
++		this.words = append(box, $<HTMLTextAreaElement>('textarea', { rows: '1', spellcheck: 'false' }));
++		this.send = append(box, $<HTMLButtonElement>('button.kural-find-send.codicon.codicon-arrow-up', { type: 'button', title: localize('kuralAskSend', "Ask (Enter)"), 'aria-label': localize('kuralAskSend', "Ask (Enter)") }));
++		this.log = append(this.panel, $('.kural-find-log', { role: 'log' }));
++		this._register(addDisposableListener(this.words, 'input', () => this.typed()));
++		this._register(addDisposableListener(this.words, 'keydown', (e: KeyboardEvent) => {
++			if (e.isComposing) { return; }
++			if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); this.ask(); }
++			else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (state.busy !== null) { this.tell('stop'); } else { this.words.value = ''; this.typed(); } }
++		}));
++		this._register(addDisposableListener(this.send, 'click', () => this.ask()));
++		this._register(changed.event(() => this.draw()));
++		this._register(chosen.event(focus => { this.apply(); if (focus) { this.focus(); } }));
++		this.apply(); this.draw(); this.tell('hello');
++	}
++
++	get asking(): boolean { return asking; }
++	focus(): void { this.words.focus(); }
++	/** The height the switch takes away from VS Code's search. */
++	layout(height: number): number {
++		const bar = this.bar.offsetHeight || 36;
++		this.panel.style.height = `${Math.max(0, height - bar)}px`;
++		return bar;
++	}
++	private choose(ask: boolean, stay = false): void {
++		kuralSearch(ask);
++		if (stay) { this.buttons[ask ? 1 : 0].focus(); } else if (ask) { this.focus(); } else { this.focusSearch(); }
++	}
++	private apply(): void {
++		this.parent.classList.add('kural-switched'); this.parent.classList.toggle('kural-asking', asking);
++		this.buttons.forEach((b, i) => { const on = (i === 1) === asking; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
++		this.relayout(); this.typed();
++	}
++	private tell(what: string, words = ''): void { this.commands.executeCommand('kuralBridge.find.did', what, words).catch(() => { /* the bridge is not there yet, it sends the state when it is */ }); }
++	private ask(): void {
++		const words = this.words.value.trim();
++		if (!words || state.busy !== null) { return; }
++		this.words.value = ''; this.typed(); this.tell('ask', words);
++	}
++	private typed(): void {
++		this.send.disabled = !this.words.value.trim() || state.busy !== null;
++		this.words.style.height = 'auto'; this.words.style.height = `${Math.min(120, this.words.scrollHeight || 20)}px`;
++	}
++	private button(parent: HTMLElement, label: string, run: () => void, kind = ''): void {
++		const b = append(parent, $<HTMLButtonElement>(`button.kural-find-button${kind}`, { type: 'button' })); b.textContent = label;
++		this.inLog.add(addDisposableListener(b, 'click', run));
++	}
++	private draw(): void {
++		const { thread, busy, recent } = state, hint = thread.length ? localize('kuralAskMore', "Ask a further question") : localize('kuralAskHint', "Ask about this project");
++		this.words.placeholder = hint; this.words.setAttribute('aria-label', hint); this.typed();
++		const atEnd = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 30, had = this.shown, top = this.log.scrollTop;
++		this.shown = thread.length; this.inLog.clear(); this.log.replaceChildren();
++		let last: HTMLElement | undefined;
++		thread.forEach((turn, i) => {
++			const at = last = append(this.log, $('.kural-turn'));
++			append(at, $('.q')).textContent = turn.q;
++			if (turn.a) { const answer = this.inLog.add(this.markdown.render({ value: turn.a, isTrusted: false, supportHtml: false }, { actionHandler: href => this.tell('open', href), sanitizerConfig: { remoteImageIsAllowed: () => false } /* no picture of the web: its address could carry words of the project away */ })); append(at, answer.element); this.places(answer.element); }
++			if (turn.error) { append(at, $('.error', { role: 'alert' })).textContent = turn.error; }
++			const foot = append(at, $('.foot'));
++			if (busy !== null && i === thread.length - 1) {
++				append(foot, $('i.kural-slash')); append(foot, $('span.grow', { role: 'status' })).textContent = busy;
++				this.button(foot, localize('kuralStop', "Stop"), () => this.tell('stop'));
++			} else {
++				if (turn.a) { this.button(foot, localize('kuralToChat', "To the chat"), () => this.tell('chat', String(i))); }
++				if (turn.error) { this.button(foot, localize('kuralAgain', "Try again"), () => this.tell('again')); }
++				if (i === thread.length - 1) { this.button(foot, localize('kuralNewQuestion', "New question"), () => { this.tell('new'); this.focus(); }); }
++			}
++		});
++		if (!thread.length && recent.length) {
++			append(this.log, $('.cap')).textContent = localize('kuralRecent', "Recent questions");
++			recent.forEach((q, i) => { this.button(this.log, q, () => this.tell('recent', String(i)), '.row'); (this.log.lastChild as HTMLElement).title = q; });
++		}
++		// a new question comes into sight from its start; a growing answer is followed only while he is at its end
++		if (last && thread.length !== had) { this.log.scrollTop = last.offsetTop - this.log.offsetTop; } else { this.log.scrollTop = atEnd && busy !== null ? this.log.scrollHeight : top; }
++	}
++	/** `api/a.js L3` in an answer opens that place. */
++	private places(element: HTMLElement): void {
++		for (const code of element.getElementsByTagName('code')) {
++			const text = code.textContent || '';
++			if (code.closest('pre, a, [data-code]') || !PLACE.test(text)) { continue; }
++			code.classList.add('kural-place'); code.tabIndex = 0; code.setAttribute('role', 'link');
++			this.inLog.add(addDisposableListener(code, 'click', () => this.tell('open', text)));
++			this.inLog.add(addDisposableListener(code, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); this.tell('open', text); } }));
++		}
++	}
++}
++
++let frame: number | undefined;
++CommandsRegistry.registerCommand('_kural.find.state', (_accessor, next: IFindState) => {
++	state = next;
++	if (frame === undefined) { frame = getWindow(mainWindow.document.body).requestAnimationFrame(() => { frame = undefined; try { changed.fire(); } catch (e) { onUnexpectedError(e); } }); }
++});
++
++// Ctrl+Shift+F opens Search; again on it, it switches between Search and Ask
++KeybindingsRegistry.registerCommandAndKeybindingRule({
++	id: '_kural.find.toggle', weight: KeybindingWeight.WorkbenchContrib + 1, primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyF,
++	when: ContextKeyExpr.equals('focusedView', 'workbench.view.search'),
++	handler: () => { asking = !asking; chosen.fire(true); }
++});
++
++// Where the status bar item with this id stands, so that Kural's menu comes where he clicked (bridge/ui.js)
++CommandsRegistry.registerCommand('_kural.where', (_accessor, id: string) => {
++	const rect = mainWindow.document.getElementById(id)?.getBoundingClientRect();
++	return rect?.width ? { x: rect.left, y: rect.top, w: rect.width, h: rect.height } : null;
++});
+diff --git a/src/vs/workbench/contrib/kural/browser/media/find.css b/src/vs/workbench/contrib/kural/browser/media/find.css
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/browser/media/find.css
+@@ -0,0 +1,215 @@
++/* Kural: the switch Search | Ask above VS Code's search, and Ask (app/ui/src/kit/kit.css: .seg, .row) */
++.kural-switch {
++	display: flex;
++	gap: 2px;
++	height: 36px;
++	padding: 2px 12px 6px 20px;
++	box-sizing: border-box;
++}
++.kural-switch button,
++.kural-find button {
++	border: 0;
++	border-radius: 6px;
++	font: inherit;
++	color: var(--vscode-descriptionForeground);
++	background: none;
++	cursor: pointer;
++	transition: background .1s, color .1s;
++}
++.kural-switch button {
++	height: 28px;
++	padding: 0 12px;
++}
++.kural-switch button:hover,
++.kural-find button:hover:not(:disabled) {
++	color: var(--vscode-foreground);
++}
++.kural-switch button.on {
++	font-weight: 500;
++	color: var(--vscode-foreground);
++	background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
++}
++.kural-switch button:focus-visible,
++.kural-find button:focus-visible,
++.kural-find .kural-place:focus-visible {
++	outline: 2px solid var(--vscode-focusBorder);
++	outline-offset: 0;
++}
++/* title, switch, box and answer: one edge at the left (20px, where VS Code's title and search box start), one at the right (12px) */
++/* only one of the two is there */
++.kural-switched > .search-view {
++	height: calc(100% - 36px) !important;
++}
++.kural-switched:not(.kural-asking) > .kural-find,
++.kural-switched.kural-asking > .search-view {
++	display: none !important;
++}
++/* the buttons in the view's title are VS Code's search's own */
++.part:has(.kural-asking) > .composite.title .title-actions,
++.pane:has(.kural-asking) > .pane-header > .actions {
++	display: none !important;
++}
++
++.kural-find {
++	display: flex;
++	flex-direction: column;
++	min-height: 0;
++	cursor: default;
++}
++.kural-find-box {
++	display: flex;
++	flex: none;
++	align-items: flex-end;
++	gap: 4px;
++	margin: 0 12px 4px 20px;
++	padding: 3px 3px 3px 6px;
++	border: 1px solid var(--vscode-input-border, var(--vscode-editorWidget-border));
++	border-radius: 6px;
++	background: var(--vscode-input-background);
++}
++.kural-find-box:focus-within {
++	border-color: var(--vscode-descriptionForeground);
++}
++.kural-find-box textarea {
++	flex: 1;
++	min-width: 0;
++	box-sizing: border-box;
++	height: 24px;
++	padding: 2px 0;
++	border: 0;
++	outline: none !important;
++	resize: none;
++	font: inherit;
++	line-height: 20px;
++	color: var(--vscode-input-foreground);
++	background: none;
++	scrollbar-width: none;
++}
++.kural-find-box textarea::placeholder {
++	color: var(--vscode-input-placeholderForeground);
++}
++.kural-find .kural-find-send {
++	display: grid;
++	flex: none;
++	place-items: center;
++	width: 24px;
++	height: 24px;
++	padding: 0;
++	font: normal 16px/1 codicon;
++}
++.kural-find button:disabled {
++	cursor: default;
++	opacity: .4;
++}
++.kural-find-log {
++	flex: 1;
++	min-height: 0;
++	overflow: auto;
++	padding: 4px 12px 16px 20px;
++	line-height: 20px;
++	overflow-wrap: anywhere;
++	scrollbar-width: thin;
++	scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
++	user-select: text;
++	-webkit-user-select: text;
++}
++.kural-turn + .kural-turn {
++	margin-top: 16px;
++	padding-top: 16px;
++	border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-editorWidget-border));
++}
++.kural-turn .q {
++	margin-bottom: 8px;
++	font-weight: 500;
++	white-space: pre-wrap;
++}
++.kural-turn .error {
++	color: var(--vscode-descriptionForeground);
++}
++.kural-turn .rendered-markdown > * {
++	margin: 0 0 8px;
++}
++.kural-turn .rendered-markdown > :last-child {
++	margin-bottom: 0;
++}
++.kural-turn ul,
++.kural-turn ol {
++	padding-left: 18px;
++}
++.kural-turn code {
++	font-family: var(--monaco-monospace-font);
++	font-size: 12px;
++	color: inherit;
++	background: none;
++}
++.kural-turn code.kural-place {
++	text-decoration: underline;
++	text-underline-offset: 2px;
++	cursor: pointer;
++}
++.kural-turn [data-code] {
++	overflow: auto;
++	padding: 8px;
++	border-radius: 6px;
++	background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
++	white-space: pre;
++	scrollbar-width: thin;
++}
++.kural-turn a {
++	color: inherit;
++	text-decoration: underline;
++}
++.kural-turn .foot {
++	display: flex;
++	align-items: center;
++	flex-wrap: wrap;
++	gap: 2px;
++	margin: 4px 0 0 -8px;
++}
++.kural-turn .foot .grow {
++	flex: 1;
++	min-width: 0;
++	overflow: hidden;
++	color: var(--vscode-descriptionForeground);
++	text-overflow: ellipsis;
++	white-space: nowrap;
++}
++.kural-find .kural-find-button {
++	height: 28px;
++	padding: 0 8px;
++	white-space: nowrap;
++}
++.kural-find .kural-find-button:hover {
++	background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
++}
++.kural-find .kural-find-button.row {
++	display: block;
++	width: calc(100% + 16px);
++	margin: 0 -8px;
++	overflow: hidden;
++	color: var(--vscode-foreground);
++	text-align: left;
++	text-overflow: ellipsis;
++}
++.kural-find .cap {
++	margin: 8px 0 4px;
++	font-size: 12px;
++	color: var(--vscode-descriptionForeground);
++}
++/* one slash is one agent: it leans while it works */
++.kural-find .kural-slash {
++	flex: none;
++	width: 3px;
++	height: 14px;
++	margin: 0 9px 0 11px;
++	border-radius: 1px;
++	background: var(--vscode-icon-foreground);
++	transform: skewX(-20deg);
++	animation: kural-find-slash 1.6s ease-in-out infinite alternate;
++}
++@keyframes kural-find-slash {
++	from { opacity: .35; }
++}
++@media (prefers-reduced-motion: reduce) {
++	.kural-find .kural-slash { animation: none; }
++}
+diff --git a/src/vs/workbench/contrib/search/browser/searchActionsBase.ts b/src/vs/workbench/contrib/search/browser/searchActionsBase.ts
+--- a/src/vs/workbench/contrib/search/browser/searchActionsBase.ts
++++ b/src/vs/workbench/contrib/search/browser/searchActionsBase.ts
+@@ -20,6 +20,7 @@ import { IConfigurationResolverService } from '../../../services/configurationRe
+ import { IHistoryService } from '../../../services/history/common/history.js';
+ import { OpenSearchEditorArgs } from '../../searchEditor/browser/searchEditor.contribution.js';
+ import { Schemas } from '../../../../base/common/network.js';
++import { kuralSearch } from '../../kural/browser/find.js'; // Kural
+ 
+ 
+ export const category = nls.localize2('search', "Search");
+@@ -90,6 +91,7 @@ export function openSearchView(viewsService: IViewsService, focus?: boolean): Pr
+ }
+ 
+ export async function findInFilesCommand(accessor: ServicesAccessor, _args: IFindInFilesArgs = {}) {
++	kuralSearch(); // Kural: Find in Files is VS Code's search, also when Ask was up
+ 
+ 	const searchConfig = accessor.get(IConfigurationService).getValue<ISearchConfiguration>().search;
+ 	const viewsService = accessor.get(IViewsService);
+diff --git a/src/vs/workbench/contrib/search/browser/searchView.ts b/src/vs/workbench/contrib/search/browser/searchView.ts
+--- a/src/vs/workbench/contrib/search/browser/searchView.ts
++++ b/src/vs/workbench/contrib/search/browser/searchView.ts
+@@ -87,6 +87,7 @@ import { AIFolderMatchWorkspaceRootImpl } from './AISearch/aiSearchModel.js';
+ import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
+ import { forcedExpandRecursively } from './searchActionsTopBar.js';
+ import { FONT } from '../../../../base/common/font.js';
++import { KuralFind } from '../../kural/browser/find.js'; // Kural: Search | Ask
+ 
+ const $ = dom.$;
+ 
+@@ -128,6 +129,7 @@ const SEARCH_CANCELLED_MESSAGE = nls.localize('searchCanceled', "Search was canc
+ const DEBOUNCE_DELAY = 75;
+ 
+ export class SearchView extends ViewPane {
++	private kuralFind: KuralFind | undefined; // Kural: the switch Search | Ask above the search
+ 
+ 	private static readonly ACTIONS_RIGHT_CLASS_NAME = 'actions-right';
+ 
+@@ -486,6 +488,8 @@ export class SearchView extends ViewPane {
+ 
+ 	protected override renderBody(parent: HTMLElement): void {
+ 		super.renderBody(parent);
++		// Kural: the switch Search | Ask, and Ask, stand above VS Code's own search
++		this.kuralFind = this._register(this.instantiationService.createInstance(KuralFind, parent, () => this.reLayout(), () => this.searchWidget.focus()));
+ 		this.container = dom.append(parent, dom.$('.search-view'));
+ 
+ 		this.searchWidgetsContainerElement = dom.append(this.container, $('.search-widgets-container'));
+@@ -1225,6 +1229,7 @@ export class SearchView extends ViewPane {
+ 
+ 	override focus(): void {
+ 		super.focus();
++		if (this.kuralFind?.asking) { return this.kuralFind.focus(); } // Kural: in Ask the keyboard is in its box
+ 		if (this.lastFocusState === 'input' || !this.hasSearchResults()) {
+ 			const updatedText = this.searchConfig.seedOnFocus ? this.updateTextFromSelection({ allowSearchOnType: false }) : false;
+ 			this.searchWidget.focus(undefined, undefined, updatedText);
+@@ -1381,7 +1386,8 @@ export class SearchView extends ViewPane {
+ 
+ 		const widgetHeight = dom.getTotalHeight(this.searchWidgetsContainerElement);
+ 		const messagesHeight = dom.getTotalHeight(this.messagesElement);
+-		this.tree.layout(this.size.height - widgetHeight - messagesHeight, this.size.width - FONT.sidebarSize28);
++		const kural = this.kuralFind?.layout(this.size.height) ?? 0; // Kural: the switch above
++		this.tree.layout(this.size.height - kural - widgetHeight - messagesHeight, this.size.width - FONT.sidebarSize28);
+ 	}
+ 
+ 	protected override layoutBody(height: number, width: number): void {

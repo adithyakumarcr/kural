@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Kural 2</title>
+<!-- Stands in for app/ui while that isn't built, and is the page of the frame's own tests. Transparent where Code or the preview stands. -->
+<style>
+  html,body{height:100%}body{margin:0;background:transparent;color:#dfe5e6;font:13px system-ui,sans-serif;display:grid;grid-template:40px 1fr/300px 1fr}
+  #bar{grid-column:1/3;background:#22292c;display:flex;gap:4px;align-items:center;padding:0 8px;-webkit-app-region:drag}#bar button,#bar b{-webkit-app-region:no-drag}#bar i{flex:1}
+  button{background:none;color:inherit;border:0;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}button:hover,button.on{background:#ffffff1a}
+  #side{background:#1b2123;padding:12px;overflow:auto}#main{background:#171c1e;padding:24px}.native #main{background:transparent}textarea{width:100%;box-sizing:border-box;height:70px;background:#12171a;color:inherit;border:1px solid #39444a;border-radius:6px;font:inherit}
+  #menu{display:none;position:fixed;left:240px;top:90px;width:520px;height:320px;background:#2b3438;border-radius:10px;box-shadow:0 16px 50px #000b;padding:16px}.menu #menu{display:block}
+</style>
+<div id="bar"><b>Kural 2</b><span id="tabs"></span><i></i><button id="chat">Chat</button><button id="code">Code</button><button id="set">Settings</button><button data-w="min">–</button><button data-w="max">□</button><button data-w="close">×</button></div>
+<div id="side"><textarea id="box" placeholder="Kural’s own page comes here"></textarea><p id="say"></p></div><div id="main"><p id="note"></p></div><div id="menu"><input id="find" placeholder="Settings"><p>A panel of the page over Code</p></div>
+<script type="module">
+import { ask, portWire } from "/protocol/link.mjs";
+const $ = (id) => document.getElementById(id), body = document.body, F = window.kural.frame, T = (window.T = { events: [], state: null, project: "", page: "chat", lines: 0 });
+addEventListener("message", async (e) => { if (e.data !== "kural-host" || !e.ports[0]) return; T.lines++; const call = (T.call = ask(portWire(e.ports[0]), { onEvent(n, a) { if (n === "state" && T.state) { Object.assign(T.state, a.set); draw(); } } })); T.state = (await call("app.hello")).state; draw(); });
+F.on((n, a) => { T.events.push([n, a]); if (n === "win.state") T.win = a; if (n === "code.state") $("say").textContent = `${a.project}: ${a.state}`; if (n === "key") T.key?.(a.name); if (n === "key" && (a.name === "chat" || a.name === "code")) T.go(a.name); if (n === "notify.click" && a.project) T.go("code", a.project); });
+const rect = () => { const r = $("main").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+T.go = async (page, id = T.project || T.state?.projects[0]?.id) => { const p = T.state?.projects.find((x) => x.id === id); T.page = page; if (p) T.project = id; body.classList.toggle("native", page === "code" && !!p); draw(); return page === "code" && p ? F.call("code.show", { project: id, file: p.workspace, rect: rect(), trust: T.trust?.[id] || [] }) : F.call("code.hide"); };
+T.lift = (on) => { body.classList.toggle("menu", on); if (on) $("find").focus(); return F.call("ui.lift", { on }); };
+function draw() { $("tabs").replaceChildren(...(T.state?.projects || []).map((p) => { const b = document.createElement("button"); b.textContent = p.name; b.className = p.id === T.project ? "on" : ""; b.onclick = () => T.go(T.page, p.id); return b; })); $("chat").className = T.page === "chat" ? "on" : ""; $("code").className = T.page === "code" ? "on" : ""; $("note").textContent = T.page === "chat" ? "Chat" : ""; }
+$("chat").onclick = () => T.go("chat"); $("code").onclick = () => T.go("code"); $("set").onclick = () => T.lift(!body.classList.contains("menu")); for (const b of document.querySelectorAll("[data-w]")) b.onclick = () => F.call("win.do", { what: b.dataset.w });
+addEventListener("mousedown", (e) => { if (body.classList.contains("menu") && !$("menu").contains(e.target) && e.target !== $("set")) T.lift(false); }); new ResizeObserver(() => F.call("code.place", { rect: rect() })).observe($("main")); draw();
+</script>

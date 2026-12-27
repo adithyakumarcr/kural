@@ -35,7 +35,8 @@ function merge(dir, version) {
     dependencies: [{ ref: 'kural', dependsOn: [...components.keys()] }] };
 }
 if (require.main === module) {
-  const version = require('../extension/package.json').version;
+  // sbom-release.js <folder> [version]: 1.x's version stands in extension/package.json; Kural 2's release names its own
+  const version = process.argv[3] || require('../extension/package.json').version;
   const dir = process.argv[2] || 'dist';
   fs.writeFileSync(path.join(dir, `kural-${version}.cdx.json`), JSON.stringify(merge(dir, version), null, 2) + '\n');
 }

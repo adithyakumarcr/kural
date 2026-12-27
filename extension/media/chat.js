@@ -332,10 +332,18 @@ window.KURAL_CHAT = function (app, port) {
     every: (fn, ms) => setInterval(fn, ms), stopEvery: (id) => clearInterval(id), isMac: /Mac/i.test(navigator.platform || navigator.userAgent),
     media: { getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c), MediaRecorder: window.MediaRecorder,
       AudioContext: window.AudioContext, OfflineAudioContext: window.OfflineAudioContext } });
+  // Voice mode (media/voice-mode/ + lib/voice-mode): a spoken conversation with this chat's Claude; its button sits
+  // before the mic, its bar above the box.
+  const voiceMode = window.KURAL_VOICE_MODE({ el, icon, post, tab: () => S.tab, now: () => Date.now(),
+    every: (fn, ms) => setInterval(fn, ms), stopEvery: (id) => clearInterval(id), isMac: /Mac/i.test(navigator.platform || navigator.userAgent),
+    capture: window.KURAL_VM_CAPTURE, player: window.KURAL_VM_PLAYER,
+    media: { getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c), AudioContext: window.AudioContext,
+      enumerateDevices: () => navigator.mediaDevices.enumerateDevices(),
+      onDeviceChange: (fn) => { navigator.mediaDevices.addEventListener("devicechange", fn); return () => navigator.mediaDevices.removeEventListener("devicechange", fn); } } });
   const pendingEl = el("div", { class: "answer-slot" });   // "Your answer: … (press Send)" while something is picked (renderPending)
-  const composer = el("div", { class: "composer" }, popupEl, queueEl, editBar, enhanceBar, voice.bar, pendingEl, chipsEl, input,
+  const composer = el("div", { class: "composer" }, popupEl, queueEl, editBar, enhanceBar, voice.bar, voiceMode.bar, pendingEl, chipsEl, input,
     el("div", { class: "foot" }, attachBtn, modeBtn, modelBtn, el("span", { class: "spacer" }), ctxEl,
-      voice.button, enhanceBtn, queueBtn, sendBtn));   // (type @ to mention a project file; + attaches anything)
+      voiceMode.button, voice.button, enhanceBtn, queueBtn, sendBtn));   // (type @ to mention a project file; + attaches anything)
   // A chat from another workspace: read it here; to go on, open its folder or continue it here.
   const visitBar = el("div", { class: "visit hidden" });
   const body = el("div", { class: "body" }, listEl, historyEl, localEl, jumpBtn);
@@ -1417,6 +1425,7 @@ window.KURAL_CHAT = function (app, port) {
       if (e.key === "Escape") { e.preventDefault(); closePopup(); return; }
     }
     if (e.key === "Escape" && voice.escape()) { e.preventDefault(); e.stopPropagation(); return; }   // (a recording first)
+    if (e.key === "Escape" && voiceMode.escape()) { e.preventDefault(); e.stopPropagation(); return; }   // (then voice mode)
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); }
     else if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); document.execCommand("insertText", false, "\n"); requestAnimationFrame(caretIntoView); }
     else if (e.key === "Escape" && S.tab && S.tab.status !== "idle") post({ type: "stop", tabId: S.tab.id });
@@ -1902,7 +1911,7 @@ ${d.system}` : ""}`,
         break;
       case "setupReady": S.notReady = !m.ready; S.claudeReady = m.claudeReady !== false; if (m.clis) S.clis = m.clis; renderAll(); if (S.menu) openMenu.refresh(); break;
       case "showLocal": openLocal(); break;
-      case "full": listen.onFull(m.tab && m.tab.id); S.tab = m.tab; renderAll(); renderEditBar(); enhanceTab(m.tab && m.tab.id); renderEnhance(); voice.tabChanged(); if (S.menu) closeMenu(); if (S.focusNext) { S.focusNext = false; input.focus(); } break;
+      case "full": listen.onFull(m.tab && m.tab.id); S.tab = m.tab; renderAll(); renderEditBar(); enhanceTab(m.tab && m.tab.id); renderEnhance(); voice.tabChanged(); voiceMode.tabChanged(); if (S.menu) closeMenu(); if (S.focusNext) { S.focusNext = false; input.focus(); } break;
       case "openLocal": closeMenu(); openLocal(); break;
       // Auto mode, a big task: "Use 3 agents?" for 15 s above the box; no answer = one agent.
       case "history": S.history = m.items; S.hereName = m.here || ""; renderHistory(); break;
@@ -1993,6 +2002,8 @@ ${d.system}` : ""}`,
       case "voiceState": voice.onState(m); break;
       case "listenState": case "listenAudio": case "listenEnd": listen.onMessage(m); break;
       case "voiceToggle": voice.toggle(); break;
+      case "voiceMode": voiceMode.onHost(m); break;
+      case "voiceModeToggle": voiceMode.toggle(); break;
       case "slash": S.slash[m.tabId] = m.slash; if (S.popup && S.popup.kind === "slash" && S.tab && S.tab.id === m.tabId) renderPopup(); break;
       case "attached": S.attachments.push(...m.items); renderChips(); input.focus(); break;
       case "userAttachments": if (mine) {

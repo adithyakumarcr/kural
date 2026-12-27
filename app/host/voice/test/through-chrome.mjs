@@ -1,0 +1,18 @@
+// Short phrases said by the ten voices, as Kural really gets them: through Chrome's microphone with its automatic gain, noise and echo
+// filters, which make the beginning much louder. Uses the page's own mic.js. No sound card is touched: a file is the microphone.
+//   node app/host/voice/test/through-chrome.mjs <folder with .wav> <folder for the 16 kHz recordings>      (measure.py phrases makes and judges them)
+import fs from "node:fs"; import http from "node:http"; import os from "node:os"; import path from "node:path"; import { spawn } from "node:child_process";
+const [from, to] = process.argv.slice(2), ui = path.join(import.meta.dirname, "../../../ui/src/voice"), CHROME = process.env.KURAL_CHROME || "/usr/bin/google-chrome", l = fs.readdirSync(from).filter((f) => f.endsWith(".wav") && !fs.existsSync(path.join(to, f))); fs.mkdirSync(to, { recursive: true });
+const PAGE = `<script type="module">import { createMic } from "/mic.js"; const [name, ms] = location.hash.slice(1).split(","), got = []; const m = createMic({ module: async () => "/pcm.worklet.js" });
+try { await m.warm(); const o = await m.open({ onPiece: (p) => got.push(p) }); await new Promise((r) => setTimeout(r, +ms)); await o.close(); await fetch("/save/" + name, { method: "POST", body: new Blob(got) }); } catch (e) { await fetch("/bad/" + name, { method: "POST", body: String(e.why || e) }); }</script>`;
+const wait = new Map(), server = http.createServer((q, r) => {
+  if (q.method === "POST") { const [, what, name] = q.url.split("/"), b = []; q.on("data", (d) => b.push(d)); q.on("end", () => { r.end(); wait.get(name)?.(what === "save" ? Buffer.concat(b) : null, String(Buffer.concat(b))); }); return; }
+  const f = { "/mic.js": "mic.js", "/pcm.worklet.js": "pcm.worklet.js" }[q.url]; r.setHeader("Content-Type", f ? "text/javascript" : "text/html"); r.end(f ? fs.readFileSync(path.join(ui, f)) : PAGE);
+}); await new Promise((r) => server.listen(0, "127.0.0.1", r));
+function save(file, pcm) { const h = Buffer.alloc(44); h.write("RIFF", 0); h.writeUInt32LE(36 + pcm.length, 4); h.write("WAVEfmt ", 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(16000, 24); h.writeUInt32LE(32000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write("data", 36); h.writeUInt32LE(pcm.length, 40); fs.writeFileSync(file, Buffer.concat([h, pcm])); }
+async function one(f) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kural-chrome-")), b = fs.readFileSync(path.join(from, f)), ms = Math.round(((b.length - 44) / b.readUInt32LE(28)) * 1000), env = { PATH: process.env.PATH, HOME: dir, XDG_RUNTIME_DIR: dir, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nowhere" };
+  const p = spawn(CHROME, ["--headless=new", "--no-first-run", "--mute-audio", `--user-data-dir=${dir}/p`, "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${path.resolve(from, f)}%noloop`, `http://127.0.0.1:${server.address().port}/#${f},${ms}`], { env, stdio: "ignore", detached: true });
+  const pcm = await new Promise((r) => { const t = setTimeout(() => r(null), 25000); wait.set(f, (x, why) => { clearTimeout(t); if (!x) console.log(f, why); r(x); }); }); try { process.kill(-p.pid, "SIGKILL"); } catch { /* gone */ } await new Promise((r) => setTimeout(r, 200)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); if (pcm?.length) save(path.join(to, f), pcm); else console.log(f, "nothing recorded");
+}
+await Promise.all([0, 1, 2, 3, 4].map(async () => { while (l.length) await one(l.shift()); })); server.close(); console.log(fs.readdirSync(to).length, "recordings");

@@ -1,5 +1,11 @@
 # Kural Code Editor — notes for Codex
 
+## Kural 2.0: start here
+
+This branch (`feat/2.0`) is for Kural 2.0. **The document for 2.0 is [docs/2.0/README.md](docs/2.0/README.md).** Read it first and start from there:
+what we build, which file wins, who does what, the steps, and the rules that don't bend.
+Everything below this section describes Kural 1.x, the code that is in this repository today. For 2.0, `docs/2.0/` wins.
+
 Kural Code Editor (by Adithya Chinnakkonda; formerly ClaudeX) is VSCodium rebranded, plus a built-in extension (`extension/`) with
 an AI assistant. Providers (lib/ai/index.js `PROVIDERS`): **Codex** (the user's own `Codex` CLI, headless, with its
 login: no API key), **Google Gemini** (Google's Antigravity CLI `agy`, the user's Google account; provider id `agy`),

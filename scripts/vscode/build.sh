@@ -43,14 +43,15 @@ fi
 SRC="$(cd "${VSCODE_SRC:-build/vscode-src}" 2>/dev/null && pwd)" || { echo "No source in build/vscode-src: run scripts/vscode/fetch.sh first." >&2; exit 1; }
 [ -f "$SRC/.kural-source-stamp" ] || { echo "$SRC is not finished (no stamp): run scripts/vscode/fetch.sh again." >&2; exit 1; }
 TAG="$(lock_get vscodium_tag)"
-OUT="$KURAL_ROOT/build/vscode-out/$PLATFORM"
+OUTDIR="${VSCODE_OUT:-$KURAL_ROOT/build/vscode-out}"      # (VSCODE_SRC and VSCODE_OUT: scripts/app/build.sh with another source)
+OUT="$OUTDIR/$PLATFORM"
 die() { echo "Error: $*" >&2; exit 1; }
 START=$(date +%s)
 # sha256 of stdin: sha256sum on Linux, shasum on a Mac (an Ubuntu without Perl's shasum works too)
 hash() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'; else shasum -a 256 | awk '{print $1}'; fi; }
 
 # Same source and same script as the app in build/vscode-out/<platform> was made from: nothing to compile again.
-BUILD_STAMP="$KURAL_ROOT/build/vscode-out/$PLATFORM.stamp"
+BUILD_STAMP="$OUTDIR/$PLATFORM.stamp"
 want_build="$( { cat "$SRC/.kural-source-stamp" "$0"; echo "$PLATFORM"; } | hash)"
 if [ -d "$OUT" ] && [ "$(cat "$BUILD_STAMP" 2>/dev/null || true)" = "$want_build" ]; then
   echo "$OUT is up to date (same source and build.sh): not building again."; exit 0
@@ -136,7 +137,9 @@ else
   RG=node_modules/@vscode/ripgrep/bin/rg
   [ -x "$RG" ] || RG=node_modules/@vscode/ripgrep/bin/rg.exe
   if sed --version >/dev/null 2>&1; then SEDI=(sed -i -E); else SEDI=(sed -i '' -E); fi
-  { if [ -x "$RG" ]; then "$RG" --no-ignore --path-separator / -l '\.data\.microsoft\.com' . || true
+  # (Git Bash makes a folder's path of a lone "/": there it is "//", as VSCodium writes it)
+  SLASH=/; if [ "$PLATFORM" = win32-x64 ]; then SLASH=//; fi
+  { if [ -x "$RG" ]; then "$RG" --no-ignore --path-separator="$SLASH" -l '\.data\.microsoft\.com' . || true
     else grep -rlE --exclude-dir=.git '\.data\.microsoft\.com' . || true; fi; } \
     | while IFS= read -r f; do "${SEDI[@]}" 's|//[^/]+\.data\.microsoft\.com|//0.0.0.0|g' "$f"; done
   echo "$want" > "$NPM_STAMP"
@@ -150,7 +153,7 @@ if [ "$PLATFORM" != win32-x64 ]; then   # (a Windows file; VSCodium removes it o
 fi
 npm run copy-policy-dto --prefix build
 node build/lib/policies/policyGenerator.ts build/lib/policies/policyData.jsonc "$POLICY"
-npm run gulp "vscode-$PLATFORM-min-packing"
+CI=1 npm run gulp "vscode-$PLATFORM-min-packing"   # CI: the source maps stay out of node_modules.asar (36 MB), where nothing takes them out later
 
 # gulp writes to VSCode-<platform> beside the source folder
 BUILT="$(dirname "$SRC")/VSCode-$PLATFORM"
@@ -164,6 +167,6 @@ fi
 if [ "$PLATFORM" = win32-x64 ]; then
   [ -f "$BUILT/VSCodium.exe" ] && [ -f "$BUILT/resources/app/package.json" ] || die "$BUILT has no VSCodium.exe and resources/app"
 fi
-rm -rf "$OUT" && mkdir -p "$(dirname "$OUT")" && mv "$BUILT" "$OUT"
+rm -rf "$OUT" && mkdir -p "$(dirname "$OUT")" && move "$BUILT" "$OUT"
 echo "$want_build" > "$BUILD_STAMP"
 echo "Built $PLATFORM in $(( ($(date +%s) - START) / 60 )) min: $OUT ($(du -sh "$OUT" | awk '{print $1}'))"

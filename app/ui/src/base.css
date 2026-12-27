@@ -1,0 +1,7 @@
+/* What the frame needs from the page. Where the editor or the preview stands, the page is see-through: the root says so with
+   .see (set by App.vue) and only the panes paint. */
+html.see,html.see body,html.see #app,html.see .win,html.see .main:not(.btn){background:transparent}
+.drag{-webkit-app-region:drag;app-region:drag}
+.drag :is(button,input,a,[role=button],.menu,.ptab),.menu,.dlg{-webkit-app-region:no-drag;app-region:no-drag}
+/* a pane with a hole for a native view paints only its head */
+html.see .pane:has(.hole),html.see .code:has(.hole:not(.off)){background:transparent}html.see .pane:has(.hole)>.head{background:var(--work)}

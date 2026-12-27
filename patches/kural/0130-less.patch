@@ -1,0 +1,267 @@
+diff --git a/src/vs/platform/actions/common/actions.ts b/src/vs/platform/actions/common/actions.ts
+--- a/src/vs/platform/actions/common/actions.ts
++++ b/src/vs/platform/actions/common/actions.ts
+@@ -6,6 +6,7 @@
+ import { IAction, SubmenuAction } from '../../../base/common/actions.js';
+ import { Event, MicrotaskEmitter } from '../../../base/common/event.js';
+ import { DisposableStore, dispose, IDisposable, markAsSingleton, toDisposable } from '../../../base/common/lifecycle.js';
++import { kuralGone, kuralGoneMenu } from '../../kural/common/gone.js';
+ import { LinkedList } from '../../../base/common/linkedList.js';
+ import { ThemeIcon } from '../../../base/common/themables.js';
+ import { ICommandAction, ICommandActionTitle, Icon, ILocalizedString } from '../../action/common/action.js';
+@@ -540,7 +541,7 @@ export const MenuRegistry: IMenuRegistry = new class implements IMenuRegistry {
+ 			// all commands by default
+ 			this._appendImplicitItems(result);
+ 		}
+-		return result;
++		return result.filter(item => !(isIMenuItem(item) ? kuralGone(item.command.id) : kuralGoneMenu(item.submenu.id))); // not in Kural
+ 	}
+ 
+ 	private _appendImplicitItems(result: Array<IMenuItem | ISubmenuItem>) {
+diff --git a/src/vs/platform/dialogs/electron-browser/dialog.ts b/src/vs/platform/dialogs/electron-browser/dialog.ts
+--- a/src/vs/platform/dialogs/electron-browser/dialog.ts
++++ b/src/vs/platform/dialogs/electron-browser/dialog.ts
+@@ -15,6 +15,12 @@ function formatCopilotVersion(version: string | undefined): string {
+ }
+ 
+ export function createNativeAboutDialogDetails(productService: IProductService, osProps: IOSProperties): { title: string; details: string; detailsToCopy: string } {
++	const kural = (productService as { kural?: { version: string; commit: string } }).kural, editor = `Editor: VS Code ${productService.version.split('.').slice(0, 2).join('.')}`;
++	if (kural) { // written by scripts/app/package.py
++		const own = `${kural.version}${kural.commit ? `, ${kural.commit}` : ''}`;
++		return { title: `Kural ${kural.version.split('.').slice(0, 2).join('.')}`, details: `${own}\n\n${editor}`, detailsToCopy: `Kural ${own}\n${editor} (${productService.version})\nElectron: ${process.versions['electron']}\nOS: ${osProps.type} ${osProps.arch} ${osProps.release}` };
++	}
++
+ 	let version = productService.version;
+ 	if (productService.target) {
+ 		version = `${version} (${productService.target} setup)`;
+diff --git a/src/vs/platform/keybinding/common/keybindingsRegistry.ts b/src/vs/platform/keybinding/common/keybindingsRegistry.ts
+--- a/src/vs/platform/keybinding/common/keybindingsRegistry.ts
++++ b/src/vs/platform/keybinding/common/keybindingsRegistry.ts
+@@ -8,7 +8,8 @@ import { OperatingSystem, OS } from '../../../base/common/platform.js';
+ import { CommandsRegistry, ICommandHandler, ICommandMetadata } from '../../commands/common/commands.js';
+ import { ContextKeyExpression } from '../../contextkey/common/contextkey.js';
+ import { Registry } from '../../registry/common/platform.js';
+-import { combinedDisposable, DisposableStore, IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
++import { kuralGone } from '../../kural/common/gone.js';
++import { combinedDisposable, Disposable, DisposableStore, IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+ import { LinkedList } from '../../../base/common/linkedList.js';
+ 
+ export interface IKeybindingItem {
+@@ -179,6 +180,7 @@ class KeybindingsRegistryImpl implements IKeybindingsRegistry {
+ 	}
+ 
+ 	private _registerDefaultKeybinding(keybinding: Keybinding, commandId: string, commandArgs: any, weight1: number, weight2: number, when: ContextKeyExpression | null | undefined): IDisposable {
++		if (kuralGone(commandId)) { return Disposable.None; } // not in Kural
+ 		const remove = this._coreKeybindings.push({
+ 			keybinding: keybinding,
+ 			command: commandId,
+diff --git a/src/vs/platform/kural/common/gone.ts b/src/vs/platform/kural/common/gone.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/platform/kural/common/gone.ts
+@@ -0,0 +1,24 @@
++/*---------------------------------------------------------------------------------------------
++ *  What VS Code offers and Kural doesn't: not in a menu, not in the palette, without keys. The commands are still there, for extensions.
++ *--------------------------------------------------------------------------------------------*/
++
++const COMMANDS = new Set([
++	// Kural is one window, and it closes with its own questions
++	'workbench.action.closeWindow', 'workbench.action.closeOtherWindows', 'workbench.action.newWindow', 'workbench.action.switchWindow', 'workbench.action.quickSwitchWindow',
++	'workbench.action.duplicateWorkspaceInNewWindow', 'workbench.action.openWorkspaceInNewWindow', 'workbench.action.files.showOpenedFileInNewWindow', 'workbench.profiles.actions.newWindowWithProfile', 'workbench.profiles.actions.createTemporaryProfile',
++	'workbench.action.moveEditorToNewWindow', 'workbench.action.copyEditorToNewWindow', 'workbench.action.moveEditorGroupToNewWindow', 'workbench.action.copyEditorGroupToNewWindow',
++	'workbench.action.newEmptyEditorWindow', 'workbench.action.restoreEditorsToMainWindow', 'workbench.action.terminal.moveIntoNewWindow', 'workbench.action.terminal.newInNewWindow',
++	'workbench.trust.configure',
++	// the zoom is of the whole window, Kural's page too: its keys and Settings, Colours and themes do it
++	'workbench.action.zoomIn', 'workbench.action.zoomOut', 'workbench.action.zoomReset',
++	// what is in a project is decided on its page
++	'workbench.action.closeFolder', 'workbench.action.saveWorkspaceAs',
++	// the makers' introductions to VS Code
++	'workbench.action.openWalkthrough', 'welcome.showAllWalkthroughs', 'workbench.action.showInteractivePlayground', 'workbench.action.getStartedWithAccessibilityFeatures',
++]);
++const SUBMENUS = new Set(['OpenProfile']); // New Window with Profile
++
++export const kuralGone = (command: string): boolean => COMMANDS.has(command);
++export const kuralGoneMenu = (submenu: string): boolean => SUBMENUS.has(submenu);
++/** Settings of the chat that is switched off (chat.disableAIFeatures), and of the trust Kural asks for: the Settings editor doesn't show them. */
++export const kuralGoneSetting = (key: string): boolean => /chat|copilot|dictation|^(agents?|sessions|mcp)\.|^security\.workspace\.trust\.(enabled|startupPrompt|emptyWindow)$/i.test(key);
+diff --git a/src/vs/workbench/browser/actions/developerActions.ts b/src/vs/workbench/browser/actions/developerActions.ts
+--- a/src/vs/workbench/browser/actions/developerActions.ts
++++ b/src/vs/workbench/browser/actions/developerActions.ts
+@@ -1396,7 +1396,7 @@ class SyncAccountPolicyAction extends Action2 {
+ 			id: 'workbench.action.syncAccountPolicy',
+ 			title: localize2('syncAccountPolicy', 'Sync Account Policy'),
+ 			category: Categories.Developer,
+-			f1: true
++			f1: false /* Kural has no such accounts */
+ 		});
+ 	}
+ 
+diff --git a/src/vs/workbench/browser/actions/workspaceActions.ts b/src/vs/workbench/browser/actions/workspaceActions.ts
+--- a/src/vs/workbench/browser/actions/workspaceActions.ts
++++ b/src/vs/workbench/browser/actions/workspaceActions.ts
+@@ -219,7 +219,7 @@ export class AddRootFolderAction extends Action2 {
+ 			id: AddRootFolderAction.ID,
+ 			title: ADD_ROOT_FOLDER_LABEL,
+ 			category: workspacesCategory,
+-			f1: true,
++			f1: false, // Kural: the folders of a project are chosen on its page, not in the editor
+ 			precondition: ContextKeyExpr.and(ContextKeyExpr.or(EnterMultiRootWorkspaceSupportContext, WorkbenchStateContext.isEqualTo('workspace')), IsSessionsWindowContext.negate())
+ 		});
+ 	}
+@@ -240,7 +240,7 @@ export class RemoveRootFolderAction extends Action2 {
+ 			id: RemoveRootFolderAction.ID,
+ 			title: localize2('globalRemoveFolderFromWorkspace', 'Remove Folder from Workspace...'),
+ 			category: workspacesCategory,
+-			f1: true,
++			f1: false, // Kural: see AddRootFolderAction
+ 			precondition: ContextKeyExpr.and(WorkspaceFolderCountContext.notEqualsTo('0'), ContextKeyExpr.or(EnterMultiRootWorkspaceSupportContext, WorkbenchStateContext.isEqualTo('workspace')), IsSessionsWindowContext.negate())
+ 		});
+ 	}
+@@ -392,7 +392,7 @@ MenuRegistry.appendMenuItem(MenuId.MenubarFileMenu, {
+ 		id: ADD_ROOT_FOLDER_COMMAND_ID,
+ 		title: localize({ key: 'miAddFolderToWorkspace', comment: ['&& denotes a mnemonic'] }, "A&&dd Folder to Workspace...")
+ 	},
+-	when: ContextKeyExpr.and(ContextKeyExpr.or(EnterMultiRootWorkspaceSupportContext, WorkbenchStateContext.isEqualTo('workspace')), IsSessionsWindowContext.negate()),
++	when: ContextKeyExpr.false(), // Kural: see AddRootFolderAction
+ 	order: 1
+ });
+ 
+diff --git a/src/vs/workbench/browser/parts/compositeBar.ts b/src/vs/workbench/browser/parts/compositeBar.ts
+--- a/src/vs/workbench/browser/parts/compositeBar.ts
++++ b/src/vs/workbench/browser/parts/compositeBar.ts
+@@ -527,6 +527,7 @@ export class CompositeBar extends Widget implements ICompositeBar {
+ 		let compositesToShow = this.model.visibleItems.filter(item =>
+ 			item.pinned
+ 			|| (this.model.activeItem && this.model.activeItem.id === item.id) /* Show the active composite even if it is not pinned */
++			|| (KURAL_QUIET.includes(item.id) && item.activityAction.activities.length > 0) // Kural: a debug session runs
+ 		).map(item => item.id);
+ 
+ 		// Ensure we are not showing more composites than we have height for
+@@ -693,6 +694,9 @@ interface ICompositeBarModelItem extends ICompositeBarItem {
+ 	readonly activity: IActivity[];
+ }
+ 
++/** Kural: views that show their tab only while they are open (F5, the palette, an extension's output), until he pins them with a right click. */
++export const KURAL_QUIET = ['workbench.view.debug', 'workbench.panel.repl', 'workbench.panel.output', '~remote.forwardedPortsContainer'];
++
+ class CompositeBarModel {
+ 
+ 	private _items: ICompositeBarModelItem[] = [];
+@@ -757,7 +761,7 @@ class CompositeBarModel {
+ 
+ 			return changed;
+ 		} else {
+-			const item = this.createCompositeBarItem(id, name, order, true, true);
++			const item = this.createCompositeBarItem(id, name, order, !KURAL_QUIET.includes(id), true); // Kural: see above
+ 			if (!isUndefinedOrNull(requestedIndex)) {
+ 				let index = 0;
+ 				let rIndex = requestedIndex;
+diff --git a/src/vs/workbench/browser/parts/editor/editorParts.ts b/src/vs/workbench/browser/parts/editor/editorParts.ts
+--- a/src/vs/workbench/browser/parts/editor/editorParts.ts
++++ b/src/vs/workbench/browser/parts/editor/editorParts.ts
+@@ -161,7 +161,10 @@ export class EditorParts extends MultiWindowParts<EditorPart, IEditorPartsMement
+ 	private readonly _onDidCreateAuxiliaryEditorPart = this._register(new Emitter<IAuxiliaryEditorPart>());
+ 	readonly onDidCreateAuxiliaryEditorPart = this._onDidCreateAuxiliaryEditorPart.event;
+ 
++	private readonly kuralWindows: boolean = false; // Kural
+ 	async createAuxiliaryEditorPart(options?: IAuxiliaryEditorPartOpenOptions): Promise<IAuxiliaryEditorPart> {
++		if (!this.kuralWindows) { return this.mainPart as unknown as IAuxiliaryEditorPart; } // Kural is one window: what wants one of its own opens in the editor
++
+ 		const { part, instantiationService, disposables } = await this.instantiationService.createInstance(AuxiliaryEditorPart, this).create(this.getGroupsLabel(this._parts.size), options);
+ 
+ 		// Keep instantiation service
+diff --git a/src/vs/workbench/browser/parts/paneCompositeBar.ts b/src/vs/workbench/browser/parts/paneCompositeBar.ts
+--- a/src/vs/workbench/browser/parts/paneCompositeBar.ts
++++ b/src/vs/workbench/browser/parts/paneCompositeBar.ts
+@@ -10,7 +10,7 @@ import { IWorkbenchLayoutService, Parts } from '../../services/layout/browser/la
+ import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
+ import { IDisposable, DisposableStore, Disposable, DisposableMap, combinedDisposable } from '../../../base/common/lifecycle.js';
+ import { IColorTheme } from '../../../platform/theme/common/themeService.js';
+-import { CompositeBar, ICompositeBarItem, CompositeDragAndDrop } from './compositeBar.js';
++import { KURAL_QUIET, CompositeBar, ICompositeBarItem, CompositeDragAndDrop } from './compositeBar.js';
+ import { Dimension, isMouseEvent } from '../../../base/browser/dom.js';
+ import { createCSSRule } from '../../../base/browser/domStylesheets.js';
+ import { asCSSUrl } from '../../../base/browser/cssValue.js';
+@@ -221,6 +221,11 @@ export class PaneCompositeBar extends Disposable {
+ 		this._register(this.viewDescriptorService.onDidChangeViewContainers(({ added, removed }) => this.onDidChangeViewContainers(added, removed)));
+ 		this._register(this.viewDescriptorService.onDidChangeContainerLocation(({ viewContainer, from, to }) => this.onDidChangeViewContainerLocation(viewContainer, from, to)));
+ 
++		// Kural: a quiet view shows while it has a badge (Run and Debug: while a session runs); its action hears of the badge first
++		this._register(this.instantiationService.invokeFunction(accessor => accessor.get(IActivityService)).onDidChangeActivity(changed => {
++			if (!isString(changed) && KURAL_QUIET.includes(changed.id)) { queueMicrotask(() => this._store.isDisposed || this.compositeBar.recomputeSizes()); }
++		}));
++
+ 		// View Container Visibility Changes
+ 		this._register(this.paneCompositePart.onDidPaneCompositeOpen(e => this.onDidChangeViewContainerVisibility(e.getId(), true)));
+ 		this._register(this.paneCompositePart.onDidPaneCompositeClose(e => this.onDidChangeViewContainerVisibility(e.getId(), false)));
+@@ -341,7 +346,7 @@ export class PaneCompositeBar extends Disposable {
+ 
+ 			// Pin it by default if it is new
+ 			const cachedViewContainer = this.cachedViewContainers.filter(({ id }) => id === viewContainer.id)[0];
+-			if (!cachedViewContainer) {
++			if (!cachedViewContainer && !KURAL_QUIET.includes(viewContainer.id)) { // Kural: not there until they are needed
+ 				this.compositeBar.pin(viewContainer.id);
+ 			}
+ 
+@@ -563,7 +568,7 @@ export class PaneCompositeBar extends Disposable {
+ 						id: viewContainer.id,
+ 						name: typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.value,
+ 						order: viewContainer.order,
+-						pinned: true,
++						pinned: !KURAL_QUIET.includes(viewContainer.id), // Kural: not there until they are needed
+ 						visible: !this.shouldBeHidden(viewContainer),
+ 					});
+ 				}
+diff --git a/src/vs/workbench/contrib/files/browser/fileActions.contribution.ts b/src/vs/workbench/contrib/files/browser/fileActions.contribution.ts
+--- a/src/vs/workbench/contrib/files/browser/fileActions.contribution.ts
++++ b/src/vs/workbench/contrib/files/browser/fileActions.contribution.ts
+@@ -621,7 +621,7 @@ MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
+ 		id: ADD_ROOT_FOLDER_COMMAND_ID,
+ 		title: ADD_ROOT_FOLDER_LABEL,
+ 	},
+-	when: ContextKeyExpr.and(ExplorerRootContext, ContextKeyExpr.or(EnterMultiRootWorkspaceSupportContext, WorkbenchStateContext.isEqualTo('workspace')))
++	when: ContextKeyExpr.and(ContextKeyExpr.false() /* Kural: the folders of a project are chosen on its page, not in the editor */, ExplorerRootContext, ContextKeyExpr.or(EnterMultiRootWorkspaceSupportContext, WorkbenchStateContext.isEqualTo('workspace')))
+ });
+ 
+ MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
+@@ -631,7 +631,7 @@ MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
+ 		id: REMOVE_ROOT_FOLDER_COMMAND_ID,
+ 		title: REMOVE_ROOT_FOLDER_LABEL,
+ 	},
+-	when: ContextKeyExpr.and(ExplorerRootContext, ExplorerFolderContext, ContextKeyExpr.and(WorkspaceFolderCountContext.notEqualsTo('0'), ContextKeyExpr.or(EnterMultiRootWorkspaceSupportContext, WorkbenchStateContext.isEqualTo('workspace'))))
++	when: ContextKeyExpr.and(ContextKeyExpr.false() /* Kural: the same */, ExplorerRootContext, ExplorerFolderContext, ContextKeyExpr.and(WorkspaceFolderCountContext.notEqualsTo('0'), ContextKeyExpr.or(EnterMultiRootWorkspaceSupportContext, WorkbenchStateContext.isEqualTo('workspace'))))
+ });
+ 
+ MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
+diff --git a/src/vs/workbench/contrib/update/browser/update.contribution.ts b/src/vs/workbench/contrib/update/browser/update.contribution.ts
+--- a/src/vs/workbench/contrib/update/browser/update.contribution.ts
++++ b/src/vs/workbench/contrib/update/browser/update.contribution.ts
+@@ -256,7 +256,7 @@ registerAction2(class ShowUpdateInfoAction extends Action2 {
+ 			id: 'update.showUpdateInfo',
+ 			title: localize2('showUpdateInfo', "Show Update Info"),
+ 			category: Categories.Developer,
+-			f1: true,
++			f1: false, // Kural: a tool of the makers of VS Code
+ 			precondition: IsWebContext.negate(),
+ 		});
+ 	}
+diff --git a/src/vs/workbench/services/preferences/common/preferencesModels.ts b/src/vs/workbench/services/preferences/common/preferencesModels.ts
+--- a/src/vs/workbench/services/preferences/common/preferencesModels.ts
++++ b/src/vs/workbench/services/preferences/common/preferencesModels.ts
+@@ -18,6 +18,7 @@ import * as nls from '../../../../nls.js';
+ import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+ import { ConfigurationDefaultValueSource, ConfigurationScope, Extensions, IConfigurationNode, IConfigurationRegistry, IRegisteredConfigurationPropertySchema, OVERRIDE_PROPERTY_REGEX } from '../../../../platform/configuration/common/configurationRegistry.js';
+ import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
++import { kuralGoneSetting } from '../../../../platform/kural/common/gone.js';
+ import { Registry } from '../../../../platform/registry/common/platform.js';
+ import { EditorModel } from '../../../common/editor/editorModel.js';
+ import { IFilterResult, IGroupFilter, IKeybindingsEditorModel, ISearchResultGroup, ISetting, ISettingMatch, ISettingMatcher, ISettingsEditorModel, ISettingsGroup, SettingMatchType } from './preferences.js';
+@@ -516,6 +517,8 @@ export class DefaultSettings extends Disposable {
+ 			}
+ 		}
+ 
++		for (const key of Object.keys(allConfigurations)) { if (kuralGoneSetting(key)) { delete allConfigurations[key]; } } // not in Kural
++
+ 		const groups = this.removeEmptySettingsGroups(this.parseProperties(allConfigurations).sort(this.compareGroups));
+ 		return this.sortGroups(groups);
+ 	}

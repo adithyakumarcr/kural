@@ -1,0 +1,349 @@
+# Builds, tries and releases Kural 2 from source on three systems. (build.yml is Kural 1.x: its v1.* tags only.)
+#
+#   Pull request, or by hand:    everything but the release. The programs and pictures of them are in the run's "Artifacts".
+#   A branch release-2.*:        the same as for a pull request.
+#   A tag like v2.0.0-alpha.5:   the same, then ONE GitHub release (with "-": a pre-release) with
+#       kural_<ver>+<vs code>_amd64.deb       Ubuntu 22.04 and 24.04 (x64)     installed and tried on both
+#       Kural-<ver>-macos-arm64.zip / .dmg    a Mac with Apple Silicon         tried from the .dmg
+#       Kural-<ver>-windows-x64-setup.exe     Windows 10/11                    installed over an older one, tried, removed
+#       SHA256SUMS and .sig, and what is inside each (kural-*.cdx.json)
+#   "Tried" is scripts/app/start-check.js: a window with Kural's page, a folder opened, a sentence sent, an answer (from a
+#   stand-in for Claude), the editor, and closing.
+#
+# The tag must be app/package.json's version, and on main.
+name: Build Kural 2
+
+on:
+  push:
+    tags: ["v2.*"]
+    branches: ["release-2.*"]      # builds and tries it before the pull request; it never releases
+  pull_request:
+  workflow_dispatch:
+
+# Read-only; only the release job gets more (below). No build job sees a secret.
+permissions:
+  contents: read
+
+concurrency:
+  group: build-2-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GIT_EDITOR: "true"      # a test rebases, and a runner has no terminal
+
+jobs:
+  # ---------- some minutes: what would otherwise waste an hour ----------
+  first:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }   # full history: is the tag on main?
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - name: The tag is on main and is the version of app/package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main. Merge the pull request first, then tag main."; exit 1; }
+          want="$(node -p 'require("./app/package.json").version')"
+          [ "${GITHUB_REF_NAME#v}" = "$want" ] || { echo "::error::$GITHUB_REF_NAME is not the version in app/package.json ($want)"; exit 1; }
+          notes="$(./scripts/release-notes.sh "$want")"      # (not a pipe into grep -q: that ends the script half way, and counts as a failure)
+          grep -q "^## What's new" <<< "$notes" || { echo "::error::RELEASE_NOTES.md has no \"What's new in $want\""; exit 1; }
+      - name: The scripts can be read by bash, and by the old one of a Mac as far as can be seen here
+        run: |
+          for f in scripts/app/*.sh scripts/vscode/*.sh scripts/release-notes.sh extension/lib/mac-swap.sh; do bash -n "$f"; done
+          if grep -nE '\$\{[A-Za-z_]+(,,|\^\^)|mapfile|readarray|declare -A' scripts/app/*.sh scripts/vscode/*.sh; then echo "::error::bash 3.2 doesn't know this"; exit 1; fi
+      - name: Kural's patches fit a fresh VS Code, for each system
+        run: |
+          for os in linux osx windows; do KURAL_OS=$os scripts/vscode/fetch.sh "$RUNNER_TEMP/vscode-$os"; KURAL_VSCODE="$RUNNER_TEMP/vscode-$os" scripts/app/patches.sh --check; done
+      - name: Packaging, updates and signing
+        run: |
+          node --test scripts/app/test/package.test.js scripts/app/test/install-mac.test.js scripts/app/test/release.test.js
+          for t in electron-runtime sbom release-verify audit-release mac-swap install-deb; do node "test/$t.test.js"; done
+
+  # ---------- Kural's own tests ----------
+  test:
+    needs: first
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # The tests were written on Linux. On Windows they inform only, until they have run there and were looked through.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - name: ripgrep (the finished program has VS Code's)
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep ;;
+            macOS) command -v rg || brew install -q ripgrep ;;
+            Windows) command -v rg || choco install ripgrep -y --no-progress ;;
+          esac
+      - name: A name for git (some tests commit)
+        run: git config --global user.name test && git config --global user.email test@example.com
+      - working-directory: app
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm test
+
+  # ---------- Ubuntu ----------
+  linux:
+    needs: first
+    runs-on: ubuntu-22.04        # what is compiled here needs this system's glibc or a newer one: runs on 22.04 and 24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: What VS Code's native parts are built with
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential pkg-config libx11-dev libxkbfile-dev libsecret-1-dev libkrb5-dev python3-pil      # (python3-pil: make-deb.sh makes the icon in eight sizes)
+      - name: VS Code's source with Kural's patches
+        run: scripts/app/told.sh scripts/vscode/fetch.sh
+      - name: Build
+        run: scripts/app/told.sh scripts/app/build.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # VS Code's npm ci asks GitHub for ripgrep; without a token GitHub often says 403. It can only read
+      - name: Pack
+        run: scripts/app/told.sh scripts/app/make-deb.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: |
+            build/packages/kural_*_amd64.deb
+            build/packages/kural-*-linux-x64.cdx.json
+          if-no-files-found: error
+
+  linux-check:
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: linux, path: dist }
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y ./dist/kural_*_amd64.deb xvfb dbus-x11
+          kural --version
+          ELECTRON_RUN_AS_NODE=1 /usr/share/kural/kural -e 'const assert=require("assert"),r=require("/usr/share/kural/resources/app/package.json").kuralRuntime;assert.equal(process.versions.electron,r.version);assert.equal(process.versions.modules,r.abi);console.log(r)'
+      - name: Try it, with its sandbox
+        run: xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- scripts/app/told.sh node scripts/app/start-check.js /usr/share/kural/kural-2 "$RUNNER_TEMP/k"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "picture-${{ matrix.os }}", path: "${{ runner.temp }}/k/*.png", if-no-files-found: ignore }
+
+  # ---------- Mac (Apple Silicon) ----------
+  macos:
+    needs: first
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0   # for the start check; the build takes VS Code's own
+        with: { node-version: 24 }
+      - name: VS Code's source with Kural's patches
+        run: /bin/bash scripts/vscode/fetch.sh
+      - name: Build and sign (ad hoc), with the Mac's own old bash
+        run: /bin/bash scripts/app/build.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # (as on Ubuntu)
+      - name: Pack
+        run: scripts/app/told.sh /bin/bash scripts/app/make-mac.sh
+      - name: Try the app out of the .dmg
+        run: |
+          MP=/tmp/kural-dmg; APP="$RUNNER_TEMP/Kural.app"
+          hdiutil attach -nobrowse -mountpoint "$MP" build/packages/*.dmg
+          ditto "$MP/Kural.app" "$APP"
+          for i in 1 2 3; do hdiutil detach "$MP" && break; sleep $((i * 2)); done      # (a runner often says "busy" at first)
+          codesign --verify --deep --strict "$APP"
+          "$APP/Contents/Resources/app/bin/kural" --version
+          APP="$APP" ELECTRON_RUN_AS_NODE=1 "$APP/Contents/MacOS/Kural" -e 'const assert=require("assert"),r=require(process.env.APP+"/Contents/Resources/app/package.json").kuralRuntime;assert.equal(process.versions.electron,r.version);assert.equal(process.versions.modules,r.abi);console.log(r)'
+          scripts/app/told.sh node scripts/app/start-check.js "$APP/Contents/MacOS/Kural" /tmp/k || { ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null; exit 1; }
+      - name: The zip, which the updaters take, holds the same whole app
+        run: |
+          mkdir "$RUNNER_TEMP/z" && ditto -xk build/packages/*.zip "$RUNNER_TEMP/z"
+          . extension/lib/mac-swap.sh; kural_app_ok "$RUNNER_TEMP/z/Kural.app" || { echo "::error::$kural_why"; exit 1; }
+          codesign --verify --deep --strict "$RUNNER_TEMP/z/Kural.app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: |
+            build/packages/Kural-*-macos-arm64.zip
+            build/packages/Kural-*-macos-arm64.dmg
+            build/packages/kural-*-macos-arm64.cdx.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: picture-macos, path: "/tmp/k/*.png", if-no-files-found: ignore }
+
+  # ---------- Windows ----------
+  windows:
+    needs: first
+    runs-on: windows-2022        # Visual Studio 2022's compiler, for VS Code's native parts
+    timeout-minutes: 240
+    steps:
+      - name: Git keeps the line ends as they are, and long paths
+        run: git config --global core.autocrlf false && git config --global core.eol lf && git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with: { python-version: "3.12" }
+      - name: NSIS, which makes the setup
+        run: if ! command -v makensis && [ ! -x "/c/Program Files (x86)/NSIS/makensis.exe" ]; then choco install nsis -y --no-progress; fi
+      - name: VS Code's source with Kural's patches
+        run: scripts/app/told.sh scripts/vscode/fetch.sh
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version-file: build/vscode-src/.nvmrc }
+      - name: Build
+        run: scripts/app/told.sh scripts/app/build.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # (as on Ubuntu)
+      - name: Pack
+        run: scripts/app/told.sh scripts/app/make-win.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: |
+            build/packages/Kural-*-windows-x64-setup.exe
+            build/packages/kural-*-windows-x64.cdx.json
+          if-no-files-found: error
+
+  windows-check:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: windows, path: dist }
+      - name: Install silently over an older Kural, as 1.3's updater does
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\Kural-*-setup.exe | Select-Object -First 1).FullName
+          $dir = "$env:LOCALAPPDATA\Programs\Kural"
+          New-Item -ItemType Directory -Force -Path "$dir\sub" | Out-Null
+          foreach ($f in 'Kural.exe', 'only-in-1.x.txt', 'sub\a.txt') { Set-Content -LiteralPath "$dir\$f" -Value 'an older one' }
+          # 1.3 starts its script from inside Kural's folder, and Windows renames no folder in which a program runs
+          $script = "$env:RUNNER_TEMP\as-1.3.ps1"
+          Set-Content -LiteralPath $script -Value "`$p = Start-Process -Wait -PassThru -FilePath '$setup' -ArgumentList '/S'; exit `$p.ExitCode"
+          function Update-Inside { (Start-Process -Wait -PassThru -FilePath powershell.exe -WorkingDirectory $dir -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script).ExitCode }
+          # one file is held as well: then nothing may change
+          $held = [IO.File]::Open("$dir\only-in-1.x.txt", 'Open', 'Read', 'None')
+          $code = Update-Inside
+          $held.Dispose()
+          if ($code -ne 5) { throw "with a file in use the setup ended with $code, not 5" }
+          foreach ($f in 'Kural.exe', 'only-in-1.x.txt', 'sub\a.txt') { if ((Get-Content -LiteralPath "$dir\$f" -TotalCount 1) -ne 'an older one') { throw "$f is not the old one any more" } }
+          if (Test-Path "$dir\resources") { throw "half of the new one is there" }
+          $code = Update-Inside
+          if ($code -ne 0) { throw "setup ended with $code" }
+          if ((Get-Item "$dir\Kural.exe").Length -lt 50MB) { throw "Kural.exe is not the new one" }
+          foreach ($left in "$dir\only-in-1.x.txt", "$dir\sub", "$dir.kural-new", "$dir.kural-old") { if (Test-Path $left) { throw "$left is still there" } }
+          & "$dir\bin\kural.cmd" --version
+          if ($LASTEXITCODE -ne 0) { throw "kural --version failed" }
+          # The pinned Electron. (A program with a window doesn't set LASTEXITCODE: wait for the process itself.)
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $probe = "$env:RUNNER_TEMP\runtime.js"
+          Set-Content -LiteralPath $probe -Value 'const r=require(process.env.LOCALAPPDATA+"\\Programs\\Kural\\resources\\app\\package.json").kuralRuntime;process.exit(process.versions.electron===r.version&&process.versions.modules===r.abi?7:1)'
+          $p = Start-Process -FilePath "$dir\Kural.exe" -ArgumentList ('"' + $probe + '"') -Wait -PassThru
+          if ($p.ExitCode -ne 7) { throw "not the pinned Electron ($($p.ExitCode))" }
+      - name: Try it
+        run: scripts/app/told.sh node scripts/app/start-check.js "$LOCALAPPDATA\\Programs\\Kural\\Kural.exe" "$RUNNER_TEMP\\k"
+      - name: While it runs nothing is replaced or removed; then the program goes and the data stays, unless asked
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\Kural-*-setup.exe | Select-Object -First 1).FullName
+          $dir = "$env:LOCALAPPDATA\Programs\Kural"; $data = "$env:APPDATA\Kural 2"; $old = "$env:APPDATA\Kural"
+          # (The uninstaller copies itself to the temp folder and runs from there: wait for the program to go.)
+          function Wait-Gone($p, $s) { for ($i = 0; $i -lt $s -and (Test-Path -LiteralPath $p); $i++) { Start-Sleep -Seconds 1 }; -not (Test-Path -LiteralPath $p) }
+          foreach ($d in $data, $old) { New-Item -ItemType Directory -Force -Path "$d\User" | Out-Null; Set-Content -LiteralPath "$d\User\settings.json" -Value '{}' }
+          Start-Process -FilePath "$dir\Kural.exe" -ArgumentList "--user-data-dir=$env:RUNNER_TEMP\ud"
+          Start-Sleep -Seconds 10
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList '/S'
+          if ($p.ExitCode -ne 3) { throw "setup didn't refuse while Kural runs ($($p.ExitCode))" }
+          Start-Process -FilePath "$dir\Uninstall Kural.exe" -ArgumentList '/S'
+          Start-Sleep -Seconds 15
+          if (-not (Test-Path "$dir\resources\app\out\main.js")) { throw "removed while it was running" }
+          Get-Process Kural -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          Start-Process -FilePath "$dir\Uninstall Kural.exe" -ArgumentList '/S'
+          if (-not (Wait-Gone $dir 90)) { throw "the uninstaller left $dir" }
+          if (-not (Test-Path "$data\User\settings.json")) { throw "the data went without being asked for" }
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList '/S'
+          if ($p.ExitCode -ne 0) { throw "the second setup ended with $($p.ExitCode)" }
+          Start-Process -FilePath "$dir\Uninstall Kural.exe" -ArgumentList '/S', '/REMOVEDATA'
+          if (-not (Wait-Gone $dir 90)) { throw "the uninstaller left $dir" }
+          if (-not (Wait-Gone $data 30)) { throw "/REMOVEDATA left $data" }
+          if (-not (Test-Path "$old\User\settings.json")) { throw "the data of Kural 1.x was removed" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: picture-windows, path: "${{ runner.temp }}/k/*.png", if-no-files-found: ignore }
+
+  # ---------- Release (tags only) ----------
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v2.')
+    needs: [test, linux-check, macos, windows-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Tags v* only: a workflow changed on a branch can't read what is in this environment.
+    environment: release
+    permissions:
+      contents: write       # publish the release
+      id-token: write       # build provenance (a signed statement of where the files were built)
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - name: The programs (not the pictures)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: dist, pattern: "[lmw]*", merge-multiple: true }
+      - name: It isn't published yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then echo "::error::$GITHUB_REF_NAME is published already. A release is never changed: make a new version."; exit 1; fi
+      - name: List and sign
+        env:
+          KURAL_RELEASE_PRIVATE_KEY: ${{ secrets.KURAL_RELEASE_PRIVATE_KEY_NEW }}   # key #1, only in this environment (docs/release-signing.md)
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for f in "kural_$v+"*_amd64.deb "Kural-$v-macos-arm64.zip" "Kural-$v-macos-arm64.dmg" "Kural-$v-windows-x64-setup.exe"; do ls dist/$f; done
+          node scripts/sbom-release.js dist "$v"
+          (cd dist && sha256sum Kural-* kural_* kural-*.cdx.json > SHA256SUMS)
+          node scripts/release-key.js sign dist/SHA256SUMS
+          said="$(node scripts/release-key.js verify dist/SHA256SUMS dist/SHA256SUMS.sig)"
+          [ "$said" = "OK (key #1)" ] || { echo "::error::signed with another key than Kural 2 accepts: $said"; exit 1; }
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: "dist/*" }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist; tag="$GITHUB_REF_NAME"; ./scripts/release-notes.sh "${tag#v}" > notes.md
+          title="Kural $tag"; pre=false; case "$tag" in *-*) pre=true; title="$title (test version)" ;; esac
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --prerelease="$pre" --verify-tag

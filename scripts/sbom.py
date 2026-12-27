@@ -49,6 +49,12 @@ def natives(root):
 
 def build(app_root=None, platform=None):
     version = json.loads((ROOT / 'extension/package.json').read_text())['version']
+    # Kural 2 says its own version in the packaged product.json; what its page is made of (Vue, the fonts) is bundled into
+    # files without a manifest, so it comes from the lock file.
+    product = Path(app_root, 'product.json') if app_root else None
+    two = json.loads(product.read_text(encoding='utf-8')).get('kural') if product and product.is_file() else None
+    if two:
+        version = two['version']
     codium = re.search(r'^# VSCodium (\S+)\.', (ROOT / 'codium.lock').read_text(), re.M)
     if not codium:
         raise ValueError('codium.lock has no VSCodium version')
@@ -76,12 +82,21 @@ def build(app_root=None, platform=None):
             if isinstance(package.get('license'), str):
                 packages[ref]['licenses'] = [{'license': {'name': package['license']}}]
         packages[ref]['properties'].append({'name': 'kural:manifest', 'value': manifest.relative_to(inventory).as_posix()})
+    if two:
+        for name, p in sorted(json.loads((ROOT / 'app/package-lock.json').read_text(encoding='utf-8'))['packages'].items()):
+            if not name or p.get('dev') or p.get('optional'):
+                continue
+            name = name.removeprefix('node_modules/'); ref = f'npm:{name}@{p["version"]}'
+            packages.setdefault(ref, dict(type='library', name=name, version=p['version'], **{'bom-ref': ref},
+                purl=f'pkg:npm/{name.replace("@", "%40")}@{quote(p["version"], safe="")}',
+                properties=[{'name': 'kural:bundled-in', 'value': "Kural 2's page"}],
+                **({'licenses': [{'license': {'name': p['license']}}]} if p.get('license') else {})))
     if app_root and not packages:
         raise ValueError('Packaged application contains no versioned package manifests')
     components += [packages[k] for k in sorted(packages)]
     # The vendor manifest pins Electron; do not misrepresent declared devDependencies as shipped npm packages.
     if app_root:
-        app = json.loads((inventory / 'package.json').read_text()) if (inventory / 'package.json').is_file() else {}
+        app = json.loads((inventory / 'package.json').read_text(encoding='utf-8')) if (inventory / 'package.json').is_file() else {}
         electron = app.get('devDependencies', {}).get('electron')
         if electron and re.fullmatch(r'\d+\.\d+\.\d+', electron):
             components.append(dict(type='framework', name='Electron', version=electron, **{'bom-ref': 'electron'},
@@ -105,7 +120,7 @@ def build(app_root=None, platform=None):
     if platform:
         properties.append({'name': 'kural:platform', 'value': platform})
     return dict(bomFormat='CycloneDX', specVersion='1.5', version=1,
-        metadata=dict(properties=properties, component=dict(type='application', name='Kural Code Editor', version=version,
+        metadata=dict(properties=properties, component=dict(type='application', name='Kural' if two else 'Kural Code Editor', version=version,
             **{'bom-ref': 'kural'}, licenses=[{'expression': 'LicenseRef-MIT-Commons-Clause'}])),
         components=components, dependencies=[{'ref': 'kural', 'dependsOn': [c['bom-ref'] for c in components]}])
 
@@ -118,6 +133,6 @@ if __name__ == '__main__':
     bom = build(args.app_root, args.platform)
     text = json.dumps(bom, indent=2) + '\n'
     if args.out:
-        out = Path(args.out); out.parent.mkdir(parents=True, exist_ok=True); out.write_text(text)
+        out = Path(args.out); out.parent.mkdir(parents=True, exist_ok=True); out.write_text(text, encoding='utf-8')
     else:
         print(text, end='')

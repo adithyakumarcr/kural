@@ -1,0 +1,19 @@
+[
+ {"id":"pv-page","js":"K.show('preview')","max":60},
+ {"id":"pv-built","js":"await K.storyPreflow();K.show('preview')","max":60},
+ {"id":"pv-login","js":"K.openChat('tablet');K.show('preview');await new Promise(r=>setTimeout(r,900))","max":60},
+ {"id":"pv-none","js":"K.openChat('arc');K.show('preview')","max":60},
+ {"id":"pv-off","js":"K.show('preview');K.stopApp(K.apps()[0])","max":60},
+ {"id":"pv-start","js":"K.show('preview');K.stopApp(K.apps()[0]);K.FAST.v=5;K.startApp(K.apps()[0])","max":60},
+ {"id":"pv-crash","js":"K.show('preview');await K.crashApp()","max":60},
+ {"id":"pv-broken","js":"K.show('preview');K.breakApp()","max":60},
+ {"id":"pv-errors","js":"K.show('preview');K.errorApp();await new Promise(r=>setTimeout(r,200));K.S.menu='pv-err'","max":60},
+ {"id":"pv-port","js":"K.show('preview');await K.takePort()","max":60},
+ {"id":"pv-menu","js":"K.show('preview');await new Promise(r=>setTimeout(r,200));K.S.menu='pv-app'","max":60},
+ {"id":"pv-more","js":"K.show('preview');await new Promise(r=>setTimeout(r,200));K.S.menu='pv-more'","max":60},
+ {"id":"pv-phone","js":"K.show('preview');K.setWidth(K.store.chat.value,'phone')","max":60},
+ {"id":"pv-pick","js":"await K.storyPreflow();K.show('preview');K.S.pv.pick=true;await new Promise(r=>setTimeout(r,200));document.querySelectorAll('[data-slider] [data-el]').forEach((e,i)=>i<2&&e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,shiftKey:true})))","max":60},
+ {"id":"pv-api","js":"K.show('preview');await K.startApp(K.apps()[1]);K.setPage(K.store.chat.value,K.apps()[1])","max":60},
+ {"id":"pv-timer","js":"K.openChat('timer');K.show('preview')","max":60},
+ {"id":"pv-scan","js":"K.openChat('profile');K.show('preview');K.setPage(K.store.chat.value,K.apps()[0]);await K.startApp(K.apps()[0])","max":60}
+]

@@ -153,6 +153,44 @@ class RuntimeTests(unittest.TestCase):
             finally:
                 d.ROOT = original
 
+    def test_download_is_closed_before_it_is_moved(self):
+        # Windows moves and deletes no file that is still open: the first build there would have ended here, after an hour.
+        import io
+        from unittest import mock
+        original, move = d.ROOT, os.replace
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            app = root / 'app'
+            (app / 'resources/app').mkdir(parents=True)
+            (app / 'resources/app/package.json').write_text(json.dumps({'devDependencies': {'electron': '42.8.1'}}))
+            wire = d.SENTINEL + bytes([1, 9]) + b'101100011'
+            (app / 'VSCodium.exe').write_bytes(wire + b'old')
+            made = io.BytesIO()
+            with zipfile.ZipFile(made, 'w') as z:
+                z.writestr('electron.exe', wire + b'new')
+            (root / 'vendor').mkdir()
+            (root / 'vendor/electron-runtime.json').write_text(json.dumps({'version': '42.11.12', 'replaces': '42.8.1', 'fuses': '101100011',
+                'platforms': {'win32-x64': hashlib.sha256(made.getvalue()).hexdigest()}}))
+            def replace(a, b):
+                if os.path.isdir('/proc/self/fd'):
+                    links = [os.readlink(f'/proc/self/fd/{f}') for f in os.listdir('/proc/self/fd') if os.path.islink(f'/proc/self/fd/{f}')]
+                    self.assertNotIn(str(a), links, 'moved while it is open')
+                move(a, b)
+            d.ROOT = root
+            try:
+                with mock.patch.object(d.urllib.request, 'urlopen', lambda *a, **k: io.BytesIO(made.getvalue())), mock.patch.object(d.os, 'replace', replace):
+                    d.install(app, 'win32-x64')
+                self.assertEqual((app / 'VSCodium.exe').read_bytes(), wire + b'new')
+                self.assertEqual(os.listdir(root / 'downloads'), ['electron-v42.11.12-win32-x64.zip'])
+                with mock.patch.object(d.urllib.request, 'urlopen', lambda *a, **k: io.BytesIO(b'something else')):
+                    os.remove(root / 'downloads/electron-v42.11.12-win32-x64.zip')
+                    (app / 'resources/app/package.json').write_text(json.dumps({'devDependencies': {'electron': '42.8.1'}}))
+                    with self.assertRaisesRegex(ValueError, 'integrity'):
+                        d.install(app, 'win32-x64')
+                self.assertEqual(os.listdir(root / 'downloads'), [])
+            finally:
+                d.ROOT = original
+
     def test_bundled_versions_checked_against_the_running_runtime(self):
         # DEP-001: the SBOM's Chromium/Node versions come from the pin; the build asks the new runtime and refuses a mismatch.
         import platform, sys

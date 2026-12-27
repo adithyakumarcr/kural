@@ -1,0 +1,110 @@
+[
+{
+"id": "side-files",
+"js": "K.go('code')"
+},
+{
+"id": "side-lit",
+"js": "K.go('code');K.touching('weld-module/weld/cycle.py','read',9e6);K.touching('cell-api/src/limits.js','change',9e6)"
+},
+{
+"id": "side-find",
+"js": "K.go('code');const c=K.S.code['weld-cell'];c.side='find';await new Promise(r=>setTimeout(r,200));c.find.more=true;c.find.det=true;c.find.q='gas_valve'"
+},
+{
+"id": "side-none",
+"js": "K.go('code');const c=K.S.code['weld-cell'];c.side='find';await new Promise(r=>setTimeout(r,200));c.find.q='shield gas flow'"
+},
+{
+"id": "side-git",
+"js": "await K.storyPreflow();K.go('code');K.S.code['weld-cell'].side='git'"
+},
+{
+"id": "side-all",
+"js": "await K.storyPreflow();K.go('code');const c=K.S.code['weld-cell'];c.side='git';c.allRepos=true"
+},
+{
+"id": "side-refused",
+"js": "K.go('code');await K.TRY_SIDE.find(x=>x.id=='push-refused').show()"
+},
+{
+"id": "side-conflict",
+"js": "K.go('code');await K.TRY_SIDE.find(x=>x.id=='merge-conflict').show()"
+},
+{
+"id": "side-ext",
+"js": "K.go('code');K.S.code['weld-cell'].side='ext';K.openTab('@x/ext/eslint')"
+},
+{
+"id": "side-plug",
+"js": "K.go('code');const c=K.S.code['weld-cell'];c.side='ext';c.ext='Plugins';K.openTab('@x/plugin/feature-dev@anthropic')"
+},
+{
+"id": "side-conn",
+"js": "K.go('code');const c=K.S.code['weld-cell'];c.side='ext';c.ext='Connectors'"
+},
+{
+"id": "side-fail",
+"js": "K.go('code');await K.runTerm('npm run foo');await K.runTerm('git status');await K.runTerm('foo')"
+},
+{
+"id": "side-robot",
+"js": "await K.openDevice('cell-robot','docker compose restart weld')"
+},
+{
+"id": "side-lab",
+"js": "await K.openDevice('lab-pi')"
+},
+{
+"id": "side-prob",
+"js": "K.go('code');K.S.termOpen=true;K.S.code['weld-cell'].tab='prob';K.setText('weld-module/weld/preflow.py','def x()\\n')"
+},
+{
+"id": "side-compl",
+"js": "K.go('code');K.S.termOpen=true;K.S.code['weld-cell'].tab='compl'"
+},
+{
+"id": "side-out",
+"js": "K.go('code');K.S.termOpen=true;K.S.code['weld-cell'].tab='out'"
+},
+{
+"id": "side-debug",
+"js": "K.go('code');await K.TRY_SIDE.find(x=>x.id=='debug').show()"
+},
+{
+"id": "side-branch",
+"js": "const w=(n)=>new Promise(r=>setTimeout(r,n));K.go('code');K.FAST.v=.03;await K.storyPreflow();for(let i=0;i<60&&K.S.chats[0].status!='ask';i++)await w(100);await K.commitChat(K.S.chats[0],{});await w(400);const c=K.S.code['weld-cell'];c.side='git';c.gitRepo='cell-panel'"
+},
+{
+"id": "side-policy",
+"js": "const w=(n)=>new Promise(r=>setTimeout(r,n));K.go('code');K.S.cwd['weld-cell']='cell-api';await K.runTerm('echo a > notes.md && git add . && git commit -m \"docs: some notes\"');const c=K.S.code['weld-cell'];c.side='git';c.gitRepo='cell-api';await K.Git.push('cell-api')"
+},
+{
+"id": "side-nogit",
+"js": "K.go('code');K.S.code['weld-cell'].side='git';K.setFault('git')"
+},
+{
+"id": "side-gone",
+"js": "K.go('code');K.setFault('folder')"
+},
+{
+"id": "side-gonegit",
+"js": "K.go('code');K.S.code['weld-cell'].side='git';K.setFault('folder')"
+},
+{
+"id": "side-claude",
+"js": "K.go('code');await K.runTerm('claude');await K.runTerm('git log -n 1 --stat')"
+},
+{
+"id": "side-commit",
+"js": "const w=(n)=>new Promise(r=>setTimeout(r,n));K.go('code');const c=K.S.code['weld-cell'];c.side='git';c.gitRepo='cell-panel';await w(300);document.querySelector('.grf .hi').click();await w(100);document.querySelector('.grf .hf').click();await w(700)"
+},
+{
+"id": "side-replace",
+"js": "const w=(n)=>new Promise(r=>setTimeout(r,n));K.go('code');const c=K.S.code['weld-cell'];c.side='find';await w(200);c.find.more=true;c.find.q='gas_valve';c.find.rep='valve';await w(300);document.querySelector('.rpl [title=\"Replace All\"]').click()"
+},
+{
+"id": "side-first",
+"js": "K.restart('app','first');K.go('code')"
+}
+]

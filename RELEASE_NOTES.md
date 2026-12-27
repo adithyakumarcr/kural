@@ -1,3 +1,48 @@
+## What's new in 2.0.0-alpha.5
+
+**Kural 2 is a new program, and this is its first public test version.** Say what should change, watch it happen, and look
+at the code when you want to.
+
+- **One window for all projects.** Each project is a tab with its chats. **Chat** is for saying and looking, **Code** is a
+  complete VS Code with your extensions, **Board** shows everything that works or waits for you.
+- **Claude and ChatGPT**, through the Claude Code and Codex you already have and their logins. No API key.
+- **Agents.** "Do this with three agents" starts three. You see each one, can answer it, stop it, or open its chat.
+- **You stay in charge.** Agent asks before commands, Plan only reads, Auto works alone. Every answer lists the files it
+  changed, with Undo.
+- **Voice**, when you turn it on: it listens and speaks on your computer, and only the words go to the AI.
+
+**It takes the place of Kural 1.x.** Your 1.x settings and chats are not touched: Kural 2 keeps its own data and only reads
+the old. At the first start it offers to bring your projects, chats and settings over. To go back, install 1.3 again and
+everything is there as before.
+
+**Who gets it.** A test version of Kural 1.x (1.2.1-beta or 1.3.0-beta) offers it by itself, within a day. If you have a
+final version, or one of the first tries of Kural 2 (alpha.1 to alpha.4), download it below. From then on Kural 2 looks once a day for a newer one, tells you, and installs it when
+you click in Settings, under General.
+
+**Tested so far:** used on Ubuntu 24.04. On a Mac (Apple Silicon), on Windows and on Ubuntu 22.04 GitHub's
+machines install it, open a project, get an answer, open the editor and close it, with a stand-in for the AI. Nobody has
+worked with it there yet, so please expect faults.
+
+**Known gaps**
+- On Linux Kural stands between the programs an AI starts and your other machines. A Mac and Windows don't have that yet, so
+  Kural asks more often there: on Windows Auto asks before commands as Agent does, on a Mac it asks before a program Kural
+  can't look into.
+- Nothing is signed with a paid certificate. The first start needs one more step (below), and a Mac asks for the microphone
+  again after every new version.
+- Voice was never tried on Windows with a real microphone, nor notifications there.
+- While Kural is open, Windows does not let you rename or move the folder of a repository. Close the project first.
+- Chats run on Claude and ChatGPT. Gemini only makes pictures and answers questions for them, and models on your own
+  computer are for Tab completion only: chats with either, as in 1.x, are not in Kural 2 yet.
+
+## Not released yet, in Kural 1.x
+
+- **Voice mode.** The new button left of the mic (Ctrl+Alt+Shift+V) starts a spoken conversation with the chat's
+  Claude: just talk and pause, and it answers out loud about a second later, while it keeps listening. Talk over it to
+  interrupt; "mm-hmm" or a cough doesn't stop it, and it remembers only what you heard. Real work goes to the chat's
+  Claude as a message (code and diffs stay on screen), and anything that needs your OK is asked by voice: only a clear
+  yes allows it. Listening and the voice run on this computer; only the words go to Claude. The first start asks to
+  download about 700 MB, once.
+
 ## What's new in 1.3.0-beta.1
 
 - **Fable in the model menu.** Claude's most capable model is first in Claude's list, and you can pick it as a chat's
@@ -1018,6 +1063,45 @@ The first public version.
 - **Chat**: Agent / Auto / Plan / Ask modes, **Build it** under a plan, proper tables, rename a tab by double-clicking,
   clock button with all old chats, new chats remember your last model, intensity and mode.
 - **Multiple agents**: pick a model and 2–5 agents; they split the task and work at the same time.
+
+## Kural 2: downloads
+
+| Your computer | File |
+|---|---|
+| **Mac with Apple Silicon** (M1 or newer) | `Kural-…-macos-arm64.dmg` |
+| **Ubuntu 22.04 / 24.04** (x64) | `kural_…_amd64.deb` |
+| **Windows 10 / 11** (x64) | `Kural-…-windows-x64-setup.exe` |
+
+Close Kural first. You need Claude Code or Codex, logged in; Kural helps with both at the first start.
+
+### Mac
+1. Open the `.dmg` and drag **Kural** into **Applications**. It replaces Kural 1.x there.
+2. Kural has no paid Apple signature, so allow it once, in the Terminal:
+   `xattr -dr com.apple.quarantine /Applications/Kural.app`
+   (or open it, then System Settings > Privacy & Security > **Open Anyway**).
+
+### Ubuntu
+`sudo apt install ./kural_*_amd64.deb`
+
+To go back to 1.x: see below.
+
+### Windows
+If you don't have it yet, install [Git for Windows](https://git-scm.com/download/win) first: Claude Code runs its commands in
+its bash. Then run the setup; it needs no administrator. Windows will probably say **"Windows protected your PC"**, because the setup isn't
+signed: click **More info**, then **Run anyway**.
+
+### Going back to 1.x
+Get the last 1.x from [1.3.0-beta.1](https://github.com/adithyakumarcr/kural/releases/tag/v1.3.0-beta.1), **close Kural 2**, then:
+
+- **Mac:** open the 1.x `.dmg` and drag **Kural** into **Applications**. Choose **Replace**, and allow it once as above.
+- **Ubuntu:** `sudo apt install --allow-downgrades ./kural_1…_amd64.deb`
+- **Windows:** run the 1.x setup. It installs over Kural 2.
+
+Your 1.x chats and settings are as you left them. What you did in Kural 2 stays in its own folders, for when you come back.
+
+### Is the file the real one?
+`SHA256SUMS` lists every file, and `SHA256SUMS.sig` is its signature. `gh attestation verify <file> --repo adithyakumarcr/kural`
+says where it was built.
 
 ## Downloads
 

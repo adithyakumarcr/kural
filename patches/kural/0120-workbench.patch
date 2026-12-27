@@ -1,0 +1,1363 @@
+diff --git a/src/vs/base/browser/ui/dialog/dialog.ts b/src/vs/base/browser/ui/dialog/dialog.ts
+--- a/src/vs/base/browser/ui/dialog/dialog.ts
++++ b/src/vs/base/browser/ui/dialog/dialog.ts
+@@ -282,7 +282,11 @@ export class Dialog extends Disposable {
+ 		this.messageDetailElement.innerText = message;
+ 	}
+ 
++	/** Kural: a box of VS Code's own came or went, the rest of the window is dimmed with it. */
++	static kuralShown: ((dialog: Dialog, on: boolean) => void) | undefined;
++
+ 	async show(): Promise<IDialogResult> {
++		Dialog.kuralShown?.(this, true);
+ 		this.focusToReturn = this.container.ownerDocument.activeElement as HTMLElement;
+ 
+ 		return new Promise<IDialogResult>(resolve => {
+@@ -648,6 +652,7 @@ export class Dialog extends Disposable {
+ 
+ 	override dispose(): void {
+ 		super.dispose();
++		Dialog.kuralShown?.(this, false);
+ 
+ 		if (this.modalElement) {
+ 			this.modalElement.remove();
+diff --git a/src/vs/platform/quickinput/browser/quickAccess.ts b/src/vs/platform/quickinput/browser/quickAccess.ts
+--- a/src/vs/platform/quickinput/browser/quickAccess.ts
++++ b/src/vs/platform/quickinput/browser/quickAccess.ts
+@@ -15,6 +15,9 @@ import { Registry } from '../../registry/common/platform.js';
+ 
+ export class QuickAccessController extends Disposable implements IQuickAccessController {
+ 
++	/** Kural: true while he types in the box of Ctrl+K: no list opens over it. */
++	static kuralHeld: (() => boolean) | undefined;
++
+ 	private readonly registry = Registry.as<IQuickAccessRegistry>(Extensions.Quickaccess);
+ 	private readonly mapProviderToDescriptor = new Map<IQuickAccessProviderDescriptor, IQuickAccessProvider>();
+ 
+@@ -55,6 +58,8 @@ export class QuickAccessController extends Disposable implements IQuickAccessCon
+ 	private doShowOrPick(value: string, pick: false, options?: IQuickAccessOptions): void;
+ 	private doShowOrPick(value: string, pick: boolean, options?: IQuickAccessOptions): Promise<IQuickPickItem[] | undefined> | void {
+ 
++		if (!this.visibleQuickAccess && QuickAccessController.kuralHeld?.()) { return pick ? Promise.resolve(undefined) : undefined; }
++
+ 		// Find provider for the value to show
+ 		const [provider, descriptor] = this.getOrInstantiateProvider(value, options?.enabledProviderPrefixes);
+ 
+diff --git a/src/vs/platform/quickinput/browser/quickInputController.ts b/src/vs/platform/quickinput/browser/quickInputController.ts
+--- a/src/vs/platform/quickinput/browser/quickInputController.ts
++++ b/src/vs/platform/quickinput/browser/quickInputController.ts
+@@ -948,6 +948,7 @@ export class QuickInputController extends Disposable {
+ 
+ 			let listHeight = this.dimension && this.dimension.height * 0.4;
+ 			let overlayAnchor: IRect | undefined;
++			this.ui.container.classList.toggle('kural-middle', !this.controller?.anchor); // Kural: what stands in the middle dims the rest (kural.css)
+ 
+ 			// Position
+ 			if (this.controller?.anchor) {
+@@ -1000,8 +1001,11 @@ export class QuickInputController extends Disposable {
+ 				style.width = `${width}px`;
+ 				style.height = '';
+ 			} else {
+-				style.top = `${this.viewState?.top !== undefined ? Math.round(this.dimension!.height * this.viewState.top) : this.titleBarOffset}px`;
+-				style.left = `${Math.round((this.dimension!.width * (this.viewState?.left ?? 0.5 /* center */)) - (width / 2))}px`;
++				// Kural: the middle of the window, as far as the editor reaches, and as high as Kural's own search box; where he dragged it to, it stays
++				const high = parseFloat(dom.getActiveWindow() === mainWindow ? this.layoutService.mainContainer.style.getPropertyValue('--kural-top') : '');
++				style.top = `${this.viewState?.top !== undefined ? Math.round(this.dimension!.height * this.viewState.top) : high ? Math.round(Math.max(8, Math.min(high, this.dimension!.height * 0.3))) : this.titleBarOffset}px`;
++				const middle = parseFloat(dom.getActiveWindow() === mainWindow ? this.layoutService.mainContainer.style.getPropertyValue('--kural-middle') : ''), wide = this.dimension!.width;
++				style.left = this.viewState?.left === undefined && middle ? `${Math.round(Math.max(8, Math.min(wide - width - 8, middle - width / 2)))}px` : `${Math.round((wide * (this.viewState?.left ?? 0.5 /* center */)) - (width / 2))}px`;
+ 				style.right = '';
+ 				style.bottom = '';
+ 				style.height = '';
+diff --git a/src/vs/platform/quickinput/browser/quickInputList.ts b/src/vs/platform/quickinput/browser/quickInputList.ts
+--- a/src/vs/platform/quickinput/browser/quickInputList.ts
++++ b/src/vs/platform/quickinput/browser/quickInputList.ts
+@@ -278,7 +278,7 @@ class QuickInputItemDelegate implements IListVirtualDelegate<IQuickPickElement>
+ 		if (element instanceof QuickPickSeparatorElement) {
+ 			return 30;
+ 		}
+-		return element.saneDetail ? 44 : 22;
++		return element.saneDetail ? 48 : 30; // Kural: rows as high as in Kural's search box
+ 	}
+ 
+ 	getTemplateId(element: IQuickPickElement): string {
+@@ -1413,7 +1413,7 @@ export class QuickInputList extends Disposable {
+ 	layout(maxHeight?: number): void {
+ 		this._tree.getHTMLElement().style.maxHeight = maxHeight ? `${
+ 			// Make sure height aligns with list item heights
+-			Math.floor(maxHeight / 44) * 44
++			Math.floor(maxHeight / 30) * 30 /* Kural: whole rows, see getHeight */
+ 			// Add some extra height so that it's clear there's more to scroll
+ 			+ 6
+ 			}px` : '';
+diff --git a/src/vs/workbench/browser/parts/dialogs/dialogHandler.ts b/src/vs/workbench/browser/parts/dialogs/dialogHandler.ts
+--- a/src/vs/workbench/browser/parts/dialogs/dialogHandler.ts
++++ b/src/vs/workbench/browser/parts/dialogs/dialogHandler.ts
+@@ -7,6 +7,7 @@ import { localize } from '../../../../nls.js';
+ import { CancellationToken } from '../../../../base/common/cancellation.js';
+ import { IConfirmation, IConfirmationResult, IInputResult, ICheckbox, IInputElement, ICustomDialogOptions, IInput, AbstractDialogHandler, DialogType, IPrompt, IAsyncPromptResult } from '../../../../platform/dialogs/common/dialogs.js';
+ import { IMarkdownString } from '../../../../base/common/htmlContent.js';
++import { mnemonicButtonLabel } from '../../../../base/common/labels.js'; // Kural
+ import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+ import { ILogService } from '../../../../platform/log/common/log.js';
+ import Severity from '../../../../base/common/severity.js';
+@@ -20,8 +21,18 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
+ import { createWorkbenchDialogOptions } from './dialog.js';
+ import { IHostService } from '../../../services/host/browser/host.js';
+ 
++/** A question of VS Code as Kural's page draws it (contrib/kural/electron-browser/ask.contribution.ts). body: what stands below the message, drawn here and not shown. */
++export interface IKuralAsk {
++	readonly type: DialogType | undefined; readonly message: string; readonly detail: string | undefined; readonly body: HTMLElement[];
++	readonly buttons: string[]; readonly about: string[] | undefined; readonly cancel: number; readonly stay: boolean;
++	readonly checkbox: { label: string; checked: boolean } | undefined; readonly inputs: IInputElement[] | undefined;
++}
++
+ export class BrowserDialogHandler extends AbstractDialogHandler {
+ 
++	/** Kural: undefined when the page can't ask. Then the box of VS Code appears, so no question is lost. */
++	static kuralAsk: ((ask: IKuralAsk, token?: CancellationToken) => Promise<IDialogResult | undefined>) | undefined;
++
+ 	private static readonly ALLOWABLE_COMMANDS = new Set([
+ 		'copy',
+ 		'cut',
+@@ -119,6 +130,16 @@ export class BrowserDialogHandler extends AbstractDialogHandler {
+ 			});
+ 		} : undefined;
+ 
++		if (BrowserDialogHandler.kuralAsk) { // Kural: in the middle of the window, not of the editor
++			const body = detailElement ? [detailElement] : []; if (renderBody) { const more = document.createElement('div'); renderBody(more); body.push(more); }
++			const answer = await BrowserDialogHandler.kuralAsk({
++				type: this.getDialogType(type), message, detail: typeof detail === 'string' ? detail : undefined, body,
++				buttons: (buttons?.length ? buttons : [localize('ok', "OK")]).map(label => mnemonicButtonLabel(label, true)), about: customOptions?.buttonDetails, cancel: cancelId ?? 0, stay: !!customOptions?.disableCloseAction,
++				checkbox: checkbox && { label: checkbox.label, checked: !!checkbox.checked }, inputs: inputs?.map(({ type, value, placeholder }) => ({ type, value, placeholder }))
++			}, token);
++			if (answer) { dialogDisposables.dispose(); return answer; }
++		}
++
+ 		const dialog = new Dialog(
+ 			this.layoutService.activeContainer,
+ 			message,
+diff --git a/src/vs/workbench/browser/parts/globalCompositeBar.ts b/src/vs/workbench/browser/parts/globalCompositeBar.ts
+--- a/src/vs/workbench/browser/parts/globalCompositeBar.ts
++++ b/src/vs/workbench/browser/parts/globalCompositeBar.ts
+@@ -851,7 +851,7 @@ function simpleActivityContextMenuActions(storageService: IStorageService, isAcc
+ }
+ 
+ export function isAccountsActionVisible(storageService: IStorageService): boolean {
+-	return storageService.getBoolean(AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, StorageScope.PROFILE, true);
++	return storageService.getBoolean(AccountsActivityActionViewItem.ACCOUNTS_VISIBILITY_PREFERENCE_KEY, StorageScope.PROFILE, false); // Kural: no accounts of the editor. A right click in the bar brings the button back
+ }
+ 
+ function setAccountsActionVisible(storageService: IStorageService, visible: boolean) {
+diff --git a/src/vs/workbench/browser/parts/notifications/notificationsCenter.ts b/src/vs/workbench/browser/parts/notifications/notificationsCenter.ts
+--- a/src/vs/workbench/browser/parts/notifications/notificationsCenter.ts
++++ b/src/vs/workbench/browser/parts/notifications/notificationsCenter.ts
+@@ -133,6 +133,10 @@ export class NotificationsCenter extends Themable implements INotificationsCente
+ 		}
+ 	}
+ 
++	/** Kural: with the chat beside the code the bell is in the page's part of the bar. Then the page draws the list, right above it, and this one is only hidden. */
++	static kuralBell: { show(center: NotificationsCenter): boolean; hide(): void } | undefined;
++	private kuralAway = false;
++
+ 	get isVisible(): boolean {
+ 		return !!this._isVisible;
+ 	}
+@@ -161,7 +165,8 @@ export class NotificationsCenter extends Themable implements INotificationsCente
+ 		// Make visible
+ 		const [notificationsList, notificationsCenterContainer] = assertReturnsAllDefined(this.notificationsList, this.notificationsCenterContainer);
+ 		this._isVisible = true;
+-		notificationsCenterContainer.classList.add('visible');
++		this.kuralAway = !!NotificationsCenter.kuralBell?.show(this);
++		notificationsCenterContainer.classList.toggle('visible', !this.kuralAway);
+ 		notificationsList.show();
+ 
+ 		// Layout
+@@ -171,7 +176,7 @@ export class NotificationsCenter extends Themable implements INotificationsCente
+ 		notificationsList.updateNotificationsList(0, 0, this.model.notifications);
+ 
+ 		// Focus first
+-		notificationsList.focusFirst();
++		if (!this.kuralAway) { notificationsList.focusFirst(); }
+ 
+ 		// Theming
+ 		this.updateStyles();
+@@ -376,6 +381,7 @@ export class NotificationsCenter extends Themable implements INotificationsCente
+ 
+ 		// Hide
+ 		this._isVisible = false;
++		if (this.kuralAway) { this.kuralAway = false; NotificationsCenter.kuralBell?.hide(); }
+ 		this.notificationsCenterContainer.classList.remove('visible');
+ 		this.notificationsList.hide();
+ 
+diff --git a/src/vs/workbench/browser/parts/views/viewPane.ts b/src/vs/workbench/browser/parts/views/viewPane.ts
+--- a/src/vs/workbench/browser/parts/views/viewPane.ts
++++ b/src/vs/workbench/browser/parts/views/viewPane.ts
+@@ -472,6 +472,8 @@ export abstract class ViewPane extends Pane implements IView {
+ 				return item;
+ 			},
+ 			ariaLabel: nls.localize('viewToolbarAriaLabel', "{0} actions", this.title),
++			// Kural: the buttons of the graph that have no room go into its "...", so that the heading and the repository stay readable
++			responsiveBehavior: this.id === 'workbench.scm.history' ? { enabled: true, kind: 'all', getActionMinWidth: action => /\.pick/.test(action.id) ? 58 : undefined } : undefined,
+ 			getKeyBinding: action => this.keybindingService.lookupKeybinding(action.id),
+ 			renderDropdownAsChildElement: true,
+ 			actionRunner: this.getActionRunner(),
+diff --git a/src/vs/workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.ts b/src/vs/workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.ts
+--- a/src/vs/workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.ts
++++ b/src/vs/workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.ts
+@@ -569,7 +569,7 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
+ 		this._preparingContextKey = ChatContextKeys.speechToTextPreparing.bindTo(contextKeyService);
+ 		this._usesMaiContextKey = ChatContextKeys.speechToTextUsesMai.bindTo(contextKeyService);
+ 		this._updateConfiguredContextKey();
+-		void this._refreshGitHubSession();
++		// Kural: no question for a GitHub login at every start (it reads the system's key store)
+ 		this._register(this._authenticationService.onDidChangeSessions(e => {
+ 			if (e.providerId === 'github') {
+ 				void this._refreshGitHubSession();
+diff --git a/src/vs/workbench/contrib/kural/electron-browser/ask.contribution.ts b/src/vs/workbench/contrib/kural/electron-browser/ask.contribution.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/electron-browser/ask.contribution.ts
+@@ -0,0 +1,52 @@
++/*---------------------------------------------------------------------------------------------
++ *  VS Code's questions go to Kural's page: it draws them in the middle of the window, and everything behind them is dimmed.
++ *--------------------------------------------------------------------------------------------*/
++
++import { CancellationToken } from '../../../../base/common/cancellation.js';
++import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
++import { IDialogResult } from '../../../../base/browser/ui/dialog/dialog.js';
++import { BrowserDialogHandler, IKuralAsk } from '../../../browser/parts/dialogs/dialogHandler.js';
++
++type Run = { t: string; b?: boolean; c?: boolean; a?: number };
++const BLOCK = /^(P|DIV|LI|PRE|H[1-6]|UL|OL|BLOCKQUOTE|HR)$/;
++
++/** What stands in a text of VS Code, as words: the page never gets HTML. Links are numbers, a click comes back here. */
++function words(roots: HTMLElement[], links: HTMLElement[]): Run[][] {
++	const blocks: Run[][] = [[]];
++	const walk = (node: Node, style: Omit<Run, 't'>) => {
++		if (node.nodeType === Node.TEXT_NODE) {
++			const t = style.c ? node.nodeValue ?? '' : (node.nodeValue ?? '').replace(/\s+/g, ' ');
++			const block = blocks[blocks.length - 1];
++			if (t.trim() || (t && block.length)) { block.push({ t, ...style }); }
++			return;
++		}
++		const el = node as HTMLElement, tag = el.tagName;
++		if (tag === 'BR') { blocks[blocks.length - 1].push({ t: '\n' }); return; }
++		if (BLOCK.test(tag)) { blocks.push([]); }
++		if (tag === 'LI') { blocks[blocks.length - 1].push({ t: '\u2022 ' }); }
++		const own = tag === 'A' ? { ...style, a: links.push(el) - 1 } : tag === 'CODE' || tag === 'PRE' ? { ...style, c: true } : /^(STRONG|B|H[1-6])$/.test(tag) ? { ...style, b: true } : style;
++		for (const child of Array.from(el.childNodes)) { walk(child, own); }
++		if (BLOCK.test(tag)) { blocks.push([]); }
++	};
++	for (const root of roots) { walk(root, {}); }
++	return blocks.filter(block => block.some(run => run.t.trim() && run.t !== '\u2022 '));
++}
++
++const open = new Map<number, HTMLElement[]>(); let last = 0;
++ipcRenderer.on('vscode:kuralAskLink', (_event: unknown, ...args: unknown[]) => open.get(args[0] as number)?.[args[1] as number]?.click());
++
++BrowserDialogHandler.kuralAsk = async (ask: IKuralAsk, token?: CancellationToken): Promise<IDialogResult | undefined> => {
++	const roots = ask.body; if (roots.some(root => root.querySelector('img,video,svg,table,input,button'))) { return undefined; } // more than words: VS Code's own box
++	const key = ++last, links: HTMLElement[] = [], more = [...(ask.detail ? [[{ t: ask.detail }]] : []), ...words(roots, links)];
++	const { detail, body, ...rest } = ask; open.set(key, links);
++	const over = token?.onCancellationRequested(() => ipcRenderer.send('vscode:kuralAskEnd', key));
++	try {
++		if (token?.isCancellationRequested) { return { button: ask.cancel }; }
++		const answer = await ipcRenderer.invoke('vscode:kuralAsk', key, { ...rest, more }) as IDialogResult | null;
++		return answer ?? (token?.isCancellationRequested ? { button: ask.cancel } : undefined);
++	} catch {
++		return undefined; // the frame doesn't know it: it is asked here
++	} finally {
++		over?.dispose(); open.delete(key);
++	}
++};
+diff --git a/src/vs/workbench/contrib/kural/electron-browser/bell.contribution.ts b/src/vs/workbench/contrib/kural/electron-browser/bell.contribution.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/electron-browser/bell.contribution.ts
+@@ -0,0 +1,66 @@
++/*---------------------------------------------------------------------------------------------
++ *  The list of the bell. With the chat beside the code the bell is in the page's part of the bar: the page draws the list, right above it.
++ *  VS Code's own list stays the one that counts, it is only not seen.
++ *--------------------------------------------------------------------------------------------*/
++
++import { IAction, Separator } from '../../../../base/common/actions.js';
++import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
++import { URI } from '../../../../base/common/uri.js';
++import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
++import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
++import { INotificationService, NotificationsFilter, Severity } from '../../../../platform/notification/common/notification.js';
++import { IOpenerService } from '../../../../platform/opener/common/opener.js';
++import { NotificationsCenter } from '../../../browser/parts/notifications/notificationsCenter.js';
++import { NotificationActionRunner } from '../../../browser/parts/notifications/notificationsCommands.js';
++import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
++import { ChoiceAction, INotificationsModel, INotificationViewItem } from '../../../common/notifications.js';
++import { NotificationService } from '../../../services/notification/common/notificationService.js';
++
++class KuralBell extends Disposable implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralBell';
++	private readonly ids = new WeakMap<INotificationViewItem, number>(); private last = 0;
++	private readonly model: INotificationsModel; private readonly open = this._register(new DisposableStore());
++
++	constructor(@INotificationService private readonly notifications: INotificationService, @IOpenerService opener: IOpenerService, @IInstantiationService instantiation: IInstantiationService) {
++		super();
++		this.model = (notifications as NotificationService).model;
++		const runner = this._register(instantiation.createInstance(NotificationActionRunner)); let center: NotificationsCenter | undefined;
++		NotificationsCenter.kuralBell = {
++			show: of => {
++				center = of; let due = 0; const soon = () => { due ||= window.setTimeout(() => { due = 0; this.tell(); }, 50); };
++				this.open.clear(); this.open.add(this.model.onDidChangeNotification(soon)); this.open.add(notifications.onDidChangeFilter(soon)); this.open.add({ dispose: () => window.clearTimeout(due) });
++				this.tell(); return true;
++			},
++			hide: () => { this.open.clear(); ipcRenderer.send('vscode:kuralBell', null); },
++		};
++		ipcRenderer.on('vscode:kuralBellDo', (_event: unknown, ...[what, id, n]: unknown[]) => {
++			if (what === 'hide') { return center?.hide(); }
++			if (what === 'clear') { return center?.clearAll(); }
++			if (what === 'quiet') { return notifications.setFilter(notifications.getFilter() === NotificationsFilter.OFF ? NotificationsFilter.ERROR : NotificationsFilter.OFF); }
++			const item = this.model.notifications.find(one => this.ids.get(one) === id); if (!item) { return; }
++			if (what === 'close') { return item.close(); }
++			if (what === 'link') { const node = item.message.linkedText.nodes[Number(n)]; if (typeof node === 'object') { opener.open(URI.parse(node.href), { allowCommands: true }); } return; }
++			const action = this.actions(item)[Number(n)]; if (!action) { return; }
++			runner.run(action, item); if (!(action instanceof ChoiceAction) || !action.keepOpen) { item.close(); }
++		});
++	}
++	/** The first ones are buttons, the others stand in VS Code's menu of the message. */
++	private actions(item: INotificationViewItem): IAction[] {
++		const main = item.actions?.primary ?? [], more = [...main.flatMap(action => action instanceof ChoiceAction ? action.menu ?? [] : []), ...item.actions?.secondary ?? []];
++		return [...main, ...more.filter(action => !(action instanceof Separator) && action.enabled && !('actions' in action))];
++	}
++	private tell(): void {
++		ipcRenderer.send('vscode:kuralBell', {
++			quiet: this.notifications.getFilter() === NotificationsFilter.ERROR,
++			items: this.model.notifications.map(item => {
++				let id = this.ids.get(item); if (!id) { this.ids.set(item, id = ++this.last); }
++				const main = item.actions?.primary?.length ?? 0;
++				return {
++					id, kind: item.severity === Severity.Error ? 'bad' : item.severity === Severity.Warning ? 'wait' : '', from: item.source ?? '', run: item.hasActiveProgress,
++					t: item.message.linkedText.nodes.map(node => typeof node === 'string' ? node : { t: node.label }), does: this.actions(item).map((action, n) => ({ t: action.label, main: n < main })),
++				};
++			}),
++		});
++	}
++}
++registerWorkbenchContribution2(KuralBell.ID, KuralBell, WorkbenchPhase.BlockRestore);
+diff --git a/src/vs/workbench/contrib/kural/electron-browser/busy.contribution.ts b/src/vs/workbench/contrib/kural/electron-browser/busy.contribution.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/electron-browser/busy.contribution.ts
+@@ -0,0 +1,192 @@
++/*---------------------------------------------------------------------------------------------
++ *  What Kural's frame and a workbench say to each other: does something run here, which parts are open, text he gave up.
++ *--------------------------------------------------------------------------------------------*/
++
++import './media/kural.css';
++import { addDisposableListener } from '../../../../base/browser/dom.js';
++import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
++import { mainWindow } from '../../../../base/browser/window.js';
++import { localize } from '../../../../nls.js';
++import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
++import { onUnexpectedError } from '../../../../base/common/errors.js';
++import { Disposable } from '../../../../base/common/lifecycle.js';
++import { FileAccess, Schemas } from '../../../../base/common/network.js';
++import { URI } from '../../../../base/common/uri.js';
++import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
++import { FontMeasurements } from '../../../../editor/browser/config/fontMeasurements.js';
++import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
++import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
++import { ILabelService } from '../../../../platform/label/common/label.js';
++import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
++import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
++import { IViewDescriptorService } from '../../../common/views.js';
++import { LabelService } from '../../../services/label/common/labelService.js';
++import { REPOSITORIES_VIEW_PANE_ID } from '../../scm/common/scm.js';
++import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
++import { TerminalExitReason } from '../../../../platform/terminal/common/terminal.js';
++import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
++import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
++import { IEditorService } from '../../../services/editor/common/editorService.js';
++import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
++import { ILifecycleService } from '../../../services/lifecycle/common/lifecycle.js';
++import { TextFileEditorModel } from '../../../services/textfile/common/textFileEditorModel.js';
++import { ITextFileService } from '../../../services/textfile/common/textfiles.js';
++import { IDebugService } from '../../debug/common/debug.js';
++import { ITaskService } from '../../tasks/common/taskService.js';
++import { ITerminalService } from '../../terminal/browser/terminal.js';
++import { ITestResultService } from '../../testing/common/testResultService.js';
++
++// Kural: a project's folders and closing it, where VS Code has them. Kural's bridge does it, the page asks
++MenuRegistry.appendMenuItems([
++	{ id: MenuId.MenubarFileMenu, item: { group: '3_workspace', order: 1, command: { id: 'kuralBridge.addFolder', title: localize('kuralAddFolder', "Add Folder to Project...") } } },
++	{ id: MenuId.MenubarFileMenu, item: { group: '6_close', order: 3, command: { id: 'kuralBridge.do.close', title: localize('kuralCloseProject', "Close Project") } } },
++]);
++
++class KuralBusy implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralBusy';
++	constructor(@IInstantiationService instantiation: IInstantiationService) {
++		ipcRenderer.on('vscode:kuralBusy', () => instantiation.invokeFunction(async accessor => {
++			// every open terminal counts, also one that waits for a command, and a notebook, because its kernel may have a state
++			const terminals = accessor.get(ITerminalService).instances.length, sessions = accessor.get(IDebugService).getModel().getSessions().length;
++			const tests = accessor.get(ITestResultService).results.some(result => result.completedAt === undefined), notebooks = accessor.get(IEditorService).editors.some(editor => /notebook|interactive/i.test(editor.typeId));
++			const tasks = (await accessor.get(ITaskService).getActiveTasks()).length;
++			ipcRenderer.send('vscode:kuralBusy', !!(terminals || sessions || tests || notebooks || tasks));
++		}));
++	}
++}
++registerWorkbenchContribution2(KuralBusy.ID, KuralBusy, WorkbenchPhase.Eventually);
++
++/** The buttons for the side bar and the panel are in Kural's title bar: they tell us what to do, and hear what is open. */
++class KuralLayout extends Disposable implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralLayout';
++	constructor(@IWorkbenchLayoutService layout: IWorkbenchLayoutService, @IEditorGroupsService groups: IEditorGroupsService, @ICommandService commands: ICommandService, @IInstantiationService instantiation: IInstantiationService) {
++		super();
++		const tell = () => ipcRenderer.send('vscode:kuralLayout', { side: layout.isVisible(Parts.SIDEBAR_PART), panel: layout.isVisible(Parts.PANEL_PART) });
++		this._register(layout.onDidChangePartVisibility(tell)); tell();
++		ipcRenderer.on('vscode:kuralDo', (_event: unknown, ...[what]: unknown[]) => {
++			if (what === 'side' || what === 'panel') {
++				const part = what === 'side' ? Parts.SIDEBAR_PART : Parts.PANEL_PART;
++				layout.setPartHidden(layout.isVisible(part), part);
++			} else if (what === 'open') {
++				commands.executeCommand('workbench.action.quickOpen').catch(onUnexpectedError);
++			} else if (what === 'focus') {
++				groups.activeGroup.focus();
++			} else if (what === 'keys') {
++				commands.executeCommand('workbench.action.openGlobalKeybindings').catch(onUnexpectedError);
++			} else if (what === 'untrust') {
++				// he took his trust back: VS Code starts the extensions again without the folder's own settings, but what the terminals run would go on
++				instantiation.invokeFunction(accessor => {
++					for (const terminal of [...accessor.get(ITerminalService).instances]) { terminal.dispose(TerminalExitReason.User); }
++					accessor.get(IDebugService).stopSession(undefined).catch(onUnexpectedError);
++				});
++			}
++		});
++	}
++}
++/** The middle of the window, seen from here: the small boxes (quickInputController) and the messages (kural.css) stand there, so that they belong to the whole window. */
++class KuralMiddle implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralMiddle';
++	constructor(@IWorkbenchLayoutService layout: IWorkbenchLayoutService) {
++		const { style } = layout.mainContainer;
++		ipcRenderer.on('vscode:kuralMiddle', (_event: unknown, ...[x, top]: unknown[]) => { style.setProperty('--kural-middle', `${Number(x)}px`); style.setProperty('--kural-top', `${Number(top)}px`); }); ipcRenderer.send('vscode:kuralMiddle');
++	}
++}
++registerWorkbenchContribution2(KuralMiddle.ID, KuralMiddle, WorkbenchPhase.BlockStartup);
++
++/** While a small box or a box of VS Code's own stands in the middle, the page dims its parts of the window with it. Not while he is somewhere else with the keyboard. */
++class KuralDim extends Disposable implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralDim';
++	constructor(@IQuickInputService quick: IQuickInputService, @IWorkbenchLayoutService layout: IWorkbenchLayoutService) {
++		super();
++		const boxes = new Set<Dialog>(); let was = '', due = false;
++		const look = () => {
++			due = false; const on = boxes.size ? 'box' : quick.currentQuickInput && !quick.currentQuickInput.anchor && mainWindow.document.hasFocus() ? 'quick' : '';
++			if (on === was) { return; } was = on; layout.mainContainer.classList.toggle('kural-dim', on === 'quick'); ipcRenderer.send('vscode:kuralDim', on);
++		};
++		const soon = () => { if (!due) { due = true; mainWindow.setTimeout(look); } }; // one list after the other: it stays dark
++		Dialog.kuralShown = (dialog, on) => { if (on) { boxes.add(dialog); } else { boxes.delete(dialog); } soon(); };
++		this._register(quick.onShow(soon)); this._register(quick.onHide(soon));
++		this._register(addDisposableListener(mainWindow, 'focus', soon)); this._register(addDisposableListener(mainWindow, 'blur', soon));
++	}
++}
++registerWorkbenchContribution2(KuralDim.ID, KuralDim, WorkbenchPhase.BlockStartup);
++
++/** The project's name, when he has given it another one: the host writes it into the workspace file, whose own name never changes. */
++class KuralName extends Disposable implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralName';
++	constructor(@IConfigurationService configuration: IConfigurationService, @ILabelService labels: ILabelService) {
++		super();
++		const tell = () => { const name = configuration.getValue('kural.name'); (labels as LabelService).kuralRename(typeof name === 'string' ? name : ''); };
++		this._register(configuration.onDidChangeConfiguration(e => { if (e.affectsConfiguration('kural.name')) { tell(); } })); tell();
++	}
++}
++registerWorkbenchContribution2(KuralName.ID, KuralName, WorkbenchPhase.BlockStartup);
++
++/** Source Control shows every repository under each other. Kural 2 up to alpha 3 opened the list "Repositories" above them, which says the same twice: it goes once, "..." brings it back. */
++class KuralRepositories implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralRepositories';
++	constructor(@IStorageService storage: IStorageService, @IViewDescriptorService views: IViewDescriptorService) {
++		const key = 'kural.scm.once'; if (storage.getBoolean(key, StorageScope.PROFILE, false)) { return; }
++		const container = views.getViewContainerByViewId(REPOSITORIES_VIEW_PANE_ID);
++		if (container) {
++			const model = views.getViewContainerModel(container); if (model.isVisible(REPOSITORIES_VIEW_PANE_ID)) { model.setVisible(REPOSITORIES_VIEW_PANE_ID, false); }
++			storage.store(key, true, StorageScope.PROFILE, StorageTarget.MACHINE);
++		}
++	}
++}
++registerWorkbenchContribution2(KuralRepositories.ID, KuralRepositories, WorkbenchPhase.AfterRestored);
++
++CommandsRegistry.registerCommand('_kural.trust', () => ipcRenderer.send('vscode:kuralTrust'));
++registerWorkbenchContribution2(KuralLayout.ID, KuralLayout, WorkbenchPhase.BlockRestore);
++
++/** The fonts he can choose in Kural come with Kural, not with the system: the editor and the interface get them from the frame. */
++class KuralFonts implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralFonts';
++	constructor() { this.load().catch(onUnexpectedError); }
++	private async load(): Promise<void> {
++		const fonts = await ipcRenderer.invoke('vscode:kuralFonts') as { family: string; path: string; weight: string; range: string }[];
++		await Promise.all(fonts.map(async ({ family, path, weight, range }) => {
++			const face = new FontFace(family, `url("${FileAccess.uriToBrowserUri(URI.file(path)).toString(true)}")`, { weight, ...(range ? { unicodeRange: range } : {}) });
++			mainWindow.document.fonts.add(await face.load());
++		}));
++		FontMeasurements.clearAllFontInfos(); // measured with the font that stood in for it
++	}
++}
++registerWorkbenchContribution2(KuralFonts.ID, KuralFonts, WorkbenchPhase.BlockStartup);
++
++/** "Don't Save" here, and then Kural stays, because another project said Cancel: the text he gave up is still in the editor, so it is unsaved again. */
++class KuralUnsaved extends Disposable implements IWorkbenchContribution {
++	static readonly ID = 'workbench.contrib.kuralUnsaved';
++	private readonly files = new Map<TextFileEditorModel, number | undefined>(); // unsaved when we were asked, with the version that was saved
++	private readonly givenUp = new Set<TextFileEditorModel>();
++	private untitled: { resource: URI; contents: string; languageId: string | undefined }[] = [];
++	constructor(@ILifecycleService lifecycle: ILifecycleService, @ITextFileService texts: ITextFileService, @IEditorService editors: IEditorService) {
++		super();
++		this._register(lifecycle.onBeforeShutdown(() => {
++			for (const model of texts.files.models) {
++				if (model instanceof TextFileEditorModel && model.isDirty()) { this.files.set(model, model.kuralSaved); }
++			}
++			const untitled = editors.editors.filter(editor => editor.resource?.scheme === Schemas.untitled).map(({ resource }) => {
++				const model = texts.untitled.get(resource!);
++				return { resource: resource!, contents: model?.isDirty() && model.textEditorModel?.getValue() || '', languageId: model?.getLanguageId() };
++			}).filter(({ contents }) => contents);
++			this.untitled.push(...untitled.filter(({ resource }) => !this.untitled.some(known => known.resource.toString() === resource.toString())));
++		}));
++		// saved or read from the disk again: nothing is given up any more
++		this._register(texts.files.onDidSave(({ model }) => this.givenUp.delete(model as TextFileEditorModel)));
++		this._register(texts.files.onDidResolve(({ model }) => this.givenUp.delete(model as TextFileEditorModel)));
++		this._register(texts.files.onDidRevert(model => { if (model instanceof TextFileEditorModel && this.files.has(model)) { this.givenUp.add(model); } }));
++		this._register(texts.untitled.onDidSave(({ source }) => { this.untitled = this.untitled.filter(({ resource }) => resource.toString() !== source.toString()); }));
++		this._register(lifecycle.onShutdownVeto(() => {
++			for (const model of this.givenUp) { if (!model.isDisposed()) model.kuralUnsaved(this.files.get(model)); }
++			// VS Code has closed the untitled ones. They are loaded at once: one that isn't would count as empty at the next close
++			for (const { resource, contents, languageId } of this.untitled) {
++				if (editors.editors.some(editor => editor.resource?.toString() === resource.toString())) { continue; }
++				texts.untitled.get(resource)?.dispose(); // emptied, but left behind when its tab was never shown
++				texts.untitled.resolve({ untitledResource: resource, initialValue: contents, languageId }).then(model => editors.openEditor({ resource: model.resource, options: { inactive: true, preserveFocus: true, pinned: true } })).catch(onUnexpectedError);
++			}
++			this.files.clear(); this.givenUp.clear(); this.untitled = [];
++		}));
++	}
++}
++registerWorkbenchContribution2(KuralUnsaved.ID, KuralUnsaved, WorkbenchPhase.AfterRestored);
+diff --git a/src/vs/workbench/contrib/kural/electron-browser/card.contribution.ts b/src/vs/workbench/contrib/kural/electron-browser/card.contribution.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/electron-browser/card.contribution.ts
+@@ -0,0 +1,323 @@
++/*---------------------------------------------------------------------------------------------
++ *  Kural in the code: the small card of Ctrl K, and coloured lines between the lines of a file (what a change would add, what
++ *  it took away). Kural's bridge decides what they show and hears what he does; no text of the file is ever written here.
++ *--------------------------------------------------------------------------------------------*/
++
++import './media/card.css';
++import { QuickAccessController } from '../../../../platform/quickinput/browser/quickAccess.js';
++import { $, append, getActiveElement, getWindow, isAncestorOfActiveElement, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
++import { onUnexpectedError } from '../../../../base/common/errors.js';
++import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
++import { isMacintosh } from '../../../../base/common/platform.js';
++import { localize } from '../../../../nls.js';
++import { applyFontInfo } from '../../../../editor/browser/config/domFontInfo.js';
++import { ICodeEditor, IOverlayWidget, IViewZone } from '../../../../editor/browser/editorBrowser.js';
++import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
++import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
++import { TokenMetadata } from '../../../../editor/common/encodedTokenAttributes.js';
++import { IState, TokenizationRegistry } from '../../../../editor/common/languages.js';
++import { ITextModel } from '../../../../editor/common/model.js';
++import { getFontSize } from '../../../../base/common/font.js';
++import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
++import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
++import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
++import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
++import { IMarkdownRendererService } from '../../../../platform/markdown/browser/markdownRenderer.js';
++
++/** Lines that aren't in the file: `after` is the line above them, 0 for the start of the file. */
++interface IRows { key: string; after: number; tone: 'add' | 'del'; lines: string[] }
++interface ICardState {
++	id: number; uri: string; from: number; to: number; // the lines it is about, from 1; to = from - 1: new ones go there
++	state: 'ask' | 'work' | 'done'; kind?: 'change' | 'ask'; words?: string; hint: string; main: string; keys: boolean; focus?: boolean;
++	talk: { q: string; a: string }[]; error?: string; again?: boolean; added?: number; removed?: number;
++}
++
++const COLOURED = 3000; // lines above that are read for the colours
++const states = new WeakMap<ITextModel, { version: number; language: string; list: IState[] }>();
++
++/** The lines in the colours of the file, also inside a long string or comment that begins above them. */
++function paintLines(model: ITextModel, rows: IRows): HTMLElement[] {
++	const language = model.getLanguageId(), support = TokenizationRegistry.get(language), plain = !support || rows.lines.some(line => line.length > 2000);
++	let state: IState | undefined;
++	if (support && !plain) {
++		let known = states.get(model);
++		if (!known || known.version !== model.getVersionId() || known.language !== language) { states.set(model, known = { version: model.getVersionId(), language, list: [support.getInitialState()] }); }
++		const { list } = known, last = Math.min(rows.after, model.getLineCount());
++		if (last <= COLOURED) {
++			for (let line = list.length; line <= last; line++) { list.push(support.tokenizeEncoded(model.getLineContent(line), true, list[line - 1]).endState); }
++			state = list[last];
++		} else { state = support.getInitialState(); }
++	}
++	return rows.lines.map(text => {
++		const line = $('.kural-row');
++		if (!support || !state) { line.textContent = text || '\u200b'; return line; }
++		const { tokens, endState } = support.tokenizeEncoded(text, true, state); state = endState;
++		for (let i = 0; i < tokens.length; i += 2) {
++			const part = text.slice(tokens[i], i + 2 < tokens.length ? tokens[i + 2] : text.length);
++			if (part) { append(line, $('span', { class: TokenMetadata.getClassNameFromMetadata(tokens[i + 1]) })).textContent = part; }
++		}
++		if (!text) { line.textContent = '\u200b'; }
++		return line;
++	});
++}
++
++/** The coloured lines of one editor. */
++class EditorRows extends Disposable {
++	private zones = new Map<string, { id: string; zone: IViewZone }>();
++	constructor(readonly editor: ICodeEditor, private readonly wanted: (uri: string) => IRows[], other: () => void) {
++		super();
++		this._register(editor.onDidChangeModel(() => { this.zones.clear(); this.update(); other(); })); // the zones went with the file
++		this._register(editor.onDidChangeModelLanguage(() => this.again()));
++		this._register(editor.onDidChangeConfiguration(e => { if (e.hasChanged(EditorOption.fontInfo) || e.hasChanged(EditorOption.wrappingInfo)) { this.again(); } }));
++	}
++	again(): void {
++		if (!this.zones.size) { return; }
++		this.editor.changeViewZones(accessor => { for (const { id } of this.zones.values()) { accessor.removeZone(id); } });
++		this.zones.clear(); this.update();
++	}
++	update(): void {
++		const model = this.editor.getModel(), rows = model ? this.wanted(model.uri.toString()) : [];
++		if (!model || (!rows.length && !this.zones.size)) { return; }
++		const want = new Map(rows.map(row => [`${row.tone} ${row.key}\n${row.lines.join('\n')}`, row]));
++		const tall: { id: string; zone: IViewZone; inner: HTMLElement }[] = [], wraps = this.editor.getOption(EditorOption.wrappingInfo).wrappingColumn > 0;
++		this.editor.changeViewZones(accessor => {
++			for (const [key, { id }] of this.zones) { if (!want.has(key)) { accessor.removeZone(id); this.zones.delete(key); } }
++			for (const [key, row] of want) {
++				const after = Math.min(row.after, model.getLineCount()), had = this.zones.get(key);
++				if (had) { if (had.zone.afterLineNumber !== after) { had.zone.afterLineNumber = after; accessor.layoutZone(had.id); } continue; }
++				const font = this.editor.getOption(EditorOption.fontInfo), domNode = $(`.kural-rows.${row.tone}`), inner = append(domNode, $('.kural-rows-in')), marginDomNode = $(`.kural-rows-margin.${row.tone}`);
++				applyFontInfo(domNode, font); applyFontInfo(marginDomNode, font); inner.style.tabSize = String(model.getOptions().tabSize); inner.classList.toggle('wraps', wraps);
++				inner.append(...paintLines(model, row));
++				// Kural: these lines are no text of the editor, so a click on them left the keyboard on nothing and his next letters were lost. What he marked to copy stays marked
++				for (const at of [domNode, marginDomNode]) { at.addEventListener('mouseup', () => { if (getWindow(at).getSelection()?.isCollapsed !== false) { this.editor.focus(); } }); }
++				const layout = this.editor.getLayoutInfo(), sign = append(marginDomNode, $('span')); sign.textContent = row.tone === 'add' ? '+' : '-'; sign.style.width = `${layout.lineNumbersLeft + layout.lineNumbersWidth}px`;
++				if (wraps) { inner.style.width = `${layout.contentWidth - layout.verticalScrollbarWidth}px`; }
++				const longest = row.lines.reduce((most, line) => Math.max(most, line.length + 3 * (line.length - line.trimStart().length)), 0);
++				const zone: IViewZone = { afterLineNumber: after, ordinal: 20000 /* above the row of buttons, which VS Code keeps at its line */, heightInPx: row.lines.length * font.lineHeight, minWidthInPx: wraps ? undefined : longest * font.typicalHalfwidthCharacterWidth, domNode, marginDomNode, showInHiddenAreas: false };
++				const id = accessor.addZone(zone); this.zones.set(key, { id, zone }); if (wraps) { tall.push({ id, zone, inner }); }
++			}
++		});
++		if (tall.length) {
++			this._register(scheduleAtNextAnimationFrame(getWindow(tall[0].inner), () => this.editor.changeViewZones(accessor => {
++				for (const { id, zone, inner } of tall) { const height = inner.offsetHeight; if (height && height !== zone.heightInPx && [...this.zones.values()].some(z => z.id === id)) { zone.heightInPx = height; accessor.layoutZone(id); } }
++			})));
++		}
++	}
++	override dispose(): void {
++		if (this.editor.hasModel() && this.zones.size) { this.editor.changeViewZones(accessor => { for (const { id } of this.zones.values()) { accessor.removeZone(id); } }); }
++		this.zones.clear(); super.dispose();
++	}
++}
++
++/** The card. There is one, at the lines it is about; it goes away with its file and is there again when the file comes back. */
++class Card extends Disposable {
++	private readonly outer = $('.kural-card-at'); private readonly dom = append(this.outer, $('.kural-card', { role: 'dialog', 'aria-label': localize('kuralCard', "Change or ask") }));
++	private readonly talk = append(this.dom, $('.kural-card-talk', { role: 'status' })); // above the box, as in a chat
++	private readonly words = append(this.dom, $<HTMLTextAreaElement>('textarea.kural-card-words', { rows: '1', spellcheck: 'false' }));
++	 private readonly error = append(this.dom, $('.kural-card-error', { role: 'alert' })); private readonly foot = append(this.dom, $('.kural-card-foot'));
++	private readonly inTalk = this._register(new DisposableStore()); private readonly here = this._register(new DisposableStore());
++	private readonly empty: IContextKey<boolean>;
++	private editor: ICodeEditor | undefined; private zone: IViewZone | undefined; private zoneId = ''; private said = ''; private top = -1e6;
++	private s: ICardState;
++
++	constructor(state: ICardState, private readonly tell: (what: string, words: string) => void,
++		@ICodeEditorService private readonly editors: ICodeEditorService, @IConfigurationService private readonly configuration: IConfigurationService,
++		@IContextKeyService contextKeys: IContextKeyService, @IMarkdownRendererService private readonly markdown: IMarkdownRendererService) {
++		super();
++		this.s = state;
++		const keys = this._register(contextKeys.createScoped(this.dom)); keys.createKey('kuralCard', true);
++		this.empty = keys.createKey('kuralCardEmpty', true);
++		this.dom.addEventListener('keydown', e => this.key(e)); this.words.addEventListener('input', () => this.typed());
++		// the keyboard stays in the box when he presses a button or the card itself with the mouse
++		this.dom.addEventListener('mousedown', e => { const at = e.target as HTMLElement; if (at.closest('textarea, .kural-card-talk')) { return; } e.preventDefault(); if (!at.closest('button') || !isAncestorOfActiveElement(this.dom)) { this.focus(); } });
++		// a wheel over a long answer moves the answer, not the code
++		this.talk.addEventListener('wheel', e => { if (this.talk.scrollHeight > this.talk.clientHeight) { e.stopPropagation(); } }, { passive: true });
++		const size = new ResizeObserver(() => this.fit()); size.observe(this.dom); this._register(toDisposable(() => size.disconnect()));
++		this._register(configuration.onDidChangeConfiguration(e => { if (e.affectsConfiguration('workbench.experimental.fontSize')) { this.width(); } }));
++		this._register(toDisposable(() => this.leave()));
++		this.set(state);
++	}
++
++	/** What he typed before the card was there. */
++	take(early: string): void { if (early && this.s.state === 'ask') { this.words.value += early; this.typed(); } }
++	set(state: ICardState): void {
++		const was = this.s, held = isAncestorOfActiveElement(this.dom), moved = state.id !== was.id; this.s = state;
++		if (state.words !== undefined) { this.words.value = state.words; }
++		if (moved) { this.leave(); this.talk.scrollTop = 0; }
++		this.words.placeholder = state.hint; this.words.setAttribute('aria-label', state.hint); this.words.readOnly = state.state !== 'ask';
++		this.dom.className = `kural-card ${state.state}${state.state !== 'ask' && state.kind === 'change' ? ' change' : ''}`;
++		this.error.textContent = state.error || ''; this.draw(); this.typed();
++		this.find();
++		if (state.focus || (held && !isAncestorOfActiveElement(this.dom)) || (held && was.state !== state.state)) { this.focus(); }
++	}
++	focus(): void {
++		const button = this.s.state === 'done' ? this.foot.querySelector<HTMLElement>('.keep') : this.s.state === 'work' ? this.foot.querySelector<HTMLElement>('button') : null;
++		(button || this.words).focus({ preventScroll: true });
++		scheduleAtNextAnimationFrame(getWindow(this.dom), () => this.reveal());
++	}
++
++	private button(label: string, what: string, key: string, kind = ''): HTMLButtonElement {
++		const button = append(this.foot, $<HTMLButtonElement>(`button.kural-card-button${kind}`, { type: 'button' })); append(button, $('span')).textContent = label;
++		if (key) { button.title = `${label} (${key})`; if (this.s.keys) { append(button, $('span.k')).textContent = key; } }
++		button.addEventListener('click', () => { if (button.getAttribute('aria-disabled') !== 'true') { this.act(what); } }); return button;
++	}
++	private draw(): void {
++		const s = this.s, mod = isMacintosh ? '⌘' : 'Ctrl', alt = isMacintosh ? '⌥' : 'Alt'; this.foot.replaceChildren();
++		if (s.state === 'work') {
++			append(this.foot, $('i.kural-slash'));
++			const lines = s.to <= s.from ? `L${Math.max(1, s.to < s.from ? s.from - 1 : s.from)}` : `L${s.from}-L${s.to}`;
++			append(this.foot, $('span.grow')).textContent = s.kind === 'ask' ? localize('kuralReading', "Reading {0}", lines) : s.to < s.from ? localize('kuralWriting', "Writing") : localize('kuralChanging', "Changing {0}", lines);
++			this.button(localize('kuralStop', "Stop"), 'stop', 'Esc');
++		} else if (s.state === 'done') {
++			const count = append(this.foot, $('span.grow'));
++			if (s.added) { append(count, $('span.added')).textContent = `+${s.added}`; } if (s.removed) { append(count, $('span.removed')).textContent = `-${s.removed}`; }
++			this.button(localize('kuralAgain', "Try again"), 'again', ''); this.button(localize('kuralUndo', "Undo"), 'undo', 'Esc'); this.button(localize('kuralKeep', "Keep"), 'keep', 'Enter', '.fill.keep');
++		} else {
++			if (s.again) { this.button(localize('kuralAgain', "Try again"), 'again', '', '.fill'); }
++			this.button(s.main, 'change', 'Enter', '.main'); this.button(localize('kuralAsk', "Ask"), 'ask', `${alt} Enter`); this.button(localize('kuralChat', "Chat"), 'chat', `${mod} L`);
++			append(this.foot, $('span.grow'));
++			const close = append(this.foot, $<HTMLButtonElement>('button.kural-card-close.codicon.codicon-close', { type: 'button', title: localize('kuralClose', "Close (Esc)"), 'aria-label': localize('kuralCloseCard', "Close") })); close.addEventListener('click', () => this.act('close'));
++		}
++		const said = JSON.stringify(s.talk); if (said === this.said) { return; } this.said = said;
++		this.inTalk.clear(); this.talk.replaceChildren(); let last: HTMLElement | undefined;
++		for (const { q, a } of s.talk) {
++			last = append(this.talk, $('.q')); last.textContent = q;
++			const answer = this.inTalk.add(this.markdown.render({ value: a, isTrusted: false, supportHtml: false }, { sanitizerConfig: { remoteImageIsAllowed: () => false } /* no picture of the web: its address could carry his code away */ })); append(this.talk, answer.element);
++		}
++		if (last && s.talk.length > 1) { this.talk.scrollTop = last.offsetTop - this.talk.offsetTop; }
++	}
++	private typed(): void {
++		const none = !this.words.value.trim(); this.empty.set(!this.words.value && this.s.state === 'ask');
++		const main = this.foot.querySelector<HTMLButtonElement>('.main'); if (main) { main.setAttribute('aria-disabled', String(none)); }
++		this.words.style.height = 'auto'; this.words.style.height = `${Math.min(110, this.words.scrollHeight)}px`;
++	}
++	private act(what: string): void { this.tell(what, this.words.value); }
++	private key(e: KeyboardEvent): void {
++		if (e.isComposing) { return; }
++		const mod = isMacintosh ? e.metaKey : e.ctrlKey, key = e.key.toLowerCase(), { state } = this.s, onButton = (e.target as HTMLElement).tagName === 'BUTTON';
++		const done = (what?: string) => { e.preventDefault(); e.stopPropagation(); if (what) { this.act(what); } };
++		if (key === 'escape') { return done(state === 'work' ? 'stop' : state === 'done' ? 'undo' : 'close'); }
++		if (key === 'enter' && !e.shiftKey) {
++			if (state === 'done' && mod) { return done('keep'); }
++			if (state === 'work') { return done(); } // a second Enter right after the first must not press Stop
++			if (onButton) { return e.stopPropagation(); } // the button itself
++			return done(state === 'done' ? 'keep' : e.altKey ? 'ask' : this.words.value.trim() ? 'change' : '');
++		}
++		if (key === 'enter' || key === 'tab') { return e.stopPropagation(); }
++		if (mod && !e.altKey) {
++			if (key === 'backspace' && e.shiftKey && state === 'done') { return done('undo'); }
++			if (e.shiftKey) { return; }
++			if (key === 'l') { return done(state === 'ask' ? 'chat' : ''); }
++			if (key === 'w') { return done(state === 'work' ? 'stop' : state === 'done' ? 'undo' : 'close'); }
++			if (key === 'k') { return done(); }
++		}
++	}
++
++	/** The editor that shows its file. */
++	find(): boolean {
++		const mine = (editor: ICodeEditor | null | undefined): editor is ICodeEditor => !!editor && !editor.isSimpleWidget && editor.getModel()?.uri.toString() === this.s.uri;
++		if (mine(this.editor)) { return true; }
++		this.leave();
++		const editor = [this.editors.getFocusedCodeEditor(), this.editors.getActiveCodeEditor(), ...this.editors.listCodeEditors()].find(mine); if (!editor) { return false; }
++		this.editor = editor; const { from, to } = this.s, count = editor.getModel()!.getLineCount(), height = editor.getLayoutInfo().height, scroll = editor.getScrollTop();
++		// above the lines; when only their end is on the screen, below them, so that the code doesn't jump away
++		const seen = (line: number) => { const top = editor.getTopForLineNumber(Math.min(Math.max(line, 1), count)); return top >= scroll - 1 && top < scroll + height; };
++		const after = Math.min(count, to >= from && !seen(from) && seen(to) ? to : from - 1), widget: IOverlayWidget = { getId: () => 'kural.card', getDomNode: () => this.outer, getPosition: () => null };
++		const mark = editor.createDecorationsCollection([{ range: { startLineNumber: Math.max(1, after), startColumn: 1, endLineNumber: Math.max(1, after), endColumn: 1 }, options: { description: 'kural-card' } }]);
++		const zone: IViewZone = this.zone = { afterLineNumber: after, ordinal: to >= from && after === to ? 30000 : 15000 /* new lines (20000) stand at the code */, heightInPx: 0, domNode: $('div'), showInHiddenAreas: true, onDomNodeTop: top => { this.top = top; this.place(); } };
++		this.top = -1e6; this.place(); editor.addOverlayWidget(widget); editor.changeViewZones(accessor => { this.zoneId = accessor.addZone(zone); });
++		this.here.add(editor.onDidLayoutChange(() => this.width())); this.here.add(editor.onDidScrollChange(() => this.place()));
++		this.here.add(editor.onDidChangeModelContent(() => { if (after) { zone.afterLineNumber = mark.getRange(0)?.startLineNumber ?? zone.afterLineNumber; } })); // VS Code moves it by itself, this is for the next change of its height
++		const model = editor.getModel();
++		this.here.add(toDisposable(() => {
++			if (editor.getModel() === model && this.zoneId) { editor.changeViewZones(accessor => accessor.removeZone(this.zoneId)); }
++			mark.clear(); editor.removeOverlayWidget(widget); this.zone = undefined; this.zoneId = ''; this.editor = undefined;
++		}));
++		this.width(); this.typed(); this.fit(); return true;
++	}
++	leave(): void { this.here.clear(); }
++	private width(): void {
++		if (!this.editor) { return; }
++		const layout = this.editor.getLayoutInfo(), zoom = getFontSize(this.configuration, 'workbench.experimental.fontSize', 13) / 13;
++		const space = layout.contentWidth - layout.verticalScrollbarWidth - 16, more = Math.max(0, Math.min(layout.contentLeft - 8, 300 * zoom - space)); // a narrow column: over the line numbers as well
++		this.outer.style.left = `${layout.contentLeft - more}px`; this.dom.style.zoom = String(zoom);
++		this.dom.style.width = `${Math.max(140, Math.min(600, (space + more) / zoom))}px`;
++		this.talk.style.maxHeight = `${Math.max(80, Math.min(240, layout.height / zoom * 0.4))}px`;
++	}
++	private fit(): void {
++		const { editor, zone } = this, height = Math.ceil(this.outer.getBoundingClientRect().height); if (!editor || !zone || !height || zone.heightInPx === height) { return; }
++		zone.heightInPx = height; editor.changeViewZones(accessor => accessor.layoutZone(this.zoneId));
++		if (isAncestorOfActiveElement(this.dom)) { this.reveal(); }
++	}
++	/** Where the zone is. While a change waits, its buttons stay on the screen as long as some of the change is. */
++	private place(): void {
++		const { editor, zone, s } = this; if (!editor || !zone) { return; }
++		let top = this.top; const height = editor.getLayoutInfo().height, tall = zone.heightInPx || 0, model = editor.getModel();
++		if (s.state === 'done' && model) {
++			const scroll = editor.getScrollTop(), count = model.getLineCount(), start = editor.getTopForLineNumber(Math.min(count, Math.max(1, s.from))) - scroll;
++			const end = (s.to < count ? editor.getTopForLineNumber(Math.max(1, s.to + 1)) : editor.getContentHeight()) - scroll, above = this.sticky();
++			if (end > above + tall && start < height - tall) {
++				if (top < -9e5) { top = start < 0 ? above : height; }
++				top = Math.min(Math.max(top, above), height - tall - 14 /* the scrollbar */);
++			}
++		}
++		this.outer.style.top = `${top}px`;
++	}
++	private sticky(): number { const o = this.editor!.getOption(EditorOption.stickyScroll); return o.enabled ? Math.min(3, o.maxLineCount) * this.editor!.getOption(EditorOption.lineHeight) : 0; }
++	/** All of it on the screen, also below the lines VS Code keeps at the top, with a line of the code under it. */
++	private reveal(): void {
++		const { editor, zone } = this; if (!editor || !zone) { return; }
++		const line = editor.getOption(EditorOption.lineHeight), above = this.sticky();
++		const scroll = editor.getScrollTop(), top = this.top + scroll, bottom = top + zone.heightInPx! + 2 * line, height = editor.getLayoutInfo().height;
++		if (this.top < -9e5) { return editor.revealLineInCenter(Math.max(1, zone.afterLineNumber)); }
++		if (bottom > scroll + height) { editor.setScrollTop(Math.min(bottom - height, Math.max(0, top - above))); } else if (top - above < scroll) { editor.setScrollTop(Math.max(0, top - above)); }
++	}
++}
++
++class KuralCode extends Disposable {
++	private readonly editorRows = new Map<ICodeEditor, EditorRows>(); private readonly rows = new Map<string, Record<string, IRows[]>>(); // who -> file -> its lines
++	private card: Card | undefined; private early: HTMLTextAreaElement | undefined; private readonly catcher = this._register(new DisposableStore());
++	constructor(@ICodeEditorService private readonly editors: ICodeEditorService, @IContextKeyService private readonly contextKeys: IContextKeyService, @ICommandService private readonly commands: ICommandService, @IInstantiationService private readonly instantiation: IInstantiationService) {
++		super();
++		const add = (editor: ICodeEditor) => {
++			if (editor.isSimpleWidget || this.editorRows.has(editor)) { return; }
++			// in a comparison the lines are there already, side by side
++			const rows = new EditorRows(editor, uri => [...this.rows].flatMap(([who, files]) => who !== 'change' && editor.getOption(EditorOption.inDiffEditor) ? [] : files[uri] || []), () => this.card?.find());
++			this.editorRows.set(editor, rows); rows.update();
++		};
++		QuickAccessController.kuralHeld = () => !!this.early || !!getActiveElement()?.closest('.kural-card');
++		editors.listCodeEditors().forEach(add); this._register(editors.onCodeEditorAdd(add));
++		this._register(editors.onCodeEditorRemove(editor => { this.editorRows.get(editor)?.dispose(); this.editorRows.delete(editor); queueMicrotask(() => this.card?.find()); }));
++		this._register(TokenizationRegistry.onDidChange(() => { for (const rows of this.editorRows.values()) { rows.again(); } })); // another theme, or a language that was still loading
++	}
++	setRows(who: string, files: Record<string, IRows[]>): void { this.rows.set(who, files); for (const rows of this.editorRows.values()) { rows.update(); } }
++	setCard(state: ICardState | null, refocus = true): void {
++		const early = this.early?.value || '', caught = !!this.early; this.catcher.clear(); this.early = undefined;
++		if (!state) {
++			const held = this.card && getActiveElement()?.closest('.kural-card'); this.card?.dispose(); this.card = undefined;
++			if ((held || caught) && refocus) { this.commands.executeCommand('workbench.action.focusActiveEditorGroup').catch(onUnexpectedError); }
++			return;
++		}
++		if (this.card) { this.card.set(state); return this.card.take(early); }
++		this.card = this.instantiation.createInstance(Card, state, (what: string, words: string) => { this.commands.executeCommand('kuralBridge.edit.did', what, words).catch(onUnexpectedError); });
++		this.card.take(early);
++	}
++	/** Ctrl K: the keyboard leaves the code at once, before the card is there, or his first letters would replace the marked lines. */
++	async open(): Promise<void> {
++		const host = this.editors.getFocusedCodeEditor()?.getContainerDomNode();
++		if (host && !this.early) {
++			const box = append(host, $<HTMLTextAreaElement>('textarea.kural-card-early', { 'aria-hidden': 'true' })), keys = this.contextKeys.createScoped(box);
++			keys.createKey('kuralCard', true); const empty = keys.createKey<boolean>('kuralCardEmpty', true); box.addEventListener('input', () => empty.set(!box.value));
++			this.catcher.add(toDisposable(() => box.remove())); this.catcher.add(keys); this.early = box; box.focus({ preventScroll: true });
++		}
++		const mine = this.early;
++		try { await this.commands.executeCommand('kuralBridge.edit'); } catch (e) { onUnexpectedError(e); }
++		if (mine && this.early === mine) { this.setCard(null); } // no card for these lines
++	}
++}
++
++let code: KuralCode | undefined;
++const kuralCode = (accessor: ServicesAccessor) => code ??= accessor.get(IInstantiationService).createInstance(KuralCode);
++CommandsRegistry.registerCommand('_kural.card', (accessor, state: ICardState | null, refocus?: boolean) => kuralCode(accessor).setCard(state, refocus));
++CommandsRegistry.registerCommand('_kural.edit', accessor => kuralCode(accessor).open());
++CommandsRegistry.registerCommand('_kural.lines', (accessor, who: string, files: Record<string, IRows[]>) => kuralCode(accessor).setRows(who, files));
+diff --git a/src/vs/workbench/contrib/kural/electron-browser/media/card.css b/src/vs/workbench/contrib/kural/electron-browser/media/card.css
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/electron-browser/media/card.css
+@@ -0,0 +1,244 @@
++/* Kural: the card of Ctrl K, in the look of the chat box (app/ui/src/kit/kit.css), and lines that aren't in the file */
++.kural-card-at {
++	position: absolute;
++	padding: 6px 0;
++}
++.kural-card {
++	box-sizing: border-box;
++	display: grid;
++	grid-template-columns: minmax(0, 1fr);
++	gap: 6px;
++	padding: 10px 6px 6px 12px;
++	font: 13px/20px var(--vscode-workbench-font-family, var(--monaco-font)), system-ui, sans-serif;
++	color: var(--vscode-foreground);
++	background: var(--vscode-editorWidget-background);
++	border: 1px solid var(--vscode-editorWidget-border);
++	border-radius: 10px;
++	cursor: default;
++	--kural-fill: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
++}
++.kural-card:focus-within {
++	border-color: var(--vscode-descriptionForeground);
++}
++.kural-card-early {
++	position: absolute;
++	width: 1px;
++	height: 1px;
++	padding: 0;
++	border: 0;
++	opacity: 0;
++}
++.kural-card .kural-card-words {
++	box-sizing: border-box;
++	width: 100%;
++	min-height: 22px;
++	padding: 0 8px 0 0;
++	border: 0;
++	outline: none !important;
++	resize: none;
++	font: inherit;
++	font-size: 14px;
++	line-height: 22px;
++	color: inherit;
++	background: none;
++	scrollbar-width: none;
++}
++.kural-card .kural-card-words::placeholder {
++	color: var(--vscode-input-placeholderForeground);
++	opacity: 1;
++}
++.kural-card:not(.ask) .kural-card-words {
++	color: var(--vscode-icon-foreground);
++}
++.kural-card-talk,
++.kural-card-error {
++	padding-right: 12px;
++	overflow-wrap: anywhere;
++}
++.kural-card-talk:empty,
++.kural-card-error:empty {
++	display: none;
++}
++.kural-card-talk {
++	overflow: auto;
++	scrollbar-width: thin;
++	scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
++	user-select: text;
++	-webkit-user-select: text;
++	cursor: auto;
++}
++.kural-card-talk .q {
++	color: var(--vscode-descriptionForeground);
++	white-space: pre-wrap;
++	margin-bottom: 2px;
++}
++/* a change is about to stand in the file: it is what counts now */
++.kural-card.change .kural-card-talk {
++	display: none;
++}
++.kural-card-talk .rendered-markdown + .q {
++	margin-top: 12px;
++}
++.kural-card-talk .rendered-markdown > * {
++	margin: 0 0 8px;
++}
++.kural-card-talk .rendered-markdown > :last-child {
++	margin-bottom: 0;
++}
++.kural-card-talk ul,
++.kural-card-talk ol {
++	padding-left: 20px;
++}
++.kural-card-talk code {
++	font-family: var(--monaco-monospace-font);
++	font-size: 12px;
++	color: inherit;
++	background: none;
++}
++.kural-card-talk [data-code] .monaco-tokenized-source {
++	font-size: 12px !important;
++	line-height: 18px !important;
++}
++.kural-card-talk [data-code] {
++	padding: 8px;
++	border-radius: 6px;
++	background: var(--kural-fill);
++	overflow: auto;
++	scrollbar-width: thin;
++	white-space: pre;
++}
++.kural-card-error {
++	color: var(--vscode-icon-foreground);
++}
++.kural-card-foot {
++	display: flex;
++	align-items: center;
++	gap: 2px;
++	min-width: 0;
++	min-height: 28px;
++	margin-left: -8px;
++	color: var(--vscode-descriptionForeground);
++}
++.kural-card-foot > .grow {
++	flex: 1;
++	min-width: 0;
++	overflow: hidden;
++	text-overflow: ellipsis;
++	white-space: nowrap;
++}
++.kural-card-foot > .grow:first-child {
++	margin-left: 8px;
++}
++.kural-card-foot .added {
++	margin-right: 8px;
++	color: var(--vscode-gitDecoration-addedResourceForeground);
++}
++.kural-card-foot .removed {
++	color: var(--vscode-gitDecoration-deletedResourceForeground);
++}
++.kural-card button {
++	flex: none;
++	height: 28px;
++	border: 0;
++	border-radius: 6px;
++	font: inherit;
++	color: var(--vscode-icon-foreground);
++	background: none;
++	cursor: pointer;
++	transition: background .1s, color .1s;
++}
++.kural-card .kural-card-button {
++	display: inline-flex;
++	align-items: center;
++	gap: 6px;
++	padding: 0 8px;
++	white-space: nowrap;
++}
++.kural-card button:hover:not([aria-disabled=true]) {
++	color: var(--vscode-foreground);
++	background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
++}
++.kural-card button[aria-disabled=true] {
++	cursor: default;
++	opacity: .5;
++}
++.kural-card button:focus-visible {
++	outline: 2px solid var(--vscode-focusBorder);
++	outline-offset: 0;
++}
++.kural-card .kural-card-button.fill {
++	margin: 0 0 0 4px;
++	padding: 0 12px;
++	font-weight: 500;
++	color: var(--vscode-foreground);
++	background: var(--kural-fill);
++}
++.kural-card .kural-card-button.fill:not(.keep) {
++	margin: 0 6px 0 8px;
++}
++.kural-card .kural-card-button.fill:hover {
++	background: color-mix(in srgb, var(--vscode-foreground) 15%, transparent);
++}
++.kural-card .k {
++	font-size: 12px;
++	font-weight: 400;
++	color: var(--vscode-descriptionForeground);
++}
++.kural-card .kural-card-close {
++	display: inline-grid;
++	place-items: center;
++	width: 28px;
++	padding: 0;
++	font: normal 16px/1 codicon;
++	color: var(--vscode-descriptionForeground);
++}
++/* one slash is one agent: it leans while it works */
++.kural-card .kural-slash {
++	flex: none;
++	width: 3px;
++	height: 14px;
++	margin: 0 9px 0 11px;
++	border-radius: 1px;
++	background: var(--vscode-icon-foreground);
++	transform: skewX(-20deg);
++	animation: kural-slash 1.6s ease-in-out infinite alternate;
++}
++.kural-card .kural-slash + .grow {
++	margin-left: 0;
++}
++@keyframes kural-slash {
++	from { opacity: .35; }
++}
++@media (prefers-reduced-motion: reduce) {
++	.kural-card .kural-slash { animation: none; }
++}
++.kural-card {
++	container: kural-card / inline-size;
++}
++@container kural-card (max-width: 380px) {
++	.kural-card .k { display: none; }
++}
++@container kural-card (max-width: 240px) {
++	.kural-card.done .grow { display: none; }
++	.kural-card .kural-card-button { padding: 0 6px; }
++}
++
++/* lines a change would add, and lines it took away */
++.kural-rows.add {
++	background: var(--vscode-diffEditor-insertedLineBackground);
++}
++.kural-rows.del {
++	background: var(--vscode-diffEditor-removedLineBackground);
++}
++.kural-rows .kural-row {
++	white-space: pre;
++}
++.kural-rows .wraps .kural-row {
++	white-space: pre-wrap;
++	overflow-wrap: anywhere;
++}
++.kural-rows-margin > span {
++	display: block;
++	text-align: right;
++	color: var(--vscode-editorLineNumber-foreground);
++}
+diff --git a/src/vs/workbench/contrib/kural/electron-browser/media/kural.css b/src/vs/workbench/contrib/kural/electron-browser/media/kural.css
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/kural/electron-browser/media/kural.css
+@@ -0,0 +1,186 @@
++/* Kural: VSCodium's font patch gives the Find field the system's ring (amber on Ubuntu) instead of the theme's */
++.monaco-workbench .part .monaco-editor .find-widget .monaco-inputbox.synthetic-focus {
++	outline-color: var(--vscode-focusBorder) !important;
++}
++
++/* Kural: one Commit in the look of a normal button; the accent colour is for what he should notice */
++.monaco-workbench .scm-view .button-container .monaco-button,
++.monaco-workbench .scm-view .button-container .monaco-button-dropdown-separator {
++	background-color: var(--vscode-button-secondaryBackground) !important;
++	color: var(--vscode-button-secondaryForeground) !important;
++	border-color: var(--vscode-button-secondaryBorder, transparent) !important;
++}
++.monaco-workbench .scm-view .button-container .monaco-button:not(.disabled):hover {
++	background-color: var(--vscode-button-secondaryHoverBackground) !important;
++}
++
++/* Kural: in a narrow side bar a long publisher ends with "…"; it lost its first letters */
++.extension-list-item > .details > .footer > .publisher-container,
++.extension-list-item > .details > .footer .publisher,
++.extension-list-item > .details > .footer .publisher > .publisher-name {
++	min-width: 0;
++}
++
++/* Kural: in a side bar of the usual width a repository shows its name and its branch, and nothing cuts them while there is room. The number of commits
++   to send and the buttons come with the mouse or the keyboard; "..." has all of them */
++.scm-view .scm-provider {
++	container-type: inline-size;
++}
++.scm-view .scm-provider > .monaco-icon-label {
++	flex-shrink: 10000;
++	min-width: 35%;
++}
++.scm-view .scm-provider > .actions {
++	flex-shrink: 1;
++}
++.scm-view .scm-provider > .actions .scm-status-bar-action:not(:first-child) {
++	flex-shrink: 1000;
++}
++@container (max-width: 340px) {
++	.scm-view .scm-provider > .actions .action-item:not(:first-child),
++	.scm-view .scm-provider > .actions .action-item:not(.scm-status-bar-action) {
++		display: none !important;
++	}
++	.scm-view .scm-provider > .actions,
++	.scm-view .scm-provider > .actions > .monaco-toolbar {
++		min-width: 0 !important;
++	}
++	.scm-view .monaco-list-row:is(:hover, .focused) .scm-provider > .actions .action-item:last-child,
++	.scm-view .scm-provider:is(.active, :focus-within) > .actions .action-item:last-child {
++		display: flex !important;
++	}
++}
++@container (max-width: 200px) {
++	.scm-view .scm-provider > .actions .scm-status-bar-action:first-child {
++		padding-left: 0 !important;
++		margin-right: 0 !important;
++	}
++	.scm-view .scm-provider > .actions .scm-status-bar-action:first-child > .action-label > .codicon {
++		display: none !important;
++	}
++}
++@container (min-width: 230px) and (max-width: 340px) {
++	.scm-view .monaco-list-row:hover .scm-provider > .actions .scm-status-bar-action:not(:first-child) {
++		display: flex !important;
++	}
++}
++
++/* Kural: the heading of the graph is whole; what has no room beside it goes into its "..." (viewPane.ts) */
++.monaco-pane-view .pane:has(.scm-history-view) > .pane-header h3.title {
++	flex: none;
++}
++.monaco-pane-view .pane:has(.scm-history-view) > .pane-header > .actions {
++	flex: 1 1 0;
++	min-width: 0;
++	overflow: hidden;
++}
++.monaco-pane-view .pane:has(.scm-history-view) > .pane-header > .actions .actions-container {
++	justify-content: flex-end;
++}
++.monaco-pane-view .pane:has(.scm-history-view) > .pane-header > .actions .action-label {
++	min-width: 0;
++	overflow: hidden;
++}
++
++/* Kural: in Source Control the title, the headings, the box, the button and the names of the groups start at one edge (20px) */
++.monaco-workbench .part.sidebar .scm-view .scm-input,
++.monaco-workbench .part.sidebar .scm-view .button-container {
++	padding-left: 12px;
++}
++.monaco-workbench .part.sidebar .scm-view .monaco-list-row > .monaco-tl-row:has(> .monaco-tl-contents > .resource-group) {
++	margin-left: -10px;
++}
++.monaco-workbench .part.sidebar .scm-repositories-view .monaco-list-row > .monaco-tl-row:has(> .monaco-tl-contents .scm-provider) {
++	margin-left: -12px;
++}
++
++/* Kural: several repositories under each other: their names, boxes, buttons and groups at the same edge (20px), the files as with one. The name
++   needs no icon, and Commit is the button below it */
++.monaco-workbench .part.sidebar .scm-view.kural-many .monaco-list-row > .monaco-tl-row {
++	margin-left: -8px;
++}
++.monaco-workbench .part.sidebar .scm-view.kural-many .monaco-list-row > .monaco-tl-row:has(> .monaco-tl-contents > .scm-provider) {
++	margin-left: -10px;
++}
++.monaco-workbench .part.sidebar .scm-view.kural-many .monaco-list-row > .monaco-tl-row:has(> .monaco-tl-contents > .resource-group) {
++	margin-left: -18px;
++}
++.scm-view.kural-many .scm-provider > .icon,
++.scm-view.kural-many .scm-provider > .actions .action-item:has(> .codicon-check) {
++	display: none !important;
++}
++.scm-view.kural-many .scm-provider .label-name {
++	font-weight: 600;
++}
++/* the name of the repository is whole before its branch is */
++.scm-view.kural-many .scm-provider > .monaco-icon-label {
++	flex-shrink: 0;
++	max-width: calc(100% - 48px);
++}
++
++/* Kural: messages in the middle of the window, as far as the editor reaches. The frame says where that is; 458px = the widest message */
++.monaco-workbench > .notifications-toasts:not(.bottom-left):not(.top-right) {
++	right: auto;
++	left: clamp(3px, calc(var(--kural-middle, 100%) - 229px), calc(100% - 461px));
++}
++.monaco-workbench > .notifications-toasts .notifications-list-container,
++.monaco-workbench > .notifications-toasts .notification-toast-container > .notification-toast,
++.monaco-workbench > .notifications-toasts .notification-toast-container > .notification-toast .monaco-scrollable-element,
++.monaco-workbench > .notifications-toasts .notification-toast-container > .notification-toast .monaco-list-row {
++	border-radius: 10px;
++}
++
++/* Kural: a small box (branches, a name, go to line) looks like Kural's search box, and the rest of the window is dimmed; the page dims its own parts */
++.monaco-workbench.kural-dim::after {
++	content: "";
++	position: absolute;
++	inset: 0;
++	z-index: 2549;
++	background: rgb(0 0 0 / .28);
++	pointer-events: none;
++}
++.quick-input-widget.kural-middle {
++	border-radius: 12px;
++	box-shadow: 0 20px 60px rgb(0 0 0 / .45);
++	overflow: hidden;
++}
++.quick-input-widget.kural-middle .quick-input-header {
++	padding: 8px 8px 6px;
++}
++.quick-input-widget.kural-middle .quick-input-filter .monaco-inputbox {
++	font-size: 15px;
++	border-radius: 8px;
++}
++.quick-input-widget.kural-middle .quick-input-filter .monaco-inputbox > .ibwrapper > .input {
++	padding: 7px 10px;
++}
++.quick-input-widget.kural-middle .quick-input-message {
++	padding: 6px 10px;
++}
++.quick-input-widget .quick-input-list .monaco-list-row {
++	border-radius: 6px;
++}
++.quick-input-widget .quick-input-list .quick-input-list-entry {
++	height: 100%;
++}
++.quick-input-widget .quick-input-list .quick-input-list-separator {
++	align-self: center;
++}
++.quick-input-widget .quick-input-list .quick-input-list-rows {
++	justify-content: center;
++}
++.quick-input-widget .quick-input-list .quick-input-list-icon {
++	height: 100%;
++}
++.quick-input-widget .quick-input-list .monaco-checkbox {
++	margin-top: 0;
++	align-self: center;
++}
++
++/* Kural: what VS Code still asks or tells in a box of its own (a long task) stands in the middle of the window too */
++.monaco-dialog-modal-block.dimmed {
++	background: rgb(0 0 0 / .4);
++}
++.monaco-dialog-modal-block > .dialog-shadow {
++	translate: clamp(min(0px, 250px - 50vw), calc(var(--kural-middle, 50vw) - 50vw), max(0px, 50vw - 250px)) 0;
++}
+diff --git a/src/vs/workbench/contrib/remote/browser/remoteIndicator.ts b/src/vs/workbench/contrib/remote/browser/remoteIndicator.ts
+--- a/src/vs/workbench/contrib/remote/browser/remoteIndicator.ts
++++ b/src/vs/workbench/contrib/remote/browser/remoteIndicator.ts
+@@ -556,6 +556,11 @@ export class RemoteStatusIndicator extends Disposable implements IWorkbenchContr
+ 			}
+ 		}
+ 
++		// Kural: a window that isn't remote has no button for it (one project, one window). It comes with a remote extension's window
++		if (!this.remoteStatusEntry) {
++			return;
++		}
++
+ 		this.renderRemoteStatusIndicator(RemoteStatusIndicator.DEFAULT_REMOTE_STATUS_LABEL, nls.localize('noHost.tooltip', "Open a Remote Window"));
+ 		return;
+ 	}
+diff --git a/src/vs/workbench/services/label/common/labelService.ts b/src/vs/workbench/services/label/common/labelService.ts
+--- a/src/vs/workbench/services/label/common/labelService.ts
++++ b/src/vs/workbench/services/label/common/labelService.ts
+@@ -402,6 +402,11 @@ export class LabelService extends Disposable implements ILabelService {
+ 		return pathLib.basename(label);
+ 	}
+ 
++	private kuralName = ''; // Kural: a renamed project. Its file keeps its name, because VS Code finds what was open by that
++	kuralRename(name: string): void {
++		if (name !== this.kuralName) { this.kuralName = name; this._onDidChangeFormatters.fire({ scheme: Schemas.file }); }
++	}
++
+ 	getWorkspaceLabel(workspace: IWorkspace | IWorkspaceIdentifier | ISingleFolderWorkspaceIdentifier | URI, options?: { verbose: Verbosity }): string {
+ 		if (isWorkspace(workspace)) {
+ 			const identifier = toWorkspaceIdentifier(workspace);
+@@ -448,6 +453,10 @@ export class LabelService extends Disposable implements ILabelService {
+ 			filename = filename.substr(0, filename.length - WORKSPACE_EXTENSION.length - 1);
+ 		}
+ 
++		if (/\/kural\/workspaces\//.test(workspaceUri.path)) {
++			return this.kuralName && workspaceUri.toString() === this.contextService.getWorkspace().configuration?.toString() ? this.kuralName : filename; // a project of Kural: its name and no word about the file it is made of
++		}
++
+ 		let label: string;
+ 		switch (options?.verbose) {
+ 			case Verbosity.SHORT:
+diff --git a/src/vs/workbench/services/textfile/common/textFileEditorModel.ts b/src/vs/workbench/services/textfile/common/textFileEditorModel.ts
+--- a/src/vs/workbench/services/textfile/common/textFileEditorModel.ts
++++ b/src/vs/workbench/services/textfile/common/textFileEditorModel.ts
+@@ -690,6 +690,10 @@ export class TextFileEditorModel extends BaseTextEditorModel implements ITextFil
+ 		return this.isDirty();
+ 	}
+ 
++	// Kural: text he gave up with "Don't Save" is unsaved again when Kural stays, against the version that was really saved
++	get kuralSaved(): number | undefined { return this.bufferSavedVersionId; }
++	kuralUnsaved(saved: number | undefined): void { this.bufferSavedVersionId = saved; this.setDirty(true); }
++
+ 	setDirty(dirty: boolean): void {
+ 		if (!this.isResolved()) {
+ 			return; // only resolved models can be marked dirty

@@ -1,6 +1,6 @@
 // The build from VS Code's source (scripts/vscode/, vscode.lock, patches/kural/). No network: fetch.sh only runs with --dry-run.
 //   1. vscode.lock: its keys, a 40-character commit, and the same VSCodium version as codium.lock and the build scripts.
-//   2. fetch.sh --dry-run: the steps in order, Kural's patches before VSCodium's, nothing created (also in a copy with two patches).
+//   2. fetch.sh --dry-run: the steps in order, VSCodium's patches before Kural's, nothing created (also in a copy with two patches).
 //   3. build-mac.sh, make-deb.sh and build-win.sh without KURAL_SOURCE still download VSCodium; install.sh has --source (Mac and
 //      Ubuntu); the workflow is by hand only, with a Mac, an Ubuntu and a Windows job.
 //   4. Windows: build-win.sh runs fetch.sh with KURAL_OS=windows and build.sh win32-x64 only under KURAL_SOURCE (and only on
@@ -44,12 +44,12 @@ else {
     const before = fs.existsSync(path.join(root, "build/vscode-src/.kural-source-stamp")) ? fs.statSync(path.join(root, "build/vscode-src/.kural-source-stamp")).mtimeMs : null;
     const r = run(root, "--dry-run");
     assert.strictEqual(r.status, 0, r.stderr);
-    order(r.stdout, "1. VS Code", lock.vscode_commit, "2. VSCodium", lock.vscodium_tag, "3. Kural's patches", "4. VSCodium's changes", "5. product.json kuralSource", "6. stamp", "nothing was changed");
+    order(r.stdout, "1. VS Code", lock.vscode_commit, "2. VSCodium", lock.vscodium_tag, "3. VSCodium's changes", "4. Kural's patches", "5. product.json kuralSource", "6. stamp", "nothing was changed");
     const after = fs.existsSync(path.join(root, "build/vscode-src/.kural-source-stamp")) ? fs.statSync(path.join(root, "build/vscode-src/.kural-source-stamp")).mtimeMs : null;
     assert.strictEqual(after, before, "the stamp was touched");
   });
 
-  check("fetch.sh --dry-run: Kural's patches come before VSCodium's, in name order; creates nothing", () => {
+  check("fetch.sh --dry-run: Kural's patches come after VSCodium's, in name order; creates nothing", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kural-vscode-source-"));
     try {
       fs.mkdirSync(path.join(tmp, "scripts/vscode"), { recursive: true });
@@ -66,9 +66,9 @@ else {
       const before = files();
       const r = run(tmp, "--dry-run");
       assert.strictEqual(r.status, 0, r.stderr);
-      order(r.stdout, "kural patch: 0100-first", "kural patch: 0101-a-one-frame", "kural patch: 0201-b-projects", "4. VSCodium's changes", "vscodium patch: 00-brand", "5. product.json");
+      order(r.stdout, "3. VSCodium's changes", "vscodium patch: 00-brand", "kural patch: 0100-first", "kural patch: 0101-a-one-frame", "kural patch: 0201-b-projects", "5. product.json");
       assert(!r.stdout.includes("README"), "README is not a patch");
-      assert(r.stdout.includes("3. Kural's patches (3)"), r.stdout);
+      assert(r.stdout.includes("4. Kural's patches (3)"), r.stdout);
       assert.strictEqual(files(), before, "a dry run changed files");
       assert(!fs.existsSync(path.join(tmp, "build/vscode-src")), "a dry run made the source folder");
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

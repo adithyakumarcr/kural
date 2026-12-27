@@ -1,0 +1,105 @@
+/* Kural's design system. The whole app is made of these parts. Nothing else gets a border, a radius or a colour of its own.
+   Surfaces: --bg (window, sidebars) < --work (what you work on) < --up (menus, dialogs, fields). Lines only between panes, in tables and around fields.
+   Accent: the ONE main button of a view, keyboard focus, switched-on controls. Selection is grey. Amber: something waits for you. */
+*{box-sizing:border-box;margin:0}
+:root{
+  --bg:var(--surface-0);--work:var(--surface-2);--up:var(--surface-3);--fill:color-mix(in srgb,var(--text-primary) 9%,transparent);
+  --line:var(--border-subtle);--line2:var(--border-strong);
+  --t1:var(--text-primary);--t2:var(--text-secondary);--t3:var(--text-muted);
+  --hov:color-mix(in srgb,var(--text-primary) 6%,transparent);--sel:color-mix(in srgb,var(--text-primary) 10%,transparent);
+  --acc:var(--accent-fill);--on:var(--accent-on-fill);--wait:var(--warning-text);--mark:var(--warning-text);--edge:#6B7577;--bad:var(--removed-text);--good:var(--added-text);
+  --ui:"Hanken Grotesk";--code:"JetBrains Mono";--z:1;--side:240px;--head:40px;--ease:cubic-bezier(.2,0,0,1);
+}
+:root[data-theme="light"]{--mark:#B87400;--edge:#8D9698;--fill:color-mix(in srgb,var(--text-primary) 7%,transparent);--sel:color-mix(in srgb,var(--text-primary) 8%,transparent);--hov:color-mix(in srgb,var(--text-primary) 4%,transparent)}
+html,body,#app{height:100%;width:100%}
+body{font:400 13px/20px var(--ui),system-ui,sans-serif;color:var(--t1);background:var(--bg);overflow:hidden;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+b,strong,h1,h2,h3{font-weight:500}
+button,input,textarea,select{font:inherit;color:inherit;background:none;border:0;padding:0}
+button{cursor:pointer;text-align:inherit}button:disabled{cursor:default;opacity:.4}
+input,textarea{outline:none}textarea{resize:none}
+:focus-visible{outline:2px solid var(--accent-focus);outline-offset:1px}
+::selection{background:var(--selection-alpha)}::placeholder{color:var(--t3);opacity:1}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---- text: 12, 13, 14 (reading in a chat), 16 (title of a page or dialog), 22 (one question). Weights 400 and 500. */
+.t12{font-size:12px;line-height:16px}.t14{font-size:14px;line-height:22px}.t16{font-size:16px;line-height:24px;font-weight:500}.t22{font-size:22px;line-height:28px;font-weight:500;letter-spacing:-.01em}
+.s2{color:var(--t2)}.s3{color:var(--t3)}.wait{color:var(--wait)}.bad{color:var(--bad)}.good{color:var(--good)}
+.mono{font-family:var(--code),monospace;font-size:12px}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.link{color:inherit;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}.link:hover{text-decoration-color:currentColor}
+.ci{font:normal 16px/1 codicon;display:inline-block;flex:none}
+
+/* ---- layout */
+.flex{display:flex;align-items:center;gap:8px}.sp{flex:1}.grow{flex:1;min-width:0;min-height:0}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--work)}
+.side{width:var(--side);flex:none;display:flex;flex-direction:column;min-height:0;background:var(--bg);border-right:1px solid var(--line)}
+.head{height:var(--head);flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;box-shadow:inset 0 -1px var(--line)}
+.head>.name{font-weight:500}
+/* a page with one column: settings, rules, first start */
+.page{width:min(100% - 48px,640px);margin:0 auto;padding:32px 0 64px}.page>h1{font-size:16px;line-height:24px;margin-bottom:24px}
+.page h2{font-size:13px;line-height:20px;margin:32px 0 4px}
+
+/* ---- 1 button: primary (one per view), normal, quiet. 28 high, 32 in a dialog. */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border-radius:6px;font-weight:500;font-size:13px;line-height:20px;white-space:nowrap;flex:none;background:var(--fill);transition:background .1s}
+.btn:hover:not(:disabled){background:color-mix(in srgb,var(--text-primary) 15%,transparent)}
+.btn.p{background:var(--acc);color:var(--on)}.btn.p:hover:not(:disabled){background:var(--accent-fill-hover)}
+.btn.p:disabled{background:var(--fill);color:var(--t3);opacity:1}
+.btn.q{background:none;color:var(--t2);font-weight:400;padding:0 8px}.btn.q:hover:not(:disabled){background:var(--hov);color:var(--t1)}
+.btn.danger{color:var(--bad)}
+/* an icon alone */
+.ib{width:28px;height:28px;border-radius:6px;display:inline-grid;place-items:center;color:var(--t3);flex:none;transition:background .1s,color .1s}.ib:hover:not(:disabled){background:var(--hov);color:var(--t1)}.ib.on{color:var(--t1);background:var(--sel)}
+
+/* ---- 2 segment: two or three views of the same thing */
+.seg{display:inline-flex;gap:2px;flex:none}.seg button{height:28px;padding:0 10px;border-radius:6px;color:var(--t3);display:inline-flex;align-items:center;gap:6px;transition:background .1s,color .1s}.seg button:hover{color:var(--t1)}.seg .on{background:var(--sel);color:var(--t1);font-weight:500}
+
+/* ---- 3 tabs of a panel */
+.tabs{display:flex;align-self:stretch;gap:16px}.tabs button:focus-visible{outline-offset:-2px}.tabs button{position:relative;color:var(--t3);display:flex;align-items:center;gap:6px}.tabs button:hover{color:var(--t1)}.tabs .on{color:var(--t1);font-weight:500}.tabs .on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--t1)}
+
+/* ---- 4 row: everything that is a list. 28 high, or .two with a second line. The right side (.end) may wait for the mouse (.hid). */
+.row{display:flex;align-items:center;gap:8px;min-height:28px;width:100%;padding:4px 8px;border-radius:6px;text-align:left;min-width:0;transition:background .1s}
+.row:disabled{opacity:1;color:var(--t3)}button.row:hover,.row.act:hover{background:var(--hov)}.row.on{background:var(--sel)}.row.on:hover{background:var(--sel)}
+.row>.ci{color:var(--t3)}.row .end{margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--t3);flex:none}
+.row.two{padding:8px;align-items:flex-start}.row small{display:block;font-size:12px;line-height:16px;color:var(--t3)}
+.row .hid,.hidhost .hid{opacity:0}.row:hover .hid,.row:focus-within .hid,.hidhost:hover .hid,.hidhost:focus-within .hid,.hid:focus-visible,.hid[aria-expanded="true"]{opacity:1}
+.cap{font-size:12px;line-height:16px;color:var(--t3);padding:16px 8px 4px;display:flex;align-items:center;gap:8px}
+/* lines between rows of a table or a settings page */
+.lines>*{border-bottom:1px solid var(--line)}.lines>:last-child{border-bottom-color:transparent}
+/* a setting: what it is on the left, the control on the right */
+.set{display:flex;align-items:center;gap:24px;min-height:44px;padding:10px 0;border-bottom:1px solid var(--line)}.set>:first-child{flex:1;min-width:0}.set small{display:block;font-size:12px;line-height:16px;color:var(--t3)}.set:last-child{border-bottom-color:transparent}
+
+/* ---- 5 field */
+.field{height:28px;border-radius:6px;padding:0 8px;background:var(--fill);border:1px solid transparent;min-width:0;display:inline-flex;align-items:center;gap:8px;transition:border-color .1s}
+input.field,select.field{display:block}.field:hover{border-color:var(--line2)}.field:focus,.field:focus-within{border-color:var(--edge);outline:none}.field input{flex:1;min-width:0;height:100%}
+select.field{appearance:none;padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,var(--t3) 50%),linear-gradient(-45deg,transparent 50%,var(--t3) 50%);background-size:4px 4px;background-position:right 14px center,right 10px center;background-repeat:no-repeat}select.field option{background:var(--up);color:var(--t1)}
+textarea.field{height:auto;padding:8px;display:block;width:100%}
+
+/* ---- 6 choice */
+.sw{width:28px;height:16px;border-radius:8px;background:#6B7577;position:relative;flex:none;transition:background .1s}.sw::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--t1);transition:transform .1s}:root[data-theme="light"] .sw::after{background:#fff}:root[data-theme="light"] .sw{background:#879092}.sw.on,:root[data-theme="light"] .sw.on{background:var(--acc)}.sw.on::after{transform:translateX(12px);background:var(--on)}
+.ck{width:16px;height:16px;border-radius:4px;border:1px solid var(--t3);display:inline-grid;place-items:center;flex:none;color:transparent}.ck.on{background:var(--acc);border-color:var(--acc);color:var(--on)}.ck .ci{font-size:12px}
+.rd{width:16px;height:16px;border-radius:50%;border:1px solid var(--t3);flex:none}.rd.on{border:5px solid var(--acc)}
+
+/* ---- 7 tag, 8 key, 9 count */
+.tag{height:20px;border-radius:4px;padding:0 6px;font-size:12px;line-height:20px;background:var(--fill);color:var(--t2);white-space:nowrap;display:inline-flex;align-items:center;gap:4px;flex:none}.tag .ci{font-size:12px}
+.key{min-width:20px;height:20px;border-radius:4px;padding:0 5px;font-size:12px;line-height:20px;text-align:center;background:var(--fill);color:var(--t2);display:inline-block}
+.cnt{font-size:12px;line-height:16px;color:var(--t3)}.cnt.w{color:var(--wait);font-weight:500}
+/* a number that is there for him, as on an app icon: amber needs him, green finished, red stopped */
+.bdg{min-width:16px;height:16px;padding:0 5px;border-radius:8px;display:inline-grid;place-items:center;flex:none;font-size:11px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;background:var(--wait);color:var(--work)}.bdg.ok{background:var(--good)}.bdg.bad{background:var(--bad)}:root[data-theme="light"] .bdg:not(.ok,.bad){background:#F0AE2E;color:#241800}
+
+/* ---- 10 menu, 11 dialog: the only things that float, the only shadows */
+.menu{position:absolute;z-index:30;min-width:200px;max-width:min(360px,calc(100vw - 32px));background:var(--up);border:1px solid var(--line2);border-radius:10px;box-shadow:0 16px 48px rgb(0 0 0/.45);padding:4px;animation:up .16s var(--ease)}
+:root[data-theme="light"] .menu,:root[data-theme="light"] .dlg{box-shadow:0 16px 48px rgb(0 0 0/.16);border-color:var(--line2)}
+.menu hr,.dlg hr{border:0;height:1px;background:var(--line);margin:4px -4px}.menu .cap{padding:8px 8px 4px}.menu .row small,.row.on small{color:var(--t2)}
+.shade{position:absolute;inset:0;z-index:40;background:rgb(0 0 0/.4);display:grid;place-items:center;padding:16px;animation:fade .16s}:root[data-theme="light"] .shade{background:rgb(20 30 32/.22)}
+.dlg{position:relative;background:var(--up);border:1px solid var(--line2);border-radius:10px;box-shadow:0 16px 48px rgb(0 0 0/.45);max-width:100%;max-height:100%;overflow:auto;padding:24px;animation:up .16s var(--ease)}.dlg>h1,.dlg h1{font-size:16px;line-height:24px}
+.dlg .foot{display:flex;align-items:center;gap:8px;margin-top:24px}.dlg .foot .btn{height:32px;padding:0 14px}
+@keyframes up{from{opacity:0;transform:translateY(4px)}}@keyframes fade{from{opacity:0}}
+
+/* ---- 12 meter, and the slash: one slash is one agent */
+.meter{width:64px;height:4px;border-radius:2px;background:var(--fill);overflow:hidden;flex:none}.meter i{display:block;height:100%;background:var(--t3)}.meter.hot i{background:var(--wait)}
+.slash{width:3px;height:14px;transform:skewX(-20deg);border-radius:1px;background:var(--text-faint);display:inline-block;flex:none;margin:0 3px}.slash.run{background:var(--t2);animation:br 1.6s ease-in-out infinite alternate}.slash.ask{background:var(--mark)}.slash.done{width:2px;height:12px;transform:none;background:var(--t2)}.slash.bad{background:var(--bad)}/* it leans while it works, and stands up when it is done and he has not looked yet */.slash.new{width:2px;height:12px;transform:none;background:var(--good);transition:transform .2s var(--ease),height .2s,background .2s}@keyframes br{from{opacity:.35}}
+
+/* what waits for you, in a chat or on the Board: an amber mark, the question, at most two answers */
+.asks{display:grid;gap:8px;padding-left:16px;position:relative}.asks::before{content:"";position:absolute;left:2px;top:3px;width:3px;height:14px;transform:skewX(-20deg);border-radius:1px;background:var(--mark)}.asks .do{display:flex;gap:8px;flex-wrap:wrap}
+/* code colours in small excerpts */
+.kw{color:var(--syntax-keyword)}.fn{color:var(--syntax-function)}.sr{color:var(--syntax-string)}.nm{color:var(--syntax-number)}.ty{color:var(--syntax-type)}.cm{color:var(--syntax-comment)}

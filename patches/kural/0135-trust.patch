@@ -1,0 +1,105 @@
+diff --git a/src/vs/workbench/contrib/workspace/browser/workspace.contribution.ts b/src/vs/workbench/contrib/workspace/browser/workspace.contribution.ts
+--- a/src/vs/workbench/contrib/workspace/browser/workspace.contribution.ts
++++ b/src/vs/workbench/contrib/workspace/browser/workspace.contribution.ts
+@@ -19,7 +19,7 @@ import { LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js'
+ import { Codicon } from '../../../../base/common/codicons.js';
+ import { IEditorService } from '../../../services/editor/common/editorService.js';
+ import { ContextKeyExpr, IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+-import { ICommandService } from '../../../../platform/commands/common/commands.js';
++import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js'; // Kural
+ import { IStatusbarEntry, IStatusbarEntryAccessor, IStatusbarService, StatusbarAlignment } from '../../../services/statusbar/browser/statusbar.js';
+ import { IEditorPaneRegistry, EditorPaneDescriptor } from '../../../browser/editor.js';
+ import { shieldIcon, WorkspaceTrustEditor } from './workspaceTrustEditor.js';
+@@ -120,6 +120,13 @@ export class WorkspaceTrustRequestHandler extends Disposable implements IWorkben
+ 		return !isSingleFolderWorkspaceIdentifier(toWorkspaceIdentifier(this.workspaceContextService.getWorkspace()));
+ 	}
+ 
++	/** Kural: what needs his trust doesn't ask for it here, it says where the one answer is given. */
++	private async kuralSays(why: string | undefined): Promise<void> {
++		const { confirmed } = await this.dialogService.confirm({ type: Severity.Info, message: 'Kural only reads this project until you trust its folders', detail: why, primaryButton: 'Open the project\'s page', custom: { icon: Codicon.shield } });
++		if (confirmed) { this.commandService.executeCommand(MANAGE_TRUST_COMMAND_ID); }
++	}
++	private readonly kural: boolean = true;
++
+ 	private registerListeners(): void {
+ 
+ 		// Open files trust request
+@@ -167,6 +174,7 @@ export class WorkspaceTrustRequestHandler extends Disposable implements IWorkben
+ 		// Resources trust request
+ 		this._register(this.workspaceTrustRequestService.onDidInitiateResourcesTrustRequest(async (options) => {
+ 			await this.workspaceTrustManagementService.workspaceResolved;
++			if (this.kural) { await this.workspaceTrustRequestService.completeResourcesTrustRequest(options.uri, WorkspaceTrustUriResponse.Cancel); return this.kuralSays(options?.message); }
+ 
+ 			// Details
+ 			const markdownDetails = [
+@@ -203,6 +211,7 @@ export class WorkspaceTrustRequestHandler extends Disposable implements IWorkben
+ 		// Workspace trust request
+ 		this._register(this.workspaceTrustRequestService.onDidInitiateWorkspaceTrustRequest(async requestOptions => {
+ 			await this.workspaceTrustManagementService.workspaceResolved;
++			if (this.kural) { this.workspaceTrustRequestService.cancelWorkspaceTrustRequest(); return this.kuralSays(requestOptions?.message); }
+ 
+ 			// Title
+ 			const message = this.useWorkspaceLanguage ?
+@@ -287,6 +296,7 @@ export class WorkspaceTrustRequestHandler extends Disposable implements IWorkben
+ export class WorkspaceTrustUXHandler extends Disposable implements IWorkbenchContribution {
+ 
+ 	private readonly entryId = `status.workspaceTrust`;
++	private readonly kuralAsks: boolean = true; // Kural
+ 
+ 	private readonly statusbarEntryAccessor: MutableDisposable<IStatusbarEntryAccessor>;
+ 
+@@ -370,6 +380,7 @@ export class WorkspaceTrustUXHandler extends Disposable implements IWorkbenchCon
+ 				}
+ 			};
+ 
++			if (this.kuralAsks) { return; } // Kural asks on its page when a project gets a folder
+ 			return e.join(addWorkspaceFolder(e));
+ 		}));
+ 
+@@ -778,6 +789,8 @@ registerAction2(class extends Action2 {
+ 	}
+ 
+ 	run(accessor: ServicesAccessor) {
++		if (CommandsRegistry.getCommand('_kural.trust')) { accessor.get(ICommandService).executeCommand('_kural.trust'); return; } // Kural: the project's page has the one answer
++
+ 		const editorService = accessor.get(IEditorService);
+ 		const instantiationService = accessor.get(IInstantiationService);
+ 
+diff --git a/src/vs/workbench/services/workspaces/common/workspaceTrust.ts b/src/vs/workbench/services/workspaces/common/workspaceTrust.ts
+--- a/src/vs/workbench/services/workspaces/common/workspaceTrust.ts
++++ b/src/vs/workbench/services/workspaces/common/workspaceTrust.ts
+@@ -78,12 +78,13 @@ export class WorkspaceTrustEnablementService extends Disposable implements IWork
+ 		super();
+ 	}
+ 
++	private readonly kuralAlways: boolean = true; // Kural: he answers on the project's page, no setting takes that answer away
+ 	isWorkspaceTrustEnabled(): boolean {
+ 		if (this.environmentService.disableWorkspaceTrust) {
+ 			return false;
+ 		}
+ 
+-		return !!this.configurationService.getValue(WORKSPACE_TRUST_ENABLED);
++		return this.kuralAlways || !!this.configurationService.getValue(WORKSPACE_TRUST_ENABLED);
+ 	}
+ }
+ 
+@@ -401,7 +402,10 @@ export class WorkspaceTrustManagementService extends Disposable implements IWork
+ 		return { trusted: resultState, uri: resultUri };
+ 	}
+ 
++	private readonly kuralDecides: boolean = true; // Kural: the list is written by its frame alone (platform/kural/electron-main/kural.ts), from his one answer
+ 	private async doSetUrisTrust(uris: URI[], trusted: boolean): Promise<void> {
++		if (this.kuralDecides) { return; }
++
+ 		let changed = false;
+ 
+ 		for (const uri of uris) {
+@@ -633,6 +637,8 @@ export class WorkspaceTrustManagementService extends Disposable implements IWork
+ 	}
+ 
+ 	async setTrustedUris(uris: URI[]): Promise<void> {
++		if (this.kuralDecides) { return; } // Kural
++
+ 		this._trustStateInfo.uriTrustInfo = [];
+ 		for (const uri of uris) {
+ 			const canonicalUri = await this.getCanonicalUri(uri);

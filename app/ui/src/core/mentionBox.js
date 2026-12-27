@@ -1,0 +1,35 @@
+// What a textarea with names in it does: they are stepped over, taken whole and say their path when the pointer is on one.
+import { computed } from "vue"; import { spans, snap, cuts, spaced } from "./mentions.js";
+
+export const where = (c) => (c.k === "chat" ? `The chat “${c.t}”` : c.path);
+export function mentionBox({ box, layer, text, chips }) {
+  const list = computed(() => spans(text(), chips())); let was = null, down = false;
+  const move = (by) => {
+    const b = box(); if (!b || !list.value.length) { was = b ? b.selectionStart : null; return; }
+    const back = b.selectionDirection === "backward", [s, e] = snap(list.value, b.selectionStart, b.selectionEnd, back, was, by);
+    if (s !== b.selectionStart || e !== b.selectionEnd) b.setSelectionRange(s, e, back ? "backward" : "forward");
+    was = back ? s : e;
+  };
+  return {
+    list,
+    select() { if (!down) move("key"); },
+    pointerdown() { down = true; addEventListener("pointerup", () => { down = false; setTimeout(() => move("pointer")); }, { once: true }); },
+    /** true: it was a key for a name. */
+    key(e) {
+      if (e.isComposing) return false; const b = box(), r = b && cuts(list.value, b.selectionStart, b.selectionEnd, e.key); if (!r) return false;
+      e.preventDefault(); b.setSelectionRange(...r); document.execCommand("delete");      // (execCommand: Ctrl Z brings it back)
+      return true;
+    },
+    /** beforeinput */
+    input(e) {
+      if (!/^insert(Text|FromPaste)$/.test(e.inputType) || typeof e.data !== "string" || !e.data) return;
+      const b = box(), s = b.selectionStart, [t, at] = spaced(b.value, s, b.selectionEnd, e.data, chips()); if (t === e.data) return;
+      e.preventDefault(); document.execCommand("insertText", false, t); b.setSelectionRange(s + at, s + at);
+    },
+    scroll() { const l = layer(); if (l) l.scrollTop = box().scrollTop; },
+    hover(e) {
+      const b = box(), l = layer(), at = [...(l?.querySelectorAll("[data-at]") || [])].find((n) => [...n.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom));
+      b.title = at?.dataset.at || "";
+    },
+  };
+}

@@ -1,0 +1,12 @@
+const test = require("node:test"), assert = require("node:assert/strict"), { writes, parse } = require("../writes"), { tmp, put, path } = require("./kit");
+test("which commands say themselves that they write a file", () => {
+  const d = tmp(); for (const f of ["src/a.js", "src/b.js", "x.py", "package.json"]) put(d, f, "1\n"); const w = (c, f = "src/a.js") => writes(c, d, path.join(d, f));
+  for (const c of ["prettier --write .", "npx prettier --write src/a.js", "npx --yes prettier -w 'src/**/*.js'", "npm test && prettier --write src", "sed -i s/a/b/ src/a.js", "sed -i.bak -e 's/a;b/c/' src/*.js", "cd src && sed -i s/a/b/ a.js", "git mv src/old.js src/a.js", "git checkout -- src/a.js", "git merge feature/x", "mv /tmp/n.js src/a.js", "cp -r /tmp/n src/", "sleep 5; echo x > src/a.js", "node gen.js 2>&1 >> src/a.js", "npm run generate", "npm run lint:fix", "yarn", "pnpm install", "protoc --js_out=src api.proto", "bash -c 'sleep 4; rm src/a.js'", "FOO=1 eslint --fix src", "cat > src/a.js <<EOF\nrm x\nEOF", "python3 -m black .", "make x | tee src/a.js", "poetry run black src", "git -C src mv old.js a.js"]) assert.equal(w(c), true, c);
+  for (const c of ["npm test", "npm run build", "make", "pytest tests", "cat src/a.js", "node src/a.js", "sleep 5", "prettier --check .", "prettier --write src/b.js", "sed -i s/a/b/ src/b.js", "sed s/a/b/ src/a.js", "git status", "git checkout -- src/b.js", "git diff src/a.js", "echo 'rm src/a.js'", "cat > x.py <<EOF\nrm src/a.js\nEOF", "black --check .", "cp -r . /tmp/x", "echo x > src/b.js", "npm run watch", "", "# rm src/a.js"]) assert.equal(w(c), false, c);
+  assert.equal(writes(undefined, d, path.join(d, "x.py")), false); assert.deepEqual(parse("a 'b c' >x 2>&1; d").map((x) => [x.words, x.to]), [[["a", "b c"], ["x"]], [["d"], []]]);
+});
+test("the same on Windows: back slashes, C:\\ and /c/, and letters large or small", () => {
+  const d = "C:\\Users\\Mira\\api", w = (c, f = "src\\a.js") => writes(c, d, `${d}\\${f}`, false, 0, path.win32);
+  for (const c of ["npx --yes prettier -w 'src/**/*.js'", "sed -i s/a/b/ src/a.js", "sed -i s/a/b/ Src/A.js", "sed -i s/a/b/ /c/Users/mira/api/src/a.js", "rm 'C:\\Users\\Mira\\api\\src\\a.js'", "cd src && sed -i s/a/b/ a.js", "cd /c/Users/Mira && rm api/src/a.js", "npx prettier --write .", "echo x > src/a.js"]) assert.equal(w(c), true, c);
+  for (const c of ["sed -i s/a/b/ src/b.js", "npx prettier --write 'lib/**/*.js'", "sed -i s/a/b/ /d/Users/Mira/api/src/a.js", "node gen.js"]) assert.equal(w(c), false, c);
+});

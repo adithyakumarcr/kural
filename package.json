@@ -5,6 +5,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "test": "node test/run.js",
+    "test:fast": "node test/run-parallel.js",
     "test:live": "node test/completion.live.js",
     "build": "./make-deb.sh"
   },
