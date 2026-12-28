@@ -1,6 +1,6 @@
 // Where the calls of mcp.js come in: a private socket and a token per chat, as in devices/bridge.js. The token alone is worth nothing (a command
 // of Claude could read it): the chat takes a call only when it was just allowed, word for word, once (in-chat.js, take).
-const net = require("net"), os = require("os"), fs = require("fs"), path = require("path"), crypto = require("crypto"); const WIN = process.platform === "win32", BIG = 1 << 20, no = (text) => ({ text, isError: true });
+const net = require("net"), os = require("os"), fs = require("fs"), path = require("path"), crypto = require("crypto"); const WIN = process.platform === "win32", BIG = 16 << 20, no = (text) => ({ text, isError: true });
 module.exports = ({ log = () => {} } = {}) => {
   const chats = new Map(); let server = null, sock = "", tmp = "", ready = null;
   const start = () => (ready ||= (async () => {
@@ -13,8 +13,8 @@ module.exports = ({ log = () => {} } = {}) => {
       Promise.resolve(s ? s(r.args && typeof r.args === "object" ? r.args : {}, gone.signal, String(r.tool || "")) : no("This chat is over.")).catch((e) => { log(`ai: ${e.stack}`); return no("Kural could not do this."); }).then((a) => { if (!c.destroyed) c.end(`${JSON.stringify(a)}\n`); }); });
   }
   return {
-    /** take(args, signal, tool) -> {text, isError}. lead: this chat may lead agents, so it has their tools too. Returns {servers, end()}. (timeout: agents may work for hours) */
-    async open(take, lead = false) { await start(); const token = crypto.randomBytes(32).toString("base64url"); chats.set(token, take); return { servers: { kural: { command: process.execPath, args: [path.join(__dirname, "mcp.js")], env: { ELECTRON_RUN_AS_NODE: "1", KURAL_AI_SOCKET: sock, KURAL_AI_TOKEN: token, ...(lead ? { KURAL_AI_LEAD: "1" } : {}) }, alwaysLoad: true, timeout: 864e5 } }, end: () => chats.delete(token) }; },
+    /** take(args, signal, tool) -> {text, isError}. lead: this chat may lead agents, so it has their tools too. web: it may use the browser. Returns {servers, end()}. (timeout: agents may work for hours) */
+    async open(take, lead = false, web = false) { await start(); const token = crypto.randomBytes(32).toString("base64url"); chats.set(token, take); return { servers: { kural: { command: process.execPath, args: [path.join(__dirname, "mcp.js")], env: { ELECTRON_RUN_AS_NODE: "1", KURAL_AI_SOCKET: sock, KURAL_AI_TOKEN: token, ...(lead ? { KURAL_AI_LEAD: "1" } : {}), ...(web ? { KURAL_AI_WEB: "1" } : {}) }, alwaysLoad: true, timeout: 864e5 } }, end: () => chats.delete(token) }; },
     stop() { chats.clear(); server?.close(); server = null; ready = null; if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); tmp = ""; },
   };
 };

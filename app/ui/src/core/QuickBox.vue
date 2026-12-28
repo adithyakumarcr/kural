@@ -1,16 +1,16 @@
 <script setup>
 // The search box, over the whole window (Ctrl+Space, Ctrl+P): files, text in files, settings, chats, projects, commands, and
 // the question itself. One list, the best fit first. What fits how well is in core/spot.js. {chats: true}: only chats.
-// He talks on a page without a chat box: {talk: true}, voice/voice.js opens and closes it.
-import { computed, nextTick, ref, watch } from "vue"; import { S, project, chat, tabbed, hint } from "./store.js"; import * as A from "./actions.js"; import { Ic } from "../parts/index.js"; import { pick, takeBack, ready as talkReady } from "../voice/voice.js";
-import Rich from "../views/chat/Rich.vue"; import { SETTINGS, first, score, fileScore, fits, lineOf, isQuestion, marks, settingsIn } from "./spot.js";
+// In voice mode on a page without a chat box: {talk: true}, what must be chosen or answered. voice/voice.js opens and closes it.
+import { computed, nextTick, ref, watch } from "vue"; import { BOARD } from "../../../protocol/messages.mjs"; import { S, project, chat, tabbed, hint } from "./store.js"; import * as A from "./actions.js"; import { open as openMove } from "./move.js"; import { Ic } from "../parts/index.js"; import { pick, ready as talkReady } from "../voice/voice.js";
+import Rich from "../views/chat/Rich.vue"; import { called, usable, chatAs } from "./roles.js"; import { SETTINGS, first, score, fileScore, fits, lineOf, places as lines, isQuestion, marks, settingsIn } from "./spot.js"; import { toRules } from "./rules.js";
 const q = ref(""), sel = ref(0), box = ref(null), list = ref(null), body = ref(null), files = ref([]), said = ref([]), asking = ref(false), talk = ref([]);
 let n = 0, was = null, later = 0, waiting = null, moved = false, found = null;
 const only = computed(() => !!S.quick?.chats);
 
 watch(() => S.quick, async (o, prev) => {
   if (!o) { if (prev) { stop(); nextTick(() => document.activeElement === document.body && was?.isConnected && was.focus({ preventScroll: true })); } return; }
-  if (o.talk) { if (!prev) was = document.activeElement; await nextTick(); return box.value?.focus(); }   // he talks on a page without a chat box: his words come here
+  if (o.talk) { if (!prev) was = document.activeElement; await nextTick(); return box.value?.focus(); }
   if (!prev) was = document.activeElement; q.value = ""; files.value = []; said.value = []; sel.value = 0; moved = false; asking.value = false; talk.value = []; S.found = { n: 0, hits: [] }; await nextTick(); box.value?.focus(); look();
 });
 function stop() { clearTimeout(later); waiting = null; n++; if (found || S.answer.n) A.call("search.stop"); found = null; S.answer = { n: 0 }; }
@@ -37,16 +37,16 @@ function chats(me, s) { if (s.length < 2) return void (said.value = []); A.call(
 const nameOf = (id) => { const p = S.projects.find((x) => x.id === id), h = hint(p); return p ? p.name + (h ? ` (${h})` : "") : ""; };
 const inProject = async (id, f) => { if (id && id !== S.projectId) await A.openProject(id, "code"); await f(); };
 /** A file, at a line: in Code, the keyboard in the editor. */
-const openAt = (path, line, more, id) => inProject(id, async () => { await A.openFile(path, line, line, more); A.frame()?.call("code.do", { what: "focus" }); });
-const fileRow = (f, s, line) => { const name = f.path.split(/[\\/]/).pop(), outside = /^(\/|[a-z]:)/i.test(f.path), other = f.project !== S.projectId;
-  return { key: "f " + f.project + f.path, kind: "File", icon: "file", t: name, sub: other ? `${nameOf(f.project)} · ${f.path}` : outside ? "beside the repos" : f.path.slice(0, -name.length - 1), end: line ? `line ${line}` : "", run: () => openAt(f.path, line, undefined, f.project) }; };
+const openAt = (path, line, more, id, to = line) => inProject(id, async () => { await A.openFile(path, line, to, more); A.frame()?.call("code.do", { what: "focus" }); });
+const fileRow = (f, s, line, to) => { const name = f.path.split(/[\\/]/).pop(), outside = /^(\/|[a-z]:)/i.test(f.path), other = f.project !== S.projectId;
+  return { key: "f " + f.project + f.path, kind: "File", icon: "file", t: name, sub: other ? `${nameOf(f.project)} · ${f.path}` : outside ? "beside the repos" : f.path.slice(0, -name.length - 1), end: line ? lines(line, to) : "", run: () => openAt(f.path, line, undefined, f.project, to) }; };
 // a chat he only put a chip into is still empty: nothing to go back to
 const empty = (c) => c.title === "New chat" && c.status === "idle" && S.open[c.id] && !S.open[c.id].items.length && !S.open[c.id].draft.text.trim();
 const chatList = () => Object.values(S.chats).filter((c) => !c.parent && !empty(c) && A.listed(c.project).some((x) => x.id === c.id));
-const chatRow = (c, line) => ({ key: "c " + c.id, kind: "Chat", icon: "comment", t: c.title, sub: line ? paired(line) : "", end: c.project !== S.projectId ? nameOf(c.project) : "", run: () => { const w = q.value.trim(); if (line && line.toLowerCase().includes(w.toLowerCase())) S.seek = { id: c.id, q: w }; A.openChat(c.id); } });
+const chatRow = (c, line) => ({ key: "c " + c.id, kind: "Chat", icon: "comment", t: called(c), sub: line ? paired(line) : "", end: c.project !== S.projectId ? nameOf(c.project) : "", run: () => { const w = q.value.trim(); if (line && line.toLowerCase().includes(w.toLowerCase())) S.seek = { id: c.id, q: w }; A.openChat(c.id); } });
 // a found line can be cut in the middle of `code`: the lone mark is left out
 const paired = (s) => (String(s ?? "").split("`").length % 2 ? s : String(s).replace(/`(?=[^`]*$)/, ""));
-const settingRow = (r) => { const on = first(r, S.voice, talkReady.value); return { key: "s " + r.page + r.row, kind: "Setting", icon: "gear", t: r.row, sub: on ? `${r.group} · turn on ${on} first` : r.group, run: () => A.settingsRow(r.page, on || r.row) }; };
+const settingRow = (r) => { const on = first(r, talkReady.value); return { key: "s " + r.page + r.row, kind: "Setting", icon: "gear", t: r.row, sub: on ? `${r.group} · ${on} comes first` : r.group, run: () => A.settingsRow(r.page, on || r.row) }; };
 
 const projectRow = (p) => ({ key: "p " + p.id, kind: "Project", icon: "folder", t: p.name, sub: [hint(p), p.closed && "closed"].filter(Boolean).join(", "), run: () => A.openProject(p.id) });
 const lastIn = (id) => Math.max(0, ...Object.values(S.chats).filter((c) => c.project === id).map((c) => c.at));
@@ -56,9 +56,10 @@ function commands() {
   const none = project.value.none, c = chat.value, code = () => { A.go("code"); }, part = (what) => () => { code(); A.frame()?.call("code.do", { what }); };
   return [
     ["New chat", "conversation start", async () => { A.go("chat"); await A.newChat(); S.focusBox++; }, none],
-    ["Go to Chat", "page", () => A.go("chat")], ["Go to Code", "page editor", code, none], ["Go to Board", "page status", () => A.go("board")],
+    ["Go to Chat", "page", () => A.go("chat")], ["Go to Code", "page editor", code, none], ...(BOARD ? [["Go to Board", "page status", () => A.go("board")]] : []),
     ["Settings", "preferences options", () => A.settingsPage(S.settingsPage)], ["New project...", "open folder clone add", () => A.openFolder()],
     ["Add folder to project...", "repository repo", () => A.addFolders(), none], ["Close project", "tab", () => A.closeProject(), none], ["Manage project...", "rename access trust repositories", () => A.go("project"), none],
+    ["Rules of this project", "rule always never instructions prompt cursor claude.md agents.md", () => toRules(), none],
     ["Fork this chat", "copy branch duplicate", () => A.fork(c), !c?.id], [c?.id && S.chats[c.id]?.pinned ? "Unpin this chat" : "Pin this chat", "keep top", () => A.pinChat(c.id), !c?.id],
     ["Split the chat view", "side by side pane", () => A.splitTab(), none], ["Close chat tab", "", () => A.closeTab(), none], ["Reopen closed chat tab", "undo restore", () => A.reopenTab(), none],
     ["Review changes", "diff files commit git", () => A.review(), !c?.id],
@@ -66,24 +67,26 @@ function commands() {
     ["Zoom in", "bigger", () => A.setZoom((S.look.zoom || 0) + 0.5), !S.app], ["Zoom out", "smaller", () => A.setZoom((S.look.zoom || 0) - 0.5), !S.app], ["Reset zoom", "normal size", () => A.setZoom(0), !S.app],
     ["Show or hide the side bar of Code", "explorer sidebar files", part("side"), none || !S.app], ["Show or hide the panel of Code", "terminal problems output", part("panel"), none || !S.app],
     ["Welcome", "start page", () => A.welcome()], ["Computers...", "ssh device terminal desktop", () => A.settingsPage("Devices")],
+    ...usable().map((r) => [`New chat as ${r.name}`, `role ${r.does}`, () => chatAs(r.id), none]), ["Roles...", "critic teacher explorer agent persona mood", () => A.settingsPage("Roles")],
+    [BRING, "import migrate move old chats settings extensions", openMove, !S.import],
   ].filter((x) => !x[3]).map(([t, words, run]) => ({ key: "k " + t, kind: "Command", icon: "right", t, words, run: () => { used(t); run(); } }));
 }
-const USED = "kural.commands";
+const USED = "kural.commands", BRING = "Bring over from Kural 1.3...";
 const recentCommands = () => { try { return JSON.parse(localStorage.getItem(USED)) || []; } catch { return []; } };
 const used = (t) => { try { localStorage.setItem(USED, JSON.stringify([t, ...recentCommands().filter((x) => x !== t)].slice(0, 5))); } catch { /* no store: nothing is remembered */ } };
 
 const rows = computed(() => {
   if (!S.quick || S.quick.talk) return [];
-  const { q: s, line } = lineOf(q.value), none = project.value.none;
+  const { q: s, line, to } = lineOf(q.value), none = project.value.none;
   const recent = () => chatList().sort((a, b) => b.at - a.at);
   if (only.value) return (s ? [...recent().filter((c) => c.title.toLowerCase().includes(s.toLowerCase())).map((c) => chatRow(c)), ...said.value.map((h) => chatRow({ ...h, ...S.chats[h.id] }, h.line))] : recent().map((c) => chatRow(c))).filter((r, i, l) => l.findIndex((x) => x.key === r.key) === i).slice(0, 40);
   if (!s) {
-    const cap = (name, l) => l.map((x, i) => ({ ...x, cap: i ? "" : name })), all = commands(), had = recentCommands().map((t) => all.find((c) => c.t === t)).filter(Boolean);
+    const cap = (name, l) => l.map((x, i) => ({ ...x, cap: i ? "" : name })), all = commands(), had = recentCommands().map((t) => all.find((c) => c.t === t)).filter((c) => c && (S.import?.page || c.t !== BRING));      // (what is brought over is only found by its name)
     if (none) return [...cap("Projects", S.projects.filter((p) => !p.off).sort((a, b) => lastIn(b.id) - lastIn(a.id)).slice(0, 6).map(projectRow)), ...cap("Commands", all.filter((c) => ["New project...", "Settings", "Computers..."].includes(c.t)))];
     return [...cap("Recent files", files.value.slice(0, 5).map((f) => fileRow(f, "", 0))), ...cap("Recent chats", recent().filter((c) => c.project === S.projectId).slice(0, 4).map((c) => chatRow(c))), ...cap("Commands", (had.length ? had : all.filter((c) => ["New chat", "Settings", "New project..."].includes(c.t))).slice(0, 4))];
   }
   const some = [], add = (r, points, max) => { if (points > 0) some.push({ ...r, points, max }); };
-  for (const f of files.value) add(fileRow(f, s, line), fileScore(s, f.path), "File");
+  for (const f of files.value) add(fileRow(f, s, line, to), fileScore(s, f.path), "File");
   if (!line) {
     for (const r of SETTINGS) add(settingRow(r), score(s, r.row, `${r.group} ${r.words}`), "Setting");
     const titles = new Set(); for (const c of chatList()) { const p = score(s, c.title); if (p) { titles.add(c.id); add(chatRow(c, said.value.find((h) => h.id === c.id)?.line), p - (c.project === S.projectId ? 1 : 6), "Chat"); } }
@@ -96,7 +99,7 @@ const rows = computed(() => {
   // a file that is called like the words comes first; the lines of one file stay together
   const named = (h) => (h.path.split("/").pop().toLowerCase().includes(s.toLowerCase()) ? 0 : 1);
   const text = (line || S.found.q === undefined ? [] : S.found.hits).filter((h) => h.text.toLowerCase().includes(s.toLowerCase())).slice().sort((a, b) => named(a) - named(b) || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line))
-    .map((h, i) => ({ key: `t ${h.path}:${h.line}`, kind: "Text", t: h.text, code: true, end: `${h.path.split("/").pop()}:${h.line}`, path: h.path, cap: i ? "" : "Text in files", run: () => openAt(h.path, h.line, { col: h.col, len: h.len }) }));
+    .map((h, i) => ({ key: `t ${h.path}:${h.line}`, kind: "Text", t: h.text, code: true, end: `${h.path.split("/").pop()} L${h.line}`, path: h.path, cap: i ? "" : "Text in files", run: () => openAt(h.path, h.line, { col: h.col, len: h.len }) }));
   const out = [...sorted.filter((r) => r.points >= 55), ...text, ...sorted.filter((r) => r.points < 55).slice(0, text.length ? 3 : 8)];
   const words = q.value.trim();
   if (!line) {
@@ -140,7 +143,7 @@ function key(e) {
 </script>
 <template>
   <div v-if="S.quick" class="qv" :class="{ dim: !S.quick.talk }" @mousedown.self.prevent="S.quick = null"><div class="qb" role="dialog" aria-label="Search">
-    <template v-if="S.quick.talk"><input ref="box" class="qi" readonly :value="S.talk.t" :placeholder="S.talk.on ? 'Listening' : S.talk.wait ? 'One moment' : ''" aria-label="What you say" /><span v-if="takeBack" class="s3 tkb">{{ takeBack }}</span><div v-if="S.talk.list.length" class="ql"><div class="cap">{{ S.talk.say }}</div><button v-for="x in S.talk.list" :key="x.n" class="row" @click="pick(x.n)"><span class="s3">{{ x.n }}</span><span class="ell">{{ x.t }}</span><span v-if="x.sub" class="ell end">{{ x.sub }}</span></button></div><div v-else-if="S.note" class="nt" role="status"><span>{{ S.note.text }}</span><button v-if="S.note.button" class="btn" @click="S.note.run()">{{ S.note.button }}</button></div></template>
+    <template v-if="S.quick.talk"><div v-if="S.talk.list.length" class="ql"><div class="cap">{{ S.talk.say }}</div><button v-for="x in S.talk.list" :key="x.n" class="row" @click="pick(x.n)"><span class="s3">{{ x.n }}</span><span class="ell">{{ x.t }}</span><span v-if="x.sub" class="ell end">{{ x.sub }}</span></button></div><div v-else-if="S.note" class="nt" role="status"><span>{{ S.note.text }}</span><button v-if="S.note.button" class="btn" @click="S.note.run()">{{ S.note.button }}</button></div></template>
     <template v-else>
       <div class="top"><Ic n="search" :s="18" /><input ref="box" v-model="q" class="qi" :placeholder="only ? 'Search chats' : 'Search files, text, settings, chats, or ask'" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="qlist" :aria-activedescendant="!asking && rows.length ? 'q' + sel : undefined" spellcheck="false" autocomplete="off" @keydown="key" /></div>
       <template v-if="asking"><div ref="body" class="scroll ql ans" aria-live="polite" tabindex="-1">
@@ -157,7 +160,7 @@ function key(e) {
 <style scoped>
 .qv{position:absolute;inset:0;z-index:42;display:flex;justify-content:center;align-items:flex-start;padding:max(48px,14%) 16px 16px}.qv.dim{background:rgb(0 0 0/.28)}
 .qb{position:relative;width:min(680px,100%);max-height:min(480px,100%);display:flex;flex-direction:column;background:var(--up);border:1px solid var(--line2);border-radius:12px;box-shadow:0 20px 60px rgb(0 0 0/.45);overflow:hidden}
-.tkb{position:absolute;right:16px;top:0;line-height:52px;font-size:12px}.qi:has(+.tkb){padding-right:160px}
+
 .top{display:flex;align-items:center;gap:12px;padding-left:18px;border-bottom:1px solid var(--line);flex:none;color:var(--t3)}.qi{width:100%;min-width:0;height:52px;flex:none;padding:0 16px;font-size:18px;color:var(--t1)}.top .qi{padding-left:0;flex:1}.qi:focus-visible{outline:none}
 .ql{padding:6px;min-height:0}.row{flex:none;min-height:32px}.row>.ci{width:16px;text-align:center}.gap{width:16px;flex:none}.t{flex:0 1 auto}.sub{flex:1 1 0;font-size:12px;color:var(--t3)}.row .end{margin-left:auto;padding-left:12px;max-width:45%;min-width:0;gap:10px;font-size:12px}.kind{flex:none;min-width:52px;text-align:right}
 .t.mono{font-size:13px;flex:1 1 0}mark{background:none;color:var(--accent-text);font-weight:600}

@@ -2,7 +2,7 @@
 // clean: only what the tool knows, whole paths, so that what is judged is exactly what runs. run() does it, after the policy's answer (process.js).
 //   run(input, x) -> {text, pics: [{type, data}], response: what Claude Code's hook would say} · an Error is what the AI is told went wrong
 //   x: {id, cwd, signal, cmds: Commands, seen: Map of the files it knows, strange(): folders whose authors he doesn't trust}
-const fs = require("fs"), path = require("path"), crypto = require("crypto"), { within, expand } = require("../claude/policy/paths"), { names } = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { search, glob } = require("./search"), { cut } = require("./commands"), { TOOLS: AGENTS } = require("../claude/policy/agents");
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), { within, expand } = require("../claude/policy/paths"), { names } = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { search, glob } = require("./search"), { cut } = require("./commands"), { TOOLS: AGENTS } = require("../claude/policy/agents"), { TOOLS: PAGES, tidy, NAMES } = require("../browser/tools"), { wrong } = require("../claude/policy/browser");
 const LINES = 2000, WIDE = 2000, MOST = 36000, BIG = 20 << 20, hash = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const str = (d) => ({ type: "string", description: d }), num = (d) => ({ type: "integer", description: d }), yes = (d) => ({ type: "boolean", description: d }), obj = (properties, required) => ({ type: "object", properties, required, additionalProperties: false });
 const full = (p, cwd) => path.resolve(cwd, expand(p)), real = (f) => { try { return fs.realpathSync.native(f); } catch { return f; } };
@@ -75,15 +75,19 @@ async function list(root, strange) { let s; try { s = fs.statSync(root); } catch
 
 /** Leading agents (../claude/agents.js): x.team does it. */
 for (const t of AGENTS) TOOLS[t.name] = { about: t.description, input: t.input, async run(i, x) { const r = await x.team(t.name, i, x.signal); if (r.isError) throw new Error(r.text); return { text: r.text, response: { stdout: r.text } }; } };
+/** The browser (../browser): x.web does it. */
+for (const t of PAGES) TOOLS[t.name] = { about: t.description, input: t.input, async run(i, x) { const r = await x.web(t.name, i, x.signal); if (r.isError) throw new Error(r.text); return { text: r.text, pics: r.pics, response: { stdout: r.text } }; } };
 /** What thread/start gets. */
 const SPECS = Object.entries(TOOLS).map(([name, t]) => ({ type: "function", name, description: t.about, inputSchema: t.input }));
 /** The input as it is judged and run, or an Error. */
 function check(name, args, cwd) {
-  const S = TOOLS[name].input, a = typeof args === "string" ? JSON.parse(args) : args; if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error("The input is no object."); const out = one(a, S, "");
+  const S = TOOLS[name].input, a = typeof args === "string" ? JSON.parse(args) : args; if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error("The input is no object.");
+  if (NAMES.includes(name)) { const i = tidy(Object.fromEntries(Object.keys(S.properties).filter((k) => a[k] !== undefined).map((k) => [k, a[k]]))), bad = wrong(name, i); if (bad) throw new Error(bad); return i; }      // (Claude's go through the same two)
+  const out = one(a, S, "");
   for (const k of ["file_path", "path"]) if (out[k] !== undefined) { if (!out[k].trim() || out[k].includes("\0")) { if (k === "path" && !out[k].trim()) { delete out[k]; continue; } throw new Error(`${k} is no path.`); } out[k] = full(out[k], cwd); } if (name === "Bash" && (!out.command.trim() || out.command.includes("\0"))) throw new Error("There is no command."); if (name === "Edit" || name === "Write") for (const k of ["old_string", "new_string", "content"]) if (out[k]?.length > 5e6) throw new Error("This text is too long."); return out;
 }
 function one(v, S, at) {
   if (S.type === "object") { if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`${at || "The input"} must be an object.`); const o = {}; for (const [k, s] of Object.entries(S.properties)) if (v[k] !== undefined && v[k] !== null) o[k] = one(v[k], s, k); for (const k of S.required) if (o[k] === undefined) throw new Error(`${k} is missing.`); return o; }
-  if (S.type === "array") { if (!Array.isArray(v) || v.length > 20) throw new Error(`${at} must be a list.`); return v.map((x) => one(x, S.items, at)); } if (S.type === "integer") { if (!Number.isInteger(+v) || +v < 0) throw new Error(`${at} must be a number.`); return +v; } if (S.type === "boolean") return v === true || v === "true"; if (typeof v !== "string") throw new Error(`${at} must be a text.`); if (S.enum && !S.enum.includes(v)) throw new Error(`${at} must be one of: ${S.enum.join(", ")}.`); return v;
+  if (S.type === "array") { if (!Array.isArray(v) || (v.length > 20 && /^(questions|options)$/.test(at))) throw new Error(`${at} must be a list.`); return v.map((x) => one(x, S.items, at)); } if (S.type === "integer") { if (!Number.isInteger(+v) || +v < 0) throw new Error(`${at} must be a number.`); return +v; } if (S.type === "boolean") return v === true || v === "true"; if (typeof v !== "string") throw new Error(`${at} must be a text.`); if (S.enum && !S.enum.includes(v)) throw new Error(`${at} must be one of: ${S.enum.join(", ")}.`); return v;
 }
 module.exports = { TOOLS, SPECS, check };

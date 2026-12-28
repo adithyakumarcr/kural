@@ -53,7 +53,7 @@ diff --git a/src/vs/platform/kural/electron-main/kural.ts b/src/vs/platform/kura
 new file mode 100644
 --- /dev/null
 +++ b/src/vs/platform/kural/electron-main/kural.ts
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,109 @@
 +/*---------------------------------------------------------------------------------------------
 + *  Kural: one OS window. Kural's frame (plain JavaScript, app/frame/ in Kural's repository) owns it, and every workbench is a
 + *  view in it. This file is the only link between VS Code's main process and the frame. Without the frame VS Code is as always.
@@ -62,6 +62,7 @@ new file mode 100644
 +import type * as electron from 'electron';
 +import { existsSync } from 'fs';
 +import { createRequire } from 'node:module';
++import { isEqual } from '../../../base/common/extpath.js';
 +import { join } from '../../../base/common/path.js';
 +import { isLinux } from '../../../base/common/platform.js';
 +import { URI, UriComponents } from '../../../base/common/uri.js';
@@ -149,8 +150,9 @@ new file mode 100644
 +			await storage.whenReady;
 +			const read = <T>(key: string, none: T): T => { try { return JSON.parse(storage.get(key, StorageScope.APPLICATION_SHARED, '')); } catch { return none; } };
 +			const list = read<{ uriTrustInfo: { uri: UriComponents; trusted: boolean }[] }>(TRUST_KEY, { uriTrustInfo: [] }).uriTrustInfo.filter(i => i.trusted), known = read<string[]>(TRUSTED_BY_KURAL, []);
-+			const at = (i: { uri: UriComponents }) => URI.revive(i.uri).fsPath, keep = list.filter(i => !no.some(path => path === at(i) || (!known.includes(at(i)) && isParent(path, at(i), !isLinux))));
-+			const fresh = yes.filter(path => !keep.some(i => at(i) === path)), now = [...new Set([...known.filter(path => !no.includes(path)), ...yes])];
++			const same = (a: string, b: string) => isEqual(a, b, !isLinux), has = (paths: string[], path: string) => paths.some(other => same(other, path)); // on Windows and a Mac small and capital letters are the same folder
++			const at = (i: { uri: UriComponents }) => URI.revive(i.uri).fsPath, keep = list.filter(i => !no.some(path => same(path, at(i)) || (!has(known, at(i)) && isParent(path, at(i), !isLinux))));
++			const fresh = yes.filter(path => !keep.some(i => same(at(i), path))), now = [...new Set([...known.filter(path => !has(no, path)), ...yes])];
 +			if (fresh.length || keep.length !== list.length) {
 +				storage.store(TRUST_KEY, JSON.stringify({ uriTrustInfo: [...keep, ...fresh.map(path => ({ uri: URI.file(path).toJSON(), trusted: true }))] }), StorageScope.APPLICATION_SHARED, StorageTarget.MACHINE);
 +			}

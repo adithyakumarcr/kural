@@ -14,6 +14,6 @@ export const Kbd = P("Kbd", ["k"], (p) => h("span", { class: "kbd" }, p.k));
 // <Sw v-model="x" label="what it does" />
 export const Sw = Object.assign((p, { emit, attrs }) => h("button", { ...attrs, class: ["sw", p.modelValue && "on"], role: "switch", "aria-checked": !!p.modelValue, "aria-label": p.label, onClick: () => emit("update:modelValue", !p.modelValue) }), { props: ["modelValue", "label"], emits: ["update:modelValue"] });
 // <Seg v-model="x" :o="[['dark','Dark'],['light','Light','iconName']]" />
-export const Seg = Object.assign((p, { emit }) => h("span", { class: "seg", role: "group" }, p.o.map(([v, t, i]) => h("button", { class: p.modelValue === v ? "on" : "", "aria-pressed": p.modelValue === v, onClick: () => emit("update:modelValue", v) }, [i ? h(Ic, { n: i, s: 14 }) : null, t]))), { props: ["modelValue", "o"], emits: ["update:modelValue"] });
+export const Seg = Object.assign((p, { emit }) => h("span", { class: "seg", role: "group" }, p.o.map(([v, t, i]) => h("button", { type: "button", class: p.modelValue === v ? "on" : "", "aria-pressed": p.modelValue === v, onClick: () => emit("update:modelValue", v) }, [i ? h(Ic, { n: i, s: 14 }) : null, t]))), { props: ["modelValue", "o"], emits: ["update:modelValue"] });
 // plain text with `code` parts, safe
 export const Txt = P("Txt", ["t"], (p) => h("span", String(p.t ?? "").split(/`([^`]+)`/).map((x, i) => (i % 2 ? h("span", { class: "mono" }, x) : x))));

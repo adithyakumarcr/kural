@@ -35,6 +35,11 @@ const same = (app) => {
   assert.match(p.checksums["vs/workbench/workbench.desktop.main.js"], /^[\w+/]{43}$/); assert.match(read(app, "out/main.js"), /applicationName:"kural-2"/);
   for (const f of ["kural/app/frame/main.js", "kural/app/host/main.js", "kural/app/ui/dist/index.html", "kural/LICENSE", "extensions/kural-bridge/package.json"]) assert(there(app, f), f);
   assert(!there(app, "kural/app/host/claude/test"));
+  for (const f of ["browser", "plugins", "skills", "roles", "rules", "shortcuts"].map((n) => `host/${n}/index.js`).concat("frame/page/index.js", "frame/design-page.js", "host/voice/helper/kural_voice/__main__.py", "host/voice/helper/requirements.lock")) assert(there(app, "kural/app", f), f);
+  // whatever a packed file asks for is packed as well: something new in a folder that is left out ("test", "standin") would only be missed in the finished program
+  let asked = 0; for (const d of ["frame", "host", "protocol"]) for (const f of fs.readdirSync(path.join(app, "kural/app", d), { recursive: true })) { if (!/\.m?js$/.test(f)) continue; const p = path.join(app, "kural/app", d, f);
+    for (const [, r] of read(p).matchAll(/(?:\brequire\(|\bfrom |\bimport\()"(\.\.?\/[^"]+)"/g)) { if (r.includes("/test/")) continue; /* only when a test asks (KURAL_TEST_...) */ asked++; assert(["", ".js", ".mjs", ".json", "/index.js"].some((e) => fs.statSync(path.join(path.dirname(p), r + e), { throwIfNoEntry: false })?.isFile()), `${d}/${f} asks for ${r}`); } }
+  assert(asked > 200, `only ${asked}`);
   assert.equal(read(app, "kural/licenses/vue.txt"), "licence of vue"); for (const f of ["fira-code", "codicons-icons", "codicons-code"]) assert(there(app, `kural/licenses/${f}.txt`), f); assert.equal(JSON.parse(read(app, "node_modules/shell-quote/package.json")).version, "1.11.0");
 };
 

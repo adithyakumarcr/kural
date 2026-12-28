@@ -27,21 +27,26 @@ module.exports = (ctx) => {
     if (!whole && !x.lines) return lost(id), null; x.used = Date.now(); open.set(id, x); if (!whole) { broken.push(x.chat.title); try { short(id, x); } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } ctx.fire("chat:broken"); } return x;
   }
   const put = (id, x, text) => { if (x.h === null) { fs.mkdirSync(path.dirname(file(id)), { recursive: true, mode: 0o700 }); x.h = fs.openSync(file(id), "a", 0o600); try { const { size } = fs.fstatSync(x.h); if (size) { const b = Buffer.alloc(1), r = fs.openSync(file(id), "r"); fs.readSync(r, b, 0, 1, size - 1); fs.closeSync(r); if (b[0] !== 10) fs.writeSync(x.h, "\n"); } } catch { /* a new file */ } } const was = fs.fstatSync(x.h).size; try { fs.writeFileSync(x.h, text); x.more += Buffer.byteLength(text); } catch (e) { try { fs.ftruncateSync(x.h, was); } catch { try { fs.closeSync(x.h); } catch { /* gone */ } x.h = null; /* half a line stays (Windows refuses this for a file that is only added to): opened again, the next one begins on a line of its own */ } throw e; } };
+  /** Chats at work, their text waits for the disk. One or a few: a quarter of a second. Many at once (a hundred agents) take turns, together some thirty times a second, none longer than four seconds: his computer's disk is not theirs alone. */
+  const busy = new Set(), hold = () => Math.min(4000, Math.max(HOLD, busy.size * 33));
   const flushOne = (id, x) => { clearTimeout(x.t); x.t = null; if (x.wait.length) { put(id, x, x.wait.map((e) => JSON.stringify(e) + "\n").join("")); x.lines += x.wait.length; x.wait = []; } };
   /** Later, by itself: a full disk must not end the host. It tries again until there is room. */
-  const flushLater = (id, x, ms = HOLD) => { x.t ||= setTimeout(() => { try { flushOne(id, x); } catch (e) { if (!ctx.disk.failed(e)) ctx.log(`chat ${id}: ${e.message}`); flushLater(id, x, 3000); } }, ms); };
+  const flushLater = (id, x, ms = 0) => { if (x.t) return; ms ||= hold(); x.t = setTimeout(() => { try { flushOne(id, x); } catch (e) { if (!ctx.disk.failed(e)) ctx.log(`chat ${id}: ${e.message}`); flushLater(id, x, 3000); } }, ms); };
   function short(id, x) { flushOne(id, x); if (x.h !== null) { fs.closeSync(x.h); x.h = null; } files.write(file(id), JSON.stringify({ k: "all", n: x.n, chat: x.chat }) + "\n"); x.lines = 1; x.more = 0; }
   /** A chat nobody used for half an hour leaves the memory. It comes back from the disk. */
   setInterval(() => { for (const [id, x] of open) if (x.chat.status === "idle" && !x.wait.length && !x.t && Date.now() - (x.used || 0) > 18e5) { if (x.h !== null) fs.closeSync(x.h); open.delete(id); } }, 6e5).unref();
   /** Many chats at once (1.x comes over) go to the pages together, four times a second: a message for each kept the window busy for minutes. As they stand then, not as they were made. */
   let crowd = [], soon = null; const told = () => { clearTimeout(soon); soon = null; const l = crowd.map((id) => S.chats[id]).filter(Boolean); crowd = []; if (l.length) ctx.emit("chat.metas", { list: l }); };
   function meta(x, many) { const m = metaOf(x.chat); const was = S.chats[m.id]; if (same(m, was)) return; if (!was) gen++; S.chats[m.id] = m; passing(was, m) ? saveSoon() : saveList(); if (many) { crowd.push(m.id); soon ||= setTimeout(told, HOLD); } else ctx.emit("chat.meta", { id: m.id, set: m }); }
-  /** One event: applied, on disk, then to the pages. Text and output of commands wait up to 250 ms for the disk. When the disk refuses, the event
+  /** What waits, too, when many chats write: what only says what goes on at this moment, and the finished words and steps of an agent (its program has them as well). A message, a question and how a chat stands never wait. */
+  const brief = (e) => (e.k === "chat" ? Object.keys(e.set || {}).every((k) => PASSING.has(k)) : e.k === "rows" && e.set.every(([, f]) => Object.keys(f).every((k) => k === "now" || k === "tok"))),
+    calm = (x, e) => brief(e) || (!!x.chat.parent && (e.k === "set" || (e.k === "add" && e.item.k !== "me" && e.item.k !== "ask")));
+  /** One event: applied, on disk, then to the pages. Text, output of commands and the lines of a file that is being written wait a moment for the disk (hold). When the disk refuses, the event
    *  waits in memory and is written later: a chat must be able to end. sure: then it throws instead, and nothing happened (a message of his). */
   function ev(c, e, sure = false, many = false) {
     const id = typeof c === "string" ? c : c.id, x = load(id); if (!x) throw ctx.no("gone", "This chat is not there any more."); e = structuredClone(e);
-    if (e.k === "text" || e.k === "out") { x.wait.push(e); flushLater(id, x); } else { x.wait.push(e); try { flushOne(id, x); } catch (err) { const t = ctx.disk.failed(err); if (sure || !t) x.wait.pop(); if (x.wait.length) flushLater(id, x, 3000); if (sure || !t) throw t ? ctx.no("disk", t) : err; } }
-    apply(x.chat, structuredClone(e)); x.n++; ctx.emit("chat.event", { id, n: x.n, e }); ctx.fire("chat:event", id, e); if (e.k === "chat") meta(x, many); if (x.chat.status === "idle" ? x.lines > LONG || x.more > BIG : x.more > BIG * 6) try { short(id, x); } catch (err) { ctx.log(`chat ${id}: ${err.message}`); } return x.chat;
+    if (e.k === "text" || e.k === "out" || (!sure && busy.size > 8 && calm(x, e)) || (e.k === "chat" && Object.keys(e.set).every((k) => k === "writing" || k === "tail"))) { x.wait.push(e); flushLater(id, x); } else { x.wait.push(e); try { flushOne(id, x); } catch (err) { const t = ctx.disk.failed(err); if (sure || !t) x.wait.pop(); if (x.wait.length) flushLater(id, x, 3000); if (sure || !t) throw t ? ctx.no("disk", t) : err; } }
+    apply(x.chat, structuredClone(e)); x.n++; x.chat.status === "idle" ? busy.delete(id) : busy.add(id); ctx.emit("chat.event", { id, n: x.n, e }); ctx.fire("chat:event", id, e); if (e.k === "chat") meta(x, many); if (x.chat.status === "idle" ? x.lines > LONG || x.more > BIG : x.more > BIG * 6) try { short(id, x); } catch (err) { ctx.log(`chat ${id}: ${err.message}`); } return x.chat;
   }
   const get = (id) => load(id)?.chat || null, need = (id) => get(id) || (() => { throw ctx.no("gone", "This chat is not there any more."); })();
   function add(c, item, sure) { item = { id: uid("i"), at: Date.now(), ...item }; ev(c, { k: "add", item }, sure); return item.id; }
@@ -51,7 +56,7 @@ module.exports = (ctx) => {
     const x = load(id); if (!x) return;
     // What a full disk can refuse comes first: then the chat stays whole where it was, and he can try again
     fs.mkdirSync(bin, { recursive: true, mode: 0o700 }); try { flushOne(id, x); } catch (e) { if (!ctx.disk.failed(e)) throw e; } if (x.h !== null) { fs.closeSync(x.h); x.h = null; } fs.rmSync(path.join(bin, id), { recursive: true, force: true }); files.again(() => fs.renameSync(path.join(dir, id), path.join(bin, id)));
-    clearTimeout(x.t); open.delete(id); delete S.chats[id]; gen++; saveList(); try { saveList.now(); } catch (e) { if (!ctx.disk.failed(e)) ctx.log(`chats: ${e.message}`); saveList(); }
+    clearTimeout(x.t); busy.delete(id); open.delete(id); delete S.chats[id]; gen++; saveList(); try { saveList.now(); } catch (e) { if (!ctx.disk.failed(e)) ctx.log(`chats: ${e.message}`); saveList(); }
     try { files.write(path.join(bin, id, GONE), String(Date.now())); } catch (e) { ctx.log(`deleted ${id}: ${e.message}`); /* it counts from the next start then */ } ctx.emit("chat.gone", { id });
   }
   /** A deleted chat goes from the disk 30 days later, with its pictures. The copies of its files go with the next look at all copies (changes/store.js). */

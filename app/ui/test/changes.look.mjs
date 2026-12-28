@@ -2,7 +2,7 @@
 // edits are made here, and the stand-in for Claude Code. Checks what he can do there and takes pictures, dark and light, wide and small.
 //   node ui/test/changes.look.mjs [folder]      (from app/; default ../build/run/changes/look; needs Playwright and Chrome as look.mjs)
 // Nothing goes to a real server, and no AI is asked.
-import { createRequire } from "node:module"; import { fileURLToPath } from "node:url"; import fs from "node:fs"; import path from "node:path"; import assert from "node:assert/strict";
+import { createRequire } from "node:module"; import { fileURLToPath } from "node:url"; import fs from "node:fs"; import path from "node:path"; import assert from "node:assert/strict"; import { BOARD } from "../../protocol/messages.mjs";
 const app = fileURLToPath(new URL("../..", import.meta.url)), out = path.resolve(process.argv[2] || path.join(app, "../build/run/changes/look")), require = createRequire(import.meta.url); fs.mkdirSync(out, { recursive: true });
 let playwright; for (const from of [process.env.KURAL_PLAYWRIGHT, path.join(app, "package.json"), path.join(fs.realpathSync(path.join(app, "../build")), "../docs/2.0/demo/package.json")].filter(Boolean)) try { playwright = createRequire(from)("playwright"); break; } catch {}
 if (!playwright) throw new Error("Playwright not found: KURAL_PLAYWRIGHT=<a package.json next to it>");
@@ -35,7 +35,7 @@ process.env.KURAL_DATA = w.data; const { createServer } = await import("vite"), 
 const browser = await playwright.chromium.launch({ executablePath: process.env.KURAL_CHROME || "/usr/bin/google-chrome" }), errors = [], p = await browser.newPage({ viewport: { width: 1440, height: 900 } }); p.setDefaultTimeout(6000);
 p.on("console", (m) => m.type() === "error" && errors.push(m.text())); p.on("pageerror", (e) => errors.push(String(e)));
 const shot = async (n) => { await p.waitForTimeout(250); await p.screenshot({ path: path.join(out, n + ".png") }); }, theme = async (v) => { await p.evaluate(async (v) => { const { S } = await import("/src/core/store.js"), { applyLook } = await import("/src/core/look.js"); S.look.mode = v; applyLook(); }, v); }, file = (x) => p.locator(`[data-file="${x}"]`), both = async (n) => { for (const v of ["dark", "light"]) { await theme(v); await shot(`${n}-${v}`); } await theme("dark"); }, until = async (f, what) => { for (let i = 0; i < 100; i++) { if (await f()) return; await p.waitForTimeout(100); } throw new Error("waited for " + what); };
-const step = async (n, f) => { const t0 = performance.now(); try { await f(); console.log("ok   " + n, Math.round(performance.now() - t0)); } catch (e) { console.log(`FAIL ${n}\n     ${String(e.stack).split("\n").slice(0, 6).join("\n     ")}`); process.exitCode = 1; await shot("fail-" + n.replace(/\W+/g, "-")).catch(() => {}); } }, P = "weld-module/weld/preflow.py";
+const step = async (n, f) => { if (/\bBoard\b/.test(n) && !BOARD) return console.log("skip " + n); const t0 = performance.now(); try { await f(); console.log("ok   " + n, Math.round(performance.now() - t0)); } catch (e) { console.log(`FAIL ${n}\n     ${String(e.stack).split("\n").slice(0, 6).join("\n     ")}`); process.exitCode = 1; await shot("fail-" + n.replace(/\W+/g, "-")).catch(() => {}); } }, P = "weld-module/weld/preflow.py";
 try {
   await p.goto(server.resolvedUrls.local[0] + "?host=dev"); await p.waitForSelector(".fs");
   await step("the review shows the files, the lines and his correction", async () => {

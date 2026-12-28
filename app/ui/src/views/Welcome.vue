@@ -1,15 +1,13 @@
 <script setup>
 // Where one starts: when no project is open, from "Kural: Welcome", or at every start if he ticks the box. Left what one can
 // begin, right where one was.
-import { computed, onMounted, ref } from "vue"; import { S, chatsOf, signs } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic, Mark } from "../parts/index.js";
-import Signs from "../kit/Signs.vue"; import Line from "../core/Line.vue"; import { version } from "../../../package.json"; import { lineOf } from "../core/update.js";
+import { computed, ref } from "vue"; import { S, chatsOf, signs } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic, Mark } from "../parts/index.js";
+import Signs from "../kit/Signs.vue"; import Line from "../core/Line.vue"; import { version } from "../../../package.json"; import { lineOf } from "../core/update.js"; import * as M from "../core/move.js";
 const all = ref(false), when = (p) => chatsOf(p.id)[0]?.at || 0;
 // newest first; projects without a chat keep the order they were added in, the newest on top
 const recent = computed(() => S.projects.filter((p) => !p.off).reverse().sort((a, b) => when(b) - when(a)));
 const shown = computed(() => (all.value ? recent.value : recent.value.slice(0, 8)));
 const where = (p) => p.folder || p.top || p.repos.map((r) => r.dir).join(", ");
-const bring = computed(() => S.imported?.have && S.imported.more > 0);
-onMounted(A.lookImport);
 async function open(p) { if (p.closed) await A.setProject(p.id, { closed: false }); if (p.id === S.projectId) A.go(p.lastPage || "chat"); else A.openProject(p.id); }
 function keyboard() { S.showKeys = true; A.settingsPage("General"); }
 </script>
@@ -23,7 +21,7 @@ function keyboard() { S.showKeys = true; A.settingsPage("General"); }
         <button class="row" @click="A.openFolder()"><Ic n="folder" /><span>Open folder...</span></button>
         <button class="row" @click="S.menu = null; S.dialog = { name: 'clone' }"><Ic n="git" /><span>Clone a repository...</span><span v-if="S.clone?.state === 'run'" class="end">{{ S.clone.pct }} %</span></button>
         <button class="row" @click="A.settingsPage('Devices')"><Ic n="server" /><span>Connect to a computer...</span></button>
-        <button v-if="bring" class="row" @click="A.settingsPage('Move')"><Ic n="download" /><span>Bring over from Kural 1.3</span></button>
+        <button v-if="S.import?.page" class="row" @click="M.open"><Ic n="download" /><span>Bring over from Kural 1.3...</span><span v-if="S.import.state === 'run'" class="end">{{ M.percent(S.import) }} %</span></button>
       </div>
       <div class="recent">
         <h2 class="h2">Recent</h2>

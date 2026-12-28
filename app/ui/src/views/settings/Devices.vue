@@ -20,7 +20,7 @@ const forget = async (d) => { if ((await A.act("device.forget", { id: d.id })).o
 const out = async (d) => { const r = await A.act("device.remove", { id: d.id }); if (r.ok) A.toast(r.t || `${d.name} is taken out`); if (f.of === d.id) end(); };
 const more = (d) => [{ t: "Rename", run: () => rename(d) }, { t: "It can move something", on: d.moves, run: () => moves(d) }, "-", { t: "Check again", off: d.state === "setup", run: () => A.act("device.check", { id: d.id }) }, { t: "Set up again...", off: d.state === "changed", run: () => begin(d) }, { t: "Forget its identity...", run: () => forget(d) }, "-", { t: "Take out", danger: true, run: () => out(d) }];
 onMounted(() => { for (const d of S.devices) if (d.state !== "setup") A.call("device.check", { id: d.id }); });
-watch(() => S.addComputer, (on) => { if (on) { S.addComputer = false; begin(); } }, { immediate: true });
+watch(() => S.addComputer, (on) => { if (on) { S.addComputer = false; begin(S.devices.find((d) => d.id === on)); } }, { immediate: true });
 </script>
 <template>
   <section ref="root" class="grp">

@@ -21,3 +21,14 @@ test("New chat keeps an unsent draft", async () => {
   assert.notEqual(S.chatId, first); assert.equal(S.open[first].draft.text, "half a thought"); assert.equal(S.open[S.chatId].draft.text, "");
   const second = S.chatId; A.addChip(S.open[second], { k: "file", t: "a", data: "x" }); await A.newChat(); assert.notEqual(S.chatId, second, "a chip counts too");
 });
+
+test("Code without a project is no empty page", async () => {
+  const id = S.projectId; A.go("chat"); S.projectId = ""; A.go("code"); assert.equal(S.page, "chat"); A.go("welcome"); A.go("code"); assert.equal(S.page, "welcome");
+  S.projectId = id; A.go("code"); assert.equal(S.page, "code"); A.go("chat");
+});
+
+test("Allow changes asks the one question; with several folders he answers on the project's page", () => {
+  const p = S.projects.find((x) => x.id === S.projectId), was = p.repos, folder = (id, trust) => ({ id, name: id, dir: `/x/${id}`, trust });
+  p.repos = [folder("a", "no")]; A.allowChanges(p.id); assert.deepEqual({ ...S.dialog }, { name: "trust", project: p.id, repo: "a" }); assert.equal(S.page, "chat"); S.dialog = null;
+  p.repos = [folder("a", "no"), folder("b", "no")]; A.allowChanges(p.id); assert.equal(S.page, "project"); A.go("chat"); p.repos = was;
+});

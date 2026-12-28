@@ -22,12 +22,14 @@ async function editorKeys() {
 const fresh = computed(() => lineOf(S.update)), press = (b) => (b.web ? web(b.web) : A.act(b.act));
 // What leaves this computer. Only what is so: colleagues are asked this by their customers. Whoever adds something that talks to a server adds it here
 const leaves = computed(() => [
-  ["To Claude", `What you write, the files Claude reads for you, and what commands print.${S.prefs.tab === false || S.tab?.engine === "local" ? "" : " For Tab completion the code around the cursor."} For the name of a branch and a commit the changed lines.`],
+  ["To Claude", `What you write, the files Claude reads for you, and what commands print. In voice mode the words you say, as text, and the part of the open file you see.${S.prefs.tab === false || S.tab?.engine === "local" ? "" : " For Tab completion the code around the cursor."} For the name of a branch and a commit the changed lines.`],
   ["To your Git server", "Your commits, when you push. Pull requests, when you open them."],
   ["To open-vsx.org", "What you search in Extensions, and which ones you have, to find updates."],
   ["To raw.githubusercontent.com", "Nothing about you. The list of extensions known to be harmful comes from there, so that they are kept out."],
-  ["To github.com, huggingface.co and pypi.org", "Nothing about you. The files for voice come from there once, when you turn it on. Your sound and what Kural says are worked out on this computer."],
+  ["To github.com, huggingface.co and pypi.org", "Nothing about you. The files for voice mode come from there once, when you ask for them. Your sound and what Kural says are worked out on this computer."],
   ["To github.com, for updates", S.prefs.updates === false ? "Nothing by itself. Kural asks for new versions when you click it." : "Once a day the question which versions of Kural there are. Nothing about you, not even your version."],
+  ["To registry.modelcontextprotocol.io", "What you look for, when you press Search the public list in Connectors."],
+  ["To github.com, for plugins", "Nothing about you. When you look at a plugin that isn’t installed, its files are read from there. The lists of plugins are fetched by Claude Code and Codex themselves."],
   ["Claude Code", "It is a program of its own. It has its own statistics, and it talks to the connectors you gave it."],
   ["Kural itself", "Sends nothing else and counts nothing."],
 ]);

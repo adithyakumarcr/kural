@@ -26,6 +26,8 @@ const MAKE = { protoc: always, prisma: always, alembic: first("revision"), sqlc:
 const PACK = /^(install|i|add|remove|rm|uninstall|un|update|up|upgrade|ci|init|create|version|dedupe|audit)$/, SCRIPT = /(^|[:_-])(format|fmt|fix|gen|generate|codegen|migrate|migration|scaffold)([:_-]|$)/i;
 const GIT = new Set(["mv", "rm", "checkout", "switch", "restore", "reset", "merge", "rebase", "cherry-pick", "revert", "pull", "apply", "am", "stash", "clean", "submodule"]), NAMED = { mv: always, cp: always, rm: always, tee: always, touch: always, truncate: always, ln: always, install: always, rsync: always, rmdir: always, sed: (a) => a.some((x) => /^(-[a-zA-Z]*i|--in-place)/.test(x)), perl: (a) => a.some((x) => /^-[a-zA-Z]*i/.test(x)) };
 
+/** The same command is asked about each file of the others. */
+let last = { text: null, l: [] };
 /** abs: the changed file. cwd: where the command began. sure: only when its words say this file, or all files here (the file of another agent). way (tests): path, as this system has it.
     On Windows a command of Git's bash says /c/Users for C:\Users; and all letters count the same there, large or small. */
 function writes(command, cwd, abs, sure = false, deep = 0, way = path) {
@@ -34,7 +36,7 @@ function writes(command, cwd, abs, sure = false, deep = 0, way = path) {
     const p = at(w); if (/[*?[]/.test(w)) { const re = new RegExp("^" + p.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\0/g, ".*") + "(/|$)"); return re.test(abs); }
     return p === abs || (abs.startsWith(`${p}/`) && (all || !/^\.{0,2}\/?$/.test(w)));                     // `cp -r . x` doesn't say much about a file below "."
   };
-  for (const { words, to } of parse(command)) {
+  for (const { words, to } of (last.text === command ? last : (last = { text: command, l: parse(command) })).l) {
     if (to.some((w) => names(w))) return true; let a = [...words]; while (a.length && (/^\w+=/.test(a[0]) || FRONT.has(a[0]) || (FRONT.has(words[0]) && /^-/.test(a[0])))) a.shift(); let prog = way.basename(a.shift() || "").replace(/\.(exe|cmd)$/, "");
     if (/^python[\d.]*$/.test(prog) && a[0] === "-m") { prog = a[1] || ""; a = a.slice(2); } else if (/^python[\d.]*$/.test(prog) && /manage\.py$/.test(a[0] || "")) { prog = "manage.py"; a = a.slice(1); } else if (/^(poetry|uv|pdm|hatch|bundle|pnpm|yarn|npm)$/.test(prog) && /^(run|exec|dlx|x)$/.test(a[0] || "") && (Object.hasOwn(FORMAT, a[1] || "") || Object.hasOwn(MAKE, a[1] || ""))) { prog = a[1]; a = a.slice(2); }
     if (prog === "cd") { dir = place(a[0] || "~"); continue; } if (/^(ba|z|da)?sh$/.test(prog) && a[0]?.startsWith("-") && /c$/.test(a[0]) && deep < 2) { if (writes(a[1], dir, abs, sure, deep + 1, way)) return true; continue; }
@@ -47,4 +49,7 @@ function writes(command, cwd, abs, sure = false, deep = 0, way = path) {
   }
   return false;
 }
-module.exports = { writes, parse };
+/** Could its words name a file it changes at all (sure, above)? For who asks about many files at once. */
+const HANDS = (w) => { const p = path.basename(w).replace(/\.(exe|cmd)$/, ""); return Object.hasOwn(NAMED, p) || Object.hasOwn(FORMAT, p) || /^(git|(ba|z|da)?sh)$/.test(p); };
+const may = (command) => parse(command).some(({ words, to }) => to.length > 0 || words.some(HANDS));
+module.exports = { writes, may, parse };

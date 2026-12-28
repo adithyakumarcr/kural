@@ -27,7 +27,7 @@ function chipsOf(m, where) {
     else if (c.kind === "file") add(chip("file", name, c.path));
     else if (c.kind === "quote") add(chip("text", c.label || "Quote", "", c.text));
     else if (c.kind === "element") add(chip("element", c.label || "Element", "", c.element?.note));
-    else if (c.kind === "shortcut") add(chip("text", `/${c.name}`, "", c.text));
+    else if (c.kind === "shortcut") add({ k: "shortcut", t: one(c.name).slice(0, 40), in: true, data: String(c.text || "") });
     else add(chip(String(c.kind || "file"), c.label || name || c.kind, ""));
   }
   for (const a of list(m.attachments)) add(chip(a.kind === "image" ? "picture" : "file", a.name, a.path));

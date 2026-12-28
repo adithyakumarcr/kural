@@ -3,23 +3,27 @@
 Config (the hello/config message's "tts" object): {"dir": <folder with the voice files>, "voice": "F1"}.
 Every number here was measured (test/measure.py), nobody could listen while it was built:
 - STEPS: how often the sound is refined. More than 8 takes longer and Whisper understands it no better; under 6 it gets brighter
-  and louder. FIRST for the first piece of an answer: a fifth sooner, and the numbers of 6 steps are those of 8.
+  and louder. FIRST for the first piece of an answer: a fifth sooner, and the numbers of 6 steps are those of 8. HURRY for it
+  where that takes over SLOW seconds. (4 steps: 2.3 dB brighter; 3: every fifth word is not understood.)
+- A first piece can't be made shorter to save time: 0.2 s less for it, and Whisper misses four times as many words.
 - The voice leaves 0.3-0.7 s of silence at both ends of what it makes, a different length each time. All of it goes, and
   exactly the pause the host asked for comes behind it: pauses follow the punctuation, and pieces join without a click.
 - GAIN: the ten voices are not equally loud. Each has one fixed gain (the sentences of one voice differ by under 1 dB), so
   changing the voice does not change the volume, and nothing pumps up and down.
-- Two threads: with other programs running (load 15 of 32) they made 9 words in 0.57 s, four took 0.6 to 1.1 s, one 1.0 s.
+- Its big models run with 8-bit weights (smaller.py): half the time, and up to four threads help.
+- What an answer often begins with ("Yes.", "Not yet.") is made ahead while nobody talks and is there at once (openers).
 - The same words in the same voice always sound the same (the noise it starts from comes from the text).
 """
 import os
 import threading
+import time
 import zlib
 
 import numpy as np
 
 from . import engines
 
-STEPS, FIRST = 8, 6
+STEPS, FIRST, HURRY, SLOW = 8, 6, 5, 0.25
 OWN = 1.15  # how fast the voice itself may speak; what is faster than that is done by faster(), see there
 # dB, by voice: from its loudness as an ear hears it (measure.py loud: -24.7 to -25.8 LUFS) to -20 LUFS
 GAIN = {"F1": 5.8, "F2": 5.5, "F3": 5.5, "F4": 5.0, "F5": 4.7, "M1": 5.8, "M2": 4.7, "M3": 5.1, "M4": 5.1, "M5": 5.1}
@@ -99,14 +103,22 @@ def to_int16(wav):
     return (np.clip(wav, -1.0, 1.0) * 32767.0).round().astype(np.int16)
 
 
+def plain(text):
+    """"don’t" and "don't" are the same to whoever hears it."""
+    return text.replace("’", "'")
+
+
 class Speaker(engines.Speaker):
-    def __init__(self, config):
+    def __init__(self, config, log=lambda t: None):
         super().__init__(config)
+        self.log = log
         self.engine = None
         self.lock = threading.Lock()
+        self.pace = 0.0  # seconds a step takes for one letter of a first piece
+        self.made, self.todo = {}, []  # openers: what is there, by voice, speed and words; what is still to be made
 
     def _cfg(self):
-        return {"dir": os.environ.get("KURAL_VOICE_TTS_DIR", ""), "voice": "F1", "threads": 2, **((self.config or {}).get("tts") or {})}
+        return {"dir": os.environ.get("KURAL_VOICE_TTS_DIR", ""), "voice": "F1", "threads": max(2, min(4, (os.cpu_count() or 4) // 4)), **((self.config or {}).get("tts") or {})}
 
     def _load(self):
         c = self._cfg()
@@ -116,7 +128,7 @@ class Speaker(engines.Speaker):
                     raise ValueError("no folder for the voice (tts.dir)")
                 from .supertonic import Supertonic
 
-                self.engine = Supertonic(c["dir"], c["voice"], int(c["threads"]))
+                self.engine = Supertonic(c["dir"], c["voice"], int(c["threads"]), log=self.log)
             return self.engine
 
     def warm(self):
@@ -126,13 +138,38 @@ class Speaker(engines.Speaker):
     def configure(self, config):
         self.config = config
 
-    def synthesize(self, text, voice=None, speed=1.0, first=False, pause=0.0):
+    def openers(self, texts, voice=None, speed=1.0):
+        """What an answer may begin with. Another voice or speed: the old ones go."""
+        voice, own = voice or self._cfg()["voice"], min(speed, OWN)
+        self.made = {k: v for k, v in self.made.items() if k[:2] == (voice, own)}
+        self.todo = [(voice, own, t) for t in map(plain, texts) if (voice, own, t) not in self.made]
+
+    def ahead(self, wanted):
+        """Makes the next opener. → False: there is none left."""
+        if not self.todo:
+            return False
+        key = self.todo[0]
+        self.made[key] = self._make(*key, STEPS, wanted)
+        self.todo = [k for k in self.todo if k != key]
+        return True
+
+    def _make(self, voice, own, text, steps, wanted):
         eng = self._load()
-        voice = voice or self._cfg()["voice"]
         eng.use(voice)
         eng.rng = np.random.default_rng(zlib.crc32(f"{voice} {text}".encode("utf8")))
-        own = min(speed, OWN)
-        wav = trim(faster(eng.speak(text, own, FIRST if first else STEPS), eng.rate, speed / own), eng.rate, pause)
+        return eng.speak(text, own, steps, wanted)
+
+    def synthesize(self, text, voice=None, speed=1.0, first=False, pause=0.0, wanted=lambda: True):
+        """→ (PCM16, rate). wanted(): somebody still waits for it; no: supertonic.Unwanted."""
+        eng, text, voice, own = self._load(), plain(text), voice or self._cfg()["voice"], min(speed, OWN)
+        made = self.made.get((voice, own, text))
+        if made is None:
+            steps = (HURRY if self.pace * len(text) * FIRST > SLOW else FIRST) if first else STEPS
+            t = time.monotonic()
+            made = self._make(voice, own, text, steps, wanted)
+            if first and len(text) > 5:
+                self.pace = (time.monotonic() - t) / steps / len(text)
+        wav = trim(faster(made, eng.rate, speed / own), eng.rate, pause)
         return to_int16(limit(wav * np.float32(10 ** (GAIN.get(voice, 0.0) / 20)))), eng.rate
 
     def models(self):

@@ -35,8 +35,7 @@ async function start(vs) {
   // What asks for something before the page listens (the folder of the command line) waits for it. States are sent again anyway
   const waiting = [], emit = (name, args) => { if (wc.isDestroyed()) return; if (!pageUp && (name === "open.ask" || name === "notify.click")) waiting.push([name, args]); else wc.send("kural:event", name, args); };
   const asks = require("./ask")({ emit, up: () => pageUp });
-  const other = (c) => () => setImmediate(() => !c.isDestroyed() && talk.held && ["rawKeyDown", "keyUp"].forEach((type) => c.sendInputEvent({ type, keyCode: "F24", modifiers: ["alt"] })));      // see mic.js key()
-  talk = require("./mic")({ page: wc, mac, system: electron.systemPreferences, origin: testUi ? new URL(testUi).origin : "kural://app", emit }); win.on("blur", talk.away); wc.on("before-input-event", (e, i) => talk.pageKey(e, i, other(wc)));
+  talk = require("./mic")({ page: wc, mac, system: electron.systemPreferences, origin: testUi ? new URL(testUi).origin : "kural://app", emit });
   const remember = () => { if (win.isDestroyed()) return; last.bounds = win.getNormalBounds(); last.max = win.isMaximized(); try { fs.writeFileSync(file, JSON.stringify(last)); } catch {} };
   const tellWin = () => { if (win.isDestroyed()) return; const [w, h] = win.getContentSize(); emit("win.state", { focused: win.isFocused(), max: win.isMaximized(), full: win.isFullScreen(), w, h }); };
   for (const e of ["focus", "blur", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(e, tellWin); frame.on("size", tellWin); let later = 0; for (const e of ["resize", "move", "maximize", "unmaximize"]) win.on(e, () => { clearTimeout(later); later = setTimeout(remember, 400); });
@@ -50,7 +49,7 @@ async function start(vs) {
     if (!name || (second && name === "zoomReset")) return false; e.preventDefault(); if (i.type === "keyDown") emit("key", { name }); return true;    // held down it goes on
   };
   let pressed = -Infinity;                                                          // his last key outside the page
-  const keys = (c, code) => c.on("before-input-event", (e, i) => { if (i.type === "keyDown") pressed = performance.now(); if (talk.key(e, i, other(c)) || zooms(e, i)) return; const k = keyName(i), name = code ? !k.endsWith("tab") && KEYS[k] : KEYS[k], quit = k === "ctrl+q"; if ((!name || name.startsWith("zoom")) && !quit) return; e.preventDefault(); if (i.type !== "keyDown" || i.isAutoRepeat) return; if (quit) win.close(); else emit("key", { name }); });      // Ctrl+Q (Cmd+Q) is VS Code's own, and only a workbench would hear it. Ctrl+Tab stays with a workbench (the files he had last)
+  const keys = (c, code, ours) => c.on("before-input-event", (e, i) => { if (ours?.(i)) return; if (i.type === "keyDown") pressed = performance.now(); if (talk.key(e, i) || zooms(e, i)) return; const k = keyName(i), name = code ? !k.endsWith("tab") && KEYS[k] : KEYS[k], quit = k === "ctrl+q"; if ((!name || name.startsWith("zoom")) && !quit) return; e.preventDefault(); if (i.type !== "keyDown" || i.isAutoRepeat) return; if (quit) win.close(); else emit("key", { name }); });      // Ctrl+Q (Cmd+Q) is VS Code's own, and only a workbench would hear it. Ctrl+Tab stays with a workbench (the files he had last)
   wc.on("before-input-event", (e, i) => { if (keyName(i) !== "ctrl+q") return; e.preventDefault(); if (i.type === "keyDown" && !i.isAutoRepeat) win.close(); });      // the page handles its other keys itself
 
   // The menu bar of a Mac (menu.js): there before VS Code makes its own, and again whenever it does or a workbench comes to the front or leaves it
@@ -61,7 +60,7 @@ async function start(vs) {
   const f11 = (e, i) => { if (mac || i.key !== "F11" || i.control || i.alt || i.shift || i.meta) return false; e.preventDefault(); if (i.type === "keyDown" && !i.isAutoRepeat) calls["win.do"]({ what: "full" }); return true; };
   // The chat beside the code has the keyboard: VS Code's shortcuts go to the workbench (keys.js)
   wc.on("before-input-event", (e, i) => {
-    const p = projects.get(onScreen), v = p?.f?.view; if (talk.talks || !v || p.state !== "ready" || frame.lifted || !frame.isShown(v)) return void f11(e, i); if (e.defaultPrevented || zoomKey(i, mac) || KEYS[keyName(i)] || keyName(i) === "ctrl+q") return;
+    const p = projects.get(onScreen), v = p?.f?.view; if (!v || p.state !== "ready" || frame.lifted || !frame.isShown(v)) return void f11(e, i); if (e.defaultPrevented || zoomKey(i, mac) || KEYS[keyName(i)] || keyName(i) === "ctrl+q") return;
     const k = toCode(i, mac); if (!k) return; e.preventDefault(); if (i.type !== "keyDown" || i.isAutoRepeat) return;
     // Nothing in the workbench may hold the keyboard when the key comes: with an editor active Ctrl+Shift+K would delete a line of his code (VS Code can
     // believe that an editor has it although the page does). The keyboard follows when something there takes it (the palette, the search)
@@ -82,6 +81,11 @@ async function start(vs) {
   // Something of the editor was asked for while the chat covers nearly all of it: the page makes room (code.room). A part that was "closed" where nobody could see it was meant to be seen
   const room = (p) => { if (p && onScreen === p.id && p.state === "ready") emit("code.room", { project: p.id }); };
   const parts = (p, was) => { const w = p.rect?.w ?? 1000; if (onScreen !== p.id || p.state !== "ready" || w >= 480) return; for (const [k, seen] of [["side", 168], ["panel", 340]]) { if (p.layout[k] && !was[k]) emit("code.room", { project: p.id, part: true }); else if (was[k] && !p.layout[k] && w < seen) p.f?.wc.send("vscode:kuralDo", k); } };
+  // The keyboard comes back into an editor (from the chat, the terminal, the Explorer), or he clicks where the cursor already is: VS Code tells an extension
+  // neither, and Tab completion has to look at that place (bridge/tab.js). Only when an editor of a file really has the keyboard, not the search in it or the side bar
+  const WRITES = '!!document.activeElement?.matches(".editor-group-container .monaco-editor :is(.native-edit-context,textarea.inputarea)")';
+  const here = (f) => { const p = projects.get(onScreen); if (p?.f !== f || p.state !== "ready" || f.dead) return; f.wc.executeJavaScript(WRITES).then((yes) => { if (yes === true && !f.dead && !f.wc.isDestroyed()) f.wc.send("vscode:runAction", { id: "kuralBridge.here", from: "menu" }); }, () => {}); };
+  frame.on("view-focus", (v) => { const f = projects.get(onScreen)?.f; if (f?.view === v) here(f); });
   const left = () => { const p = projects.get(onScreen); if (p) p.seen = Date.now(); };
   const byFile = (f) => [...projects.values()].find((p) => write.same(p.file, f)), state = (p, s, ms) => { p.state = s; p.up = s === "ready" ? Date.now() : 0; emit("code.state", { project: p.id, state: s, ...(ms ? { ms: Math.round(ms) } : {}) }); };
   const V = require("./facade")(electron, frame, {
@@ -128,7 +132,7 @@ async function start(vs) {
   const api = {
     menu,
     createWindow(options, dev) {
-      if (dev) return undefined; const p = opening; if (!p) throw new Error("Kural: a workbench without a project"); const f = V.create(options); f.project = p.id; f.name = path.basename(p.file, ".code-workspace"); f.busy = true; p.f = f; opening = null; p.made(); keys(f.wc, true); f.wc.on("dom-ready", () => f.wc.setZoomLevel(level)); f.wc.ipc.handle("vscode:kuralFonts", fonts); asks.attach(f.wc, p.id); f.wc.ipc.on("vscode:kuralMiddle", () => middle(p, true)); f.wc.ipc.on("vscode:kuralTrust", () => emit("trust.ask", { project: p.id })); require("./narrow")(f.wc, p.id, () => room(p)); p.foot = require("./bar")(f.wc, (b) => { p.bar = b; layout(p); }, () => emit("code.limits", {})); rows(); f.wc.ipc.on("vscode:kuralLayout", (_, l) => { const was = p.layout; p.layout = { side: !!l?.side, panel: !!l?.panel }; layout(p); if (was) parts(p, was); });
+      if (dev) return undefined; const p = opening; if (!p) throw new Error("Kural: a workbench without a project"); const f = V.create(options); f.project = p.id; f.name = path.basename(p.file, ".code-workspace"); f.busy = true; p.f = f; opening = null; p.made(); keys(f.wc, true); f.wc.on("input-event", (_, i) => { if (i.type === "mouseUp" && i.button === "left") here(f); }); f.wc.on("dom-ready", () => f.wc.setZoomLevel(level)); f.wc.ipc.handle("vscode:kuralFonts", fonts); asks.attach(f.wc, p.id); f.wc.ipc.on("vscode:kuralMiddle", () => middle(p, true)); f.wc.ipc.on("vscode:kuralTrust", () => emit("trust.ask", { project: p.id })); require("./narrow")(f.wc, p.id, () => room(p)); p.foot = require("./bar")(f.wc, (b) => { p.bar = b; layout(p); }, () => emit("code.limits", {})); rows(); f.wc.ipc.on("vscode:kuralLayout", (_, l) => { const was = p.layout; p.layout = { side: !!l?.side, panel: !!l?.panel }; layout(p); if (was) parts(p, was); });
       frame.place(f.view, p.rect); const shown = () => { if (onScreen === p.id && p.f === f && !f.dead) V.show(f); }; if (!p.worn && last.bg) f.view.setBackgroundColor(last.bg); /* it is seen until the first picture is drawn */ p.worn ? shown() : theme.open(f.wc, last.dark, shown, () => p.up || 0).catch((e) => { log(`theme: ${e.stack}`); shown(); }); return f.window;
     },
     mayOpen({ folders, workspaces, files, dev }) {
@@ -146,16 +150,19 @@ async function start(vs) {
   // ---------- the host and the page
   let ending = false, gone = false, host = null, hostState = null;
   const line = () => { const port = pageUp && host?.port(); if (port) wc.postMessage("kural:port", null, [port]); };       // a new line after every load of the page and every start of the host
-  host = require("./host")(electron, { app: vs.app, data: vs.data, log, onReady: line, onState: (ok, t, slow) => { hostState = { ok, ...(t ? { t } : {}), ...(slow ? { slow } : {}) }; emit("host.state", hostState); }, onWorking: (died) => working(died), onClose: () => { if (win.isDestroyed() || away) return; /* hidden until the chats are done: then it closes anyway */ frame.front(); win.close(); } });
+  // The pages of the AIs (docs/2.0/browser.md): in the same place as the preview, one at a time. Both share a session, so guard() comes after the preview made it its own
+  const looks = { emit, keys: (c, ours) => { keys(c, false, ours); c.on("before-input-event", (e, i) => ours?.(i) || design.key(c, e, i) || f11(e, i)); }, openUrl }, pages = require("./page")(electron, frame, { ...looks, log, leave: (c) => design.leave(c), far: (!vs.packed && process.env.KURAL_TEST_FAR || "").split(",").filter(Boolean) /* made-up websites of a test */ });
+  host = require("./host")(electron, { app: vs.app, data: vs.data, log, onReady: line, onPages: (port) => pages.line(port), onState: (ok, t, slow) => { hostState = { ok, ...(t ? { t } : {}), ...(slow ? { slow } : {}) }; emit("host.state", hostState); }, onWorking: (died) => working(died), onClose: () => { if (win.isDestroyed() || away) return; /* hidden until the chats are done: then it closes anyway */ frame.front(); win.close(); } });
 
   // ---------- what the page may ask for (FRAME in the protocol)
-  const preview = require("./preview")(electron, frame, { emit, keys: (c) => { keys(c); c.on("before-input-event", f11); }, openUrl }), notes = require("./notes")({ Notification, app: eapp, icon, log, mac }); preview.zoom(level);
+  const preview = require("./preview")(electron, frame, { ...looks, keys: (c) => { looks.keys(c); pages.guard(c.session); } }), notes = require("./notes")({ Notification, app: eapp, icon, log, mac }); preview.zoom(level);
+  const design = require("./design")(frame, { wc: () => (pages.on ? pages.mine : preview.mine), take: () => pages.take(), emit, log });
   const calls = {
     "win.do": ({ what }) => { if (what === "min") win.minimize(); else if (what === "max") win.isMaximized() ? win.unmaximize() : win.maximize(); else if (what === "full") win.setFullScreen(!win.isFullScreen()); else win.close(); },
     "win.close": ({ how }) => asked?.done(how),
     "win.zoom": ({ level: n, bar: h }) => {
       level = levelOf(n); if (last.zoom !== level) { last.zoom = level; remember(); }
-      frame.setZoom(1.2 ** level, h || undefined); preview.zoom(level); for (const f of V.all.values()) if (!f.dead) f.wc.setZoomLevel(level); rows();
+      frame.setZoom(1.2 ** level, h || undefined); preview.zoom(level); pages.zoom(); for (const f of V.all.values()) if (!f.dead) f.wc.setZoomLevel(level); rows();
       try { theme.zoom(settings, level); } catch (e) { log(`zoom: ${e.message}`); }          // VS Code follows it, also for its menus
     },
     "win.theme": ({ bg, dark }) => { win.setBackgroundColor(bg); last.bg = bg; last.dark = dark; remember(); },
@@ -179,8 +186,9 @@ async function start(vs) {
     "code.bell": ({ what, id, n }) => { const p = projects.get(onScreen); if (p?.f && !p.f.dead) p.f.wc.send("vscode:kuralBellDo", what, id, n); },
     "code.asked": ({ id }) => asks.has(id), "code.answer": (a) => asks.answer(a), "code.link": (a) => asks.link(a),
     "win.mic": async ({ on, busy }) => { talk.set(on, busy); return on ? { mic: await talk.may() } : {}; },
-    "ui.typed": () => ({ ms: Math.min(1e9, Math.round(performance.now() - pressed)) }), "ui.lift": ({ on, back }) => frame.lift(on, back), "ui.focus": () => frame.keyboard(),
-    "preview.show": (a) => preview.show(a), "preview.place": (a) => preview.place(a), "preview.hide": () => preview.hide(), "preview.do": ({ what }) => preview.do(what),
+    "ui.typed": () => ({ ms: Math.min(1e9, Math.round(performance.now() - pressed)) }), "ui.lift": ({ on, back, at }) => frame.lift(on, back, at), "ui.focus": () => frame.keyboard(),
+    "preview.show": (a) => { if (a.page) { preview.hide(); return pages.show(a); } pages.hide(); return preview.show(a); }, "preview.place": (a) => (pages.on ? pages.place(a) : preview.place(a)), "preview.hide": () => { pages.hide(); preview.hide(); }, "preview.do": ({ what, page }) => ((page ?? pages.on) ? pages.do(what, page) : preview.do(what)), "preview.pages": () => ({ list: pages.list() }),
+    "design.on": () => design.on(), "design.off": () => design.off(), "design.track": ({ ids }) => design.track(ids), "design.ask": (a) => design.ask(a), "design.component": (a) => design.component(a), "design.shot": (a) => design.shot(a),
     "ask.folder": async ({ title, many }) => {
       // a test names the folders in a file, a line each: the system's dialog shows his private folders
       if (!vs.packed && process.env.KURAL_TEST_FOLDERS) return { folders: fs.readFileSync(process.env.KURAL_TEST_FOLDERS, "utf8").split("\n").filter(Boolean).slice(0, many ? 50 : 1) };
@@ -235,7 +243,7 @@ async function start(vs) {
       ending = true; const all = [...V.all.values()], open = all.filter((f) => vs.isDirty(f.id)); if (!(await mayClose([...open, ...all.filter((f) => !open.includes(f))]))) return;
       if (how === "finish") { vs.stay(); const now = { ask: host.working.ask, chats }, hide = () => { away = now; win.hide(); working(); }; mac && win.isFullScreen() ? outOfFull(hide) : hide(); return; }      // the workbenches go on too, the chats need them; that they stay they hear when the window comes back
       for (const f of all) if (!f.dead && !(await close(f))) { stay(all); again(); return; }
-      remember(); pageSession.flushStorageData?.(); /* words the page kept because the host hangs (core/unsent.js) */ await host.quit(); preview.close(); gone = true; eapp.quit(); setTimeout(() => !win.isDestroyed() && win.destroy(), 300);
+      remember(); pageSession.flushStorageData?.(); /* words the page kept because the host hangs (core/unsent.js) */ await host.quit(); preview.close(); pages.close(); gone = true; eapp.quit(); setTimeout(() => !win.isDestroyed() && win.destroy(), 300);
     } finally { closing = false; if (!gone) ending = false; }
   }
   /** Hidden in full screen a Mac leaves an empty black one, so it leaves that first. Only then is he "away": on the way macOS says "show" by itself. */

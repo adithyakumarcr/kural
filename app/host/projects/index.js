@@ -268,7 +268,7 @@ module.exports = async (ctx) => {
     "files.read": (a) => files.read(a),
     "files.open": async ({ project, path, line, to, col, len, words }) => {
       // "kural:log": Settings' Open beside the log. No file of the project: the bridge knows where it is
-      const own = ["kural:log", "kural:settings", "kural:commands"].includes(path), file = own ? "" : nodePath.isAbsolute(path) && (await files.isBeside(project, path)) ? path : files.abs(project, path), id = model.need(project).id; if (!own && !fs.existsSync(file)) throw ctx.no("missing", "This file isn't there any more.");
+      const own = ["kural:log", "kural:settings", "kural:commands"].includes(path), file = own ? "" : nodePath.isAbsolute(path) && ((await files.isBeside(project, path)) || ctx.areas.skills?.mine(project, path)) ? path : files.abs(project, path), id = model.need(project).id; if (!own && !fs.existsSync(file)) throw ctx.no("missing", "This file isn't there any more.");
       const open = { path, ...(line ? { line } : {}), ...(line && to ? { to } : {}), ...(line && len ? { col: col || 0, len } : {}), ...(words ? { words: words.slice(0, 200) } : {}) };
       if (!bridge.send(id, "open", open)) later.set(id, { open, at: Date.now() });     // its Code starts now
       changedBy.delete(id); moved(id);      // he chose a file: that one stays in front

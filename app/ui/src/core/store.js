@@ -23,12 +23,11 @@ export const fresh = () => ({
   inner: {},                // chat -> the agent of it whose own chat stands in its place (its tab stays the leading chat's)
   rows: {},                 // project -> its open chats: rows of tabs in up to four panes (core/panes.js)
   codeBar: {},              // project -> {h, bg, fg, line}: the bar at the foot of its Code as it is drawn now. The chat beside it goes on with it
-  page: "chat",             // chat | code | board | project | settings
+  page: "chat",             // welcome | chat | code | project | settings (| board, when it is on)
   under: "chat",            // the page behind a floating window: Settings, Manage project
   settingsPage: "Look",
   showKeys: false,          // General opens with the keyboard shortcuts unfolded
-  imported: null,           // the answer of import.look: what Kural 1.x left here. more: how much of it didn't come along yet
-  addComputer: false,       // Settings, Computers: the form for a new one opens by itself
+  addComputer: false,       // Settings, Computers: the form for a new one opens by itself; an id: the one of this computer, for its password
   right: null, wide: false, // the right side of Chat: null | "preview" | "changes"
   hid: false,               // Code: the column of the chat is closed
   gave: false,              // ... only because the window is small: a bigger one opens it again
@@ -41,6 +40,7 @@ export const fresh = () => ({
   quick: null,              // the search box (Ctrl+Space): {chats?} or null
   found: { n: 0, hits: [] },  // ... the text in files it found (event "search.hits"); n: of which search
   answer: { n: 0 },           // ... its answer to a question: {n, t, at, done, bad}
+  rulesAt: null,              // {text, n}: Manage project opens at its rules, with this text in the field
   settingsFind: null,         // {row, n}: Settings scrolls to this row and marks it
   focusBox: 0,              // counts up: the chat box takes the keyboard
   floats: 0,                // menus and lists that are open and not in S (useFloat)
@@ -51,7 +51,7 @@ export const fresh = () => ({
   leaving: false,           // he pressed the window's X: a question about it comes over whatever is open
   fromEditor: null,         // a menu the editor's bridge asked for: {project, a, t, items: [{t, on?}], at?}
   note: null,               // one line above the chat box that is not a fault: {text, tone?, button?, run?}. Set by voice/voice.js note()
-  talk: { id: "", on: false, hold: false, t: "", wait: false, level: 0, list: [], say: "", pick: "", speaks: "", trying: "", err: "" },   // voice: he talks (on), with the key held (hold), the words so far (t), they are worked out (wait), numbered choices (list), what Kural says now (speaks), the voice he tries in Settings
+  talk: { id: "", on: false, begins: false, t: "", thinks: false, over: false, level: 0, list: [], say: "", pick: "", speaks: "", cap: "", trying: "", err: "" },   // voice mode: a conversation goes on (on) or will in a moment (begins), their words so far (t), Kural is about to answer (thinks), they speak over it (over), numbered choices (list), the say that sounds now (speaks) and its words (cap), the voice they try in Settings
   codeTab: "chat",          // Code: what the column shows, "chat" | "changes"
   changesAt: null,          // {path, n}: the changes show this file (read by views/changes)
   seek: null,               // {id, q}: a chat that was opened from a place found in it: its Find line opens with these words
@@ -60,7 +60,8 @@ export const fresh = () => ({
   codeRoom: null,           // {project, at, part?}: something of the editor was asked for just now, and must be seen beside the chat (event "code.room")
   codeParts: {},            // project -> {side, panel}: which parts of the editor are open (event "code.layout")
   editor: {},               // project -> {chip, left}: the file open in Code (event "editor"); left = he took the chip off
-  pv: { stale: {}, app: {}, width: "full", pick: false, shown: false, url: "", loading: false, error: "" },   // the preview
+  pages: {},                // chat -> its AI's page, as the frame says it (core/browse.js)
+  pv: { app0: {} /* chats where he wants the app and not the AI's page */, once: {} /* chats where the AI's page has opened the right side already */, stale: {}, app: {}, width: "full", held: false /* he works on the app in Design, and something waits there */, shown: false, url: "", loading: false, error: "", mine: true /* false: his app led to a website */ },   // the preview
 });
 export const S = reactive(fresh());
 
@@ -84,7 +85,7 @@ export const inSight = () => (onScreen() && S.rows[S.projectId] ? panes(S.rows[S
 /** How a chat stands: tabs, the list and the Board all read this one. "" | ask | run | bad | done. bad stays until it is solved, seen or not. */
 export const stateOf = (c) => {
   if (c.status !== "idle") return c.status;
-  if ((c.cut && c.sub !== "Stopped" && c.sub !== "Waits") || / is not (sent|committed)$/.test(c.sub)) return "bad";   // stopped by itself (also by a close or a crash), or not sent
+  if (!c.closed && ((c.cut && c.sub !== "Stopped" && c.sub !== "Waits") || / is not (sent|committed)$/.test(c.sub))) return "bad";   // stopped by itself (also by a close or a crash), or not sent. closed: he put it aside
   if (planOf(c)) return "ask";
   return !c.seen && !c.closed && (c.sign === "bad" || c.sign === "done") ? c.sign : c.behind ? "run" : "";   // 5B11: a command that runs on
 };
@@ -94,6 +95,17 @@ export const planOf = (c) => c.status === "idle" && c.sub === "A plan is ready" 
 export const asked = computed(() => (S.dialog && !S.leaving ? null : S.asks.find((q) => q.project === S.projectId) || null));
 const marks = computed(() => { const m = new Map(); for (const [pid, l] of perProject.value) { const s = { ask: 0, bad: 0, done: 0, run: 0 }; for (const c of l) { const k = stateOf(c); if (k) s[k]++; } m.set(pid, s); } return m; });
 export const signs = (pid) => { const s = marks.value.get(pid), q = pid === S.projectId ? 0 : S.asks.filter((x) => x.project === pid).length; return { bad: 0, done: 0, run: 0, ...s, ask: q + (s?.ask || 0) }; };
+/** The chats of a project that say something: what needs him first, then what stopped by itself, what is finished and not seen, and what works. -> [{c, k}] */
+const RANK = { ask: 0, bad: 1, done: 2, run: 3 }, WORDS = { ask: "needs you", bad: "stopped by itself", done: "finished, not opened yet", run: "working" };
+const telling = computed(() => { const m = new Map(); for (const [pid, l] of perProject.value) { const t = l.map((c) => ({ c, k: stateOf(c) })).filter((x) => x.k); if (t.length) m.set(pid, t.sort((a, b) => RANK[a.k] - RANK[b.k])); } return m; });
+export const MOST = 4;      // so many of them have a row of their own, more are a number
+export const tells = (pid) => telling.value.get(pid) || [];
+export const wordOf = ({ c, k }) => (k === "bad" && / is not (sent|committed)$/.test(c.sub) ? c.sub.replace(/^(.*) (is not \w+)$/, "$2") : WORDS[k]);
+/** A chat in it works or waits for him. Then it can't be taken off the lists, and one he took off is there again. */
+export const busy = (p) => tells(p.id).some((x) => x.k === "ask" || x.k === "run");
+export const kept = (p) => !p.off || busy(p);
+/** The same of all other projects, for the list of chats. -> [{c, k, p}] */
+export const elsewhere = computed(() => S.projects.filter((p) => p.id !== S.projectId && kept(p)).flatMap((p) => tells(p.id).map((x) => ({ ...x, p }))).sort((a, b) => RANK[a.k] - RANK[b.k] || b.c.at - a.c.at));
 /** Two projects with one name: the folder that tells them apart, for a quiet word beside the name. "" when the name is enough. */
 export function hint(p) {
   const at = (x) => String(x.folder || x.top || x.repos?.[0]?.dir || "").split(/[\\/]/).filter(Boolean), same = S.projects.filter((x) => x.id !== p?.id && !x.off && x.name.trim().toLowerCase() === p?.name.trim().toLowerCase()).map(at); if (!p || !same.length) return "";

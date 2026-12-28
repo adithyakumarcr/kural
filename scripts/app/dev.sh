@@ -29,7 +29,7 @@ printf '#!/bin/sh\ncase "$1" in open|launch) echo "$@" >> "%s";; *) exec /usr/bi
 "$ROOT/app/host/claude/barrier.sh" || echo "dev.sh: no barrier (gcc?): Kural asks more often" >&2
 ENV=(HOME="$HOME" USER="${USER:-}" PATH="$WEB:$PATH" BROWSER="$WEB/xdg-open" LANG="${LANG:-en_GB.UTF-8}" DISPLAY="$DISP" XDG_RUNTIME_DIR="${KURAL_XDG:-$RUN/xdg}" XDG_STATE_HOME="$RUN/state" KURAL_APP="$ROOT/app" KURAL_BRIDGE="$ROOT/bridge" VSCODE_PORTABLE="$RUN/portable")      # the last one: argv.json, which no argument moves out of the home folder. Then VS Code takes portable/user-data for its data: a link to data/
 for v in XAUTHORITY DBUS_SYSTEM_BUS_ADDRESS ${WAY:+WAYLAND_DISPLAY}; do [ -n "${!v:-}" ] && ENV+=("$v=${!v}"); done
-while IFS= read -r v; do ENV+=("$v"); done < <(env | grep -E '^(KURAL_(TEST|FAKE)_|KURAL_CLAUDE=|FAKE_|KURAL_VOICE_(PYTHON|MODELS)=|(OMP|MKL|OPENBLAS)_NUM_THREADS=)' || true)
+while IFS= read -r v; do ENV+=("$v"); done < <(env | grep -E '^(KURAL_(TEST|FAKE)_|KURAL_CLAUDE=|CLAUDE_CONFIG_DIR=|FAKE_|KURAL_VOICE_(PYTHON|MODELS)=|(OMP|MKL|OPENBLAS)_NUM_THREADS=)' || true)
 [ -n "${KURAL_TEST_CODEX:-}" ] || ENV+=(KURAL_TEST_CODEX="$RUN/none"); [ -n "${KURAL_TEST_AGY:-}" ] || ENV+=(KURAL_TEST_AGY="$RUN/none")      # never the owner's own
 ENV+=(KURAL_TEST_COPY=1)      # after everything from outside: nobody can take it away
 MARK="$$-$(date +%s%N)"; ENV+=(KURAL_TEST_RUN="$MARK")      # by this sweep.sh knows what belongs to this start

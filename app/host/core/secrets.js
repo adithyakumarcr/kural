@@ -9,6 +9,7 @@ const SECRET_FILES = [
   /^\.env$/i, /^\.env\.(?!example$|sample$|template$|dist$|defaults?$)[^/]+$/i, /\.env$/i, /^\.envrc$/i, /^\.env[-_](?!example$|sample$|template$|dist$|defaults?$)[^/]+$/i,
   /\.(pem|key|p8|ovpn|p12|pfx|jks|keystore|ppk|der|crt|cer|gpg|pgp|asc|kdbx|tfstate|tfvars)$/i, /\.tfstate\./i,
   /^id_(rsa|dsa|ecdsa|ed25519)([._-].*)?$/i, /^passwords?\.(txt|ya?ml|json|csv)$/i, /firebase-adminsdk.*\.json$/i, /^(known_hosts|authorized_keys)$/i,
+  /^\.claude\.json(\.backup.*)?$/i /* the keys of his connectors */,
   /^\.(npmrc|pypirc|netrc|git-credentials|htpasswd|pgpass|my\.cnf|s3cfg|boto|dockercfg|vault-token)$/i, /^_netrc$/i,
   /^service[-_]?account.*\.json$/i, /^kubeconfig$/i, /token(s)?\.(json|txt|ya?ml)$/i,
   /^auth\.json$/i, /^\.?htaccess$/i, /^wp-config\.php$/i, /^local\.settings\.json$/i, /^appsettings\.(production|secrets?)\.json$/i,

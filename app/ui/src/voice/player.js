@@ -2,7 +2,7 @@
 // The host waits for played() of every piece before it goes on after a long pause.
 // He speaks over it: quieter at the first sign (duck), silent when it is speech (pause), and on from the same place when it was only a cough (go).
 // The context runs at the rate of the pieces, so the sound is converted once for the whole and not at every seam (that would click).
-const FADE = 0.06, LEAD = 0.04, EDGE = 0.004, CUT = 0.025, LOW = 0.25, AGAIN = 0.25;      // CUT: how fast it is silent when he speaks. AGAIN: so much is said once more afterwards
+const FADE = 0.06, LEAD = 0.02, EDGE = 0.004, CUT = 0.025, LOW = 0.25, AGAIN = 0.25;      // CUT: how fast it is silent when he speaks. AGAIN: so much is said once more afterwards
 
 export function samples(x) {
   if (x instanceof Int16Array) return x;
@@ -10,8 +10,8 @@ export function samples(x) {
   if (ArrayBuffer.isView(x)) return new Int16Array(x.buffer.slice(x.byteOffset, x.byteOffset + (x.byteLength & ~1)));
   return new Int16Array(0);
 }
-/** played(say, n): this piece was heard to its end. onChange(say | ""): Kural speaks, or is quiet. onBlocked(): the system plays nothing. */
-export function createPlayer({ Ctx = globalThis.AudioContext, played = () => {}, onChange = () => {}, onBlocked = () => {}, idle = 5000, dry = 20000 } = {}) {
+/** played(say, n): this piece was heard to its end. onChange(say | ""): Kural speaks, or is quiet. onPart(say, n): this piece begins to sound. onBlocked(): the system plays nothing. */
+export function createPlayer({ Ctx = globalThis.AudioContext, played = () => {}, onChange = () => {}, onPart = () => {}, onBlocked = () => {}, idle = 5000, dry = 20000 } = {}) {
   let ctx = null, rate = 0, cur = null, sleep = 0, joined = 0, out = null; const over = [];          // over: says that were stopped. Their late pieces are not played
   const forget = (say) => { over.push(say); if (over.length > 50) over.shift(); };
   function context(r) {
@@ -50,6 +50,7 @@ export function createPlayer({ Ctx = globalThis.AudioContext, played = () => {},
     const s = ctx.createBufferSource(); s.buffer = p.b; s.connect(c.gain); p.s = s; p.at = at - p.from; c.open.add(p); c.frames += len;      /* the last one may be 20 ms of silence at another rate */
     s.onended = () => { c.open.delete(p); if (cur !== c) return; played(c.say, p.n); if (c.last && !c.open.size && !c.held) done(); };
     if (p.from) s.start(at, p.from); else s.start(at);
+    clearTimeout(p.tell); if (!p.told) p.tell = setTimeout(() => { if (cur === c && c.open.has(p)) { p.told = true; onPart(c.say, p.n); } }, Math.max(0, (at - ctx.currentTime) * 1000));
   }
   const level = (c, v, s) => { const t = ctx.currentTime, g = c.gain.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(v, t + s); };
   return {
@@ -60,7 +61,7 @@ export function createPlayer({ Ctx = globalThis.AudioContext, played = () => {},
     duck() { if (cur && !cur.held) level(cur, LOW, CUT); },
     /** He speaks: silent now, and it may go on. */
     pause() {
-      const c = cur; if (!c || c.held) return; const t = ctx.currentTime; level(c, 0, CUT); c.held = [...c.open].map((p) => ({ n: p.n, b: p.b, from: Math.max(0, t - p.at - AGAIN) })).filter((p) => p.from < p.b.duration);
+      const c = cur; if (!c || c.held) return; const t = ctx.currentTime; level(c, 0, CUT); c.held = [...c.open].map((p) => ({ n: p.n, b: p.b, told: p.told, from: Math.max(0, t - p.at - AGAIN) })).filter((p) => p.from < p.b.duration);
       for (const p of c.open) { p.s.onended = null; try { p.s.stop(t + CUT); } catch { /* never started */ } } c.open.clear(); c.at = c.frames = 0; clearTimeout(c.dry);
     },
     /** It was nothing: on it goes. */

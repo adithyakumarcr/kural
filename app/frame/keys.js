@@ -25,6 +25,7 @@ function toCode(i, mac = false) {
 function keyName(i, mac = false) {
   const mod = mac ? i.meta : i.control, code = /^(Key|Digit)(.)$/.exec(i.code || ""), k = i.code === "Space" ? "space" : (i.key || "").toLowerCase();
   if (k === "tab") return i.control && !i.alt ? `ctrl+${i.shift ? "shift+" : ""}tab` : "";
+  if (i.alt && !i.control && !i.meta && !i.shift && (k === "k" || i.code === "KeyK" && !/^[a-z]$/.test(k))) return "alt+k";      // (⌥K types a sign of its own on a Mac)
   if (!mod || i.shift || (mac && i.control)) return "";                                                   // Ctrl+Cmd is macOS's: Space for its signs, F for full screen
   return `ctrl+${i.alt ? "alt+" : ""}${code && (i.alt || code[1] === "Digit") ? code[2].toLowerCase() : k}`;
 }

@@ -1,11 +1,11 @@
-// The tools of Kural itself for Claude (an MCP server, one per chat, made like devices/mcp.js): ask another AI, and lead agents. It only passes the call on
+// The tools of Kural itself for Claude (an MCP server, one per chat, made like devices/mcp.js): ask another AI, lead agents, and use the browser. It only passes the call on
 // to Kural (bridge.js), which does it when exactly this call was just let through. No login ever comes here.
-// Env: KURAL_AI_SOCKET (where Kural listens), KURAL_AI_TOKEN (which chat this is), KURAL_AI_LEAD (it may lead agents; Kural checks that itself, too).
-const net = require("net"), AGENTS = require("../claude/policy/agents").TOOLS.map(({ input, ...t }) => ({ ...t, inputSchema: input }));
+// Env: KURAL_AI_SOCKET (where Kural listens), KURAL_AI_TOKEN (which chat this is), KURAL_AI_LEAD (it may lead agents; Kural checks that itself, too), KURAL_AI_WEB (there is a browser).
+const net = require("net"), claudes = ({ input, ...t }) => ({ ...t, inputSchema: input }), AGENTS = require("../claude/policy/agents").TOOLS.map(claudes), PAGES = require("../browser/tools").TOOLS.map(claudes);
 const TOOL = {
   name: "ask_other_ai",
-  description: "Ask another AI of the user, ChatGPT or Gemini, to do one task. For what you can't do yourself, above all making or changing a picture (photo, illustration, logo, icon as PNG): you can't, both of them can. Also when the user says \"ask ChatGPT to …\" or \"ask Gemini …\". " +
-    "Not for your own work: text, code, SVG, HTML, diagrams. Kural asks the user on a card each time, so don't ask before. The other AI sees only `task` and copies of `files`, nothing of this chat or the project. Pictures come back as files (the user sees them in the chat already); copy them to where they belong.",
+  description: "Ask another AI of the user, ChatGPT or Gemini, to do one task: to make or change a picture (photo, illustration, logo, icon as PNG), or what the user wants from it by name. " +
+    "Not for your own work: text, code, SVG, HTML, diagrams. Kural asks the user on a card each time. The other AI sees only `task` and copies of `files`, nothing of this chat or the project. Pictures come back as files (the user sees them in the chat already); copy them to where they belong.",
   inputSchema: { type: "object", properties: {
     ai: { type: "string", enum: ["ChatGPT", "Gemini"], description: "The one the user named, else ChatGPT" },
     kind: { type: "string", enum: ["picture", "answer"], description: "picture: it makes or changes a picture. answer: it answers in words" },
@@ -14,7 +14,7 @@ const TOOL = {
     files: { type: "array", items: { type: "string" }, description: "Absolute paths of the files it needs, e.g. the picture to change. Most tasks need none" },
   }, required: ["ai", "kind", "task", "why"] },
 };
-const TOOLS = [TOOL, ...(process.env.KURAL_AI_LEAD ? AGENTS : [])];
+const TOOLS = [TOOL, ...(process.env.KURAL_AI_LEAD ? AGENTS : []), ...(process.env.KURAL_AI_WEB ? PAGES : [])];
 function ask(tool, args) {
   return new Promise((resolve) => {
     let buf = "", done = false; const end = (r) => { if (!done) { done = true; resolve(r); try { c.destroy(); } catch { /* closed */ } } }, c = net.connect(process.env.KURAL_AI_SOCKET || ""); c.setEncoding("utf8");
@@ -26,7 +26,7 @@ const send = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 async function handle({ id, method, params }) {
   if (id === undefined) return; const result = (r) => send({ jsonrpc: "2.0", id, result: r });
   if (method === "initialize") return result({ protocolVersion: params?.protocolVersion || "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "kural", version: "2" } }); if (method === "tools/list") return result({ tools: TOOLS }); if (method === "ping") return result({});
-  if (method === "tools/call") { if (!TOOLS.some((t) => t.name === params?.name)) return result({ content: [{ type: "text", text: "There is no such tool." }], isError: true }); const r = await ask(params.name, params.arguments || {}); return result({ content: [{ type: "text", text: String(r.text || "") }], isError: !!r.isError }); }
+  if (method === "tools/call") { if (!TOOLS.some((t) => t.name === params?.name)) return result({ content: [{ type: "text", text: "There is no such tool." }], isError: true }); const r = await ask(params.name, params.arguments || {}); return result({ content: [{ type: "text", text: String(r.text || "") }, ...(r.pics || []).map((p) => ({ type: "image", data: p.data, mimeType: p.type }))], isError: !!r.isError }); }
   send({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown method ${method}` } });
 }
 let b = ""; process.stdin.setEncoding("utf8");

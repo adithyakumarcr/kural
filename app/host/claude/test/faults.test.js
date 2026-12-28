@@ -33,6 +33,7 @@ test("signed out in the middle: the button signs in, then it goes on by itself",
 });
 test("the 5 hours are used up: it goes on by itself, the week does not", async (t) => {
   const m = await make(t); await m.k.say("limit 1"); assert.match(m.ctx.S.faults[0].t, /^Claude’s 5 hours are used up\. Kural continues at \d\d:\d\d\.$/); assert.equal(m.ctx.S.usage.session.used, 100); assert.equal(m.k.last("stop").why, "limit"); await until(() => m.k.last("ans")?.t === "I went on.", "the next hours"); assert.deepEqual(m.ctx.S.faults, []);
+  await until(() => m.ctx.S.usage.session.used === 0, "the number at the top goes with it");
   await m.k.idle(); await m.k.say("week 90000"); assert.match(m.ctx.S.faults[0].t, /^This week is used up\. Free again on \w+day, \d\d:\d\d\.$/); await wait(200); assert.equal(m.k.c().status, "idle"); await m.call("fault.act", { id: "limit" }); await until(() => m.k.items("ans").length === 2, "Continue now");
 });
 test("no internet: the message waits and goes out when it is back", async (t) => {

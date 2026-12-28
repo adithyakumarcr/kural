@@ -114,7 +114,7 @@ module.exports = (ctx) => {
   /** The notes as one message in the chat. Which code sends it is the engine's business. */
   const say = (id, text) => { const f = ctx.areas.claude?.send || ctx.areas.claude?.handlers?.["chat.send"]; if (!f) throw ctx.no("later", "The chat can’t take messages yet."); return f({ id, text, chips: [], keep: true }); };
   async function sendNotes({ id }) {
-    const c = ctx.chats.need(id), l = c.notes.filter((n) => !n.sent); if (!l.length) throw ctx.no("none", "There are no notes."); const text = l.map((n) => `${n.path}:${n.line}${n.old ? " (a line you took out)" : ""}${n.code ? `\n> ${n.code}` : ""}\n${n.t}`).join("\n\n");
+    const c = ctx.chats.need(id), l = c.notes.filter((n) => !n.sent); if (!l.length) throw ctx.no("none", "There are no notes."); const text = l.map((n) => `${n.path} L${n.line}${n.old ? " (a line you took out)" : ""}${n.code ? `\n> ${n.code}` : ""}\n${n.t}`).join("\n\n");
     const r = await say(id, text); if (r?.ok === false) throw ctx.no(r.why || "error", r.t || "The notes were not sent."); const gone = new Set(l.map((n) => n.id)); ctx.chats.set(id, { notes: ctx.chats.get(id).notes.filter((n) => !gone.has(n.id)) }); return {};
   }
 

@@ -23,8 +23,11 @@ function usageOf(m) {
   const s = one(w.five_hour) || (/^five/.test(i.rateLimitType || "") ? one(i) : null), k = one(w.seven_day) || (/^seven/.test(i.rateLimitType || "") ? one(i) : null);
   return { session: s, week: k, refused: i.status === "rejected", until: i.resetsAt ? i.resetsAt * 1000 : 0, long: /^seven/.test(i.rateLimitType || "") };
 }
+/** The windows of a limit as they are now: one that is over is empty again, also when nobody has said a new number since. */
+const fresh = (l, now = Date.now()) => Object.fromEntries(Object.entries(l || {}).map(([k, w]) => [k, w?.resets && w.resets <= now ? { used: 0, resets: 0 } : w]));
 const RANK = ["claude", "login", "limit", "offline", "slow"], STOPS = new Set(["claude", "login", "limit", "offline"]);
 
+/** release(now): what stopped the chats is over. now: it is the limit itself, or he said "Continue now"; not only an answer of another one that worked. */
 module.exports = (ctx, { release, stopChat }) => {
   const opt = ctx.options.claude || {}, bin = () => findClaude(opt.bin), env = () => cleanEnv(opt.env), saved = path.join(ctx.data, "claude.json"), acts = {}; let off = false, checking = null, working = false, login = null, tries = 0, limit = null;
   const every = {}, repeat = (k, ms, f) => { clearInterval(every[k]); if (ms) { every[k] = setInterval(f, ms); every[k].unref?.(); } };
@@ -33,11 +36,11 @@ module.exports = (ctx, { release, stopChat }) => {
   const his = () => held(bin(), findClaude(""));
 
   // ---------- faults
-  function fault(id, f, act) {
+  function fault(id, f, act, now = false) {
     if (off) return; const l = ctx.S.faults.filter((x) => x.id !== id), was = ctx.S.faults.find((x) => x.id === id); acts[id] = f ? act : null;
     if (f) { const now = { id, tone: "wait", ...f }; if (JSON.stringify(was) === JSON.stringify(now)) return; l.push(now); } else if (!was) return;
     const rank = (x) => { const n = RANK.indexOf(x.id); return n < 0 ? 99 : n; };
-    ctx.set("faults", l.sort((a, b) => rank(a) - rank(b))); if (!f) { repeat(id, 0); if (STOPS.has(id) && !blocked()) release(); }
+    ctx.set("faults", l.sort((a, b) => rank(a) - rank(b))); if (!f) { repeat(id, 0); if (STOPS.has(id) && !blocked()) release(now); }
   }
   const has = (id) => ctx.S.faults.some((f) => f.id === id), blocked = () => ctx.S.faults.find((f) => STOPS.has(f.id))?.id || "";
   const claude = (o) => { const n = { ...ctx.S.claude, ...o }; if (JSON.stringify(n) !== JSON.stringify(ctx.S.claude)) ctx.set("claude", n); };
@@ -104,17 +107,19 @@ module.exports = (ctx, { release, stopChat }) => {
   const usageFile = path.join(ctx.data, "usage.json"), keepUsage = files.later(() => files.writeJson(usageFile, ctx.S.usage), 1000);
   function usage(m) {
     const u = usageOf(m); if (!u) return; const old = ctx.S.usage || {}, now = { session: u.session || old.session || null, week: u.week || old.week || null };
-    if (JSON.stringify(now) !== JSON.stringify(ctx.S.usage)) { ctx.set("usage", now); keepUsage(); } if (u.refused) limit = { until: u.until, long: u.long };
+    if (JSON.stringify(now) !== JSON.stringify(ctx.S.usage)) { ctx.set("usage", now); keepUsage(); } if (u.refused) limit = { until: u.until, long: u.long }; ages();
   }
+  /** What he reads at the top must not outlive its time: "Limit until 22:46" at 22:47. */
+  function ages() { repeat("usage", Object.values(ctx.S.usage || {}).some((w) => w?.resets) ? opt.poll || 15000 : 0, () => { const now = fresh(ctx.S.usage); if (JSON.stringify(now) !== JSON.stringify(ctx.S.usage)) { ctx.set("usage", now); keepUsage(); ages(); } }); }
   const limitFile = path.join(ctx.data, "limit.json");
   function limited(raw) {
     const s = ctx.S.usage?.session, w = ctx.S.usage?.week, now = Date.now(); let { until = 0, long = false } = limit || {}; limit = null;
     if (!(until > now)) { if (w?.used >= 100 && w.resets > now) { until = w.resets; long = true; } else until = s?.resets > now ? s.resets : now + 30 * 60000; } if (until - now > 6 * 36e5) long = true;
-    lasts(until, long, !long && ++tries < 3, raw);
+    if (!has("limit")) tries++; /* a hundred agents that reach it together are one limit */ lasts(until, long, !long && tries < 3, raw); return until;
   }
   /** wait: it goes on by itself. Kept on disk: the limit does not end when Kural closes. */
   function lasts(until, long, wait, raw = "") {
-    files.writeJson(limitFile, { until, long, wait }); const free = () => { fs.rmSync(limitFile, { force: true }); fault("limit", null); }, ask = () => fault("limit", { t: "Your limit is free again. Continue?", button: "Continue" }, free);
+    files.writeJson(limitFile, { until, long, wait }); const free = () => { fs.rmSync(limitFile, { force: true }); fault("limit", null, null, true); }, ask = () => fault("limit", { t: "Your limit is free again. Continue?", button: "Continue" }, free);
     fault("limit", { t: long ? `This week is used up. Free again on ${day(until)}.` : wait ? `Claude’s 5 hours are used up. Kural continues at ${clock(until)}.` : `Claude’s 5 hours are used up. Free again at ${clock(until)}.`, button: "Continue now", raw, until }, free);
     // looked at every few seconds, not one long timer: the laptop may sleep over it. Then it asks instead of starting by itself
     const look = () => { const late = Date.now() - until; if (late < 0) return; if (!wait || late > 10 * 60000) { repeat("limit", 0); ask(); } else free(); }; repeat("limit", opt.poll || 15000, look); look();
@@ -123,7 +128,7 @@ module.exports = (ctx, { release, stopChat }) => {
   /** Can this computer reach Claude? One connection, nothing is sent. */
   const reach = opt.reach || (() => new Promise((done) => { let h = "api.anthropic.com", p = 443; try { const u = new URL(process.env.HTTPS_PROXY || process.env.https_proxy || ""); h = u.hostname; p = +u.port || 80; } catch { /* no proxy */ } const s = net.connect({ host: h, port: p, timeout: 5000 }), end = (v) => { s.destroy(); done(v); }; s.on("connect", () => end(true)); s.on("error", () => end(false)); s.on("timeout", () => end(false)); }));
   function offline(raw) {
-    gap = Date.now() - lastOff < 180000 ? Math.min(gap * 2, 120000) : 10000; lastOff = Date.now(); let looking = false;
+    const ago = Date.now() - lastOff; if (ago > 180000) gap = 10000; else if (ago > 5000 && !has("offline")) gap = Math.min(gap * 2, 120000); /* (many agents that notice it together are one time) */ lastOff = Date.now(); let looking = false;
     fault("offline", { tone: "grey", t: "No internet. Kural continues when you are back.", raw }); repeat("offline", opt.poll || gap, async () => { if (looking) return; looking = true; const ok = await reach(); looking = false; if (ok) fault("offline", null); });
   }
   /** After a start: chats still wait for something (review 17). What stops Claude is found out again; when nothing does, they go on. */
@@ -133,7 +138,7 @@ module.exports = (ctx, { release, stopChat }) => {
   /** An answer failed. Returns {why, t, held, raw}: what the chat's stop line says, and whether it goes on by itself. */
   function failed(text) {
     const k = kindOf(text), raw = String(text || "").slice(0, 600);
-    if (k === "limit") { limited(raw); return { why: "limit", t: ctx.S.faults.find((f) => f.id === "limit")?.t, held: true }; }
+    if (k === "limit") { const until = limited(raw); return { why: "limit", t: ctx.S.faults.find((f) => f.id === "limit")?.t, held: true, until }; }
     if (k === "login") { out(raw); return { why: "login", t: "Claude needs you to sign in.", held: true }; }
     if (k === "offline") { offline(raw); return { why: "error", t: "No internet. Kural continues when you are back.", held: true }; }
     if (k === "blocked") return { why: "error", t: "This network doesn’t let Kural reach Claude.", raw }; if (k === "plan") return { why: "error", t: "This account has no Claude Code. It needs a paid plan.", raw };
@@ -148,8 +153,8 @@ module.exports = (ctx, { release, stopChat }) => {
     slow(chat, m) { fault("slow", { tone: "grey", chat, t: m.error_status == null ? "No internet. Kural keeps trying." : "Claude is slow right now. Kural keeps trying.", button: "Stop" }, () => stopChat(chat)); },
     quick(chat) { if (ctx.S.faults.some((f) => f.id === "slow" && f.chat === chat)) fault("slow", null); },
     act(id) { const f = acts[id]; if (!f) return false; Promise.resolve().then(f).catch((e) => ctx.log(`fault ${id}: ${e.stack}`)); return true; },
-    start() { const u = files.readJson(usageFile, true), now = Date.now(); if (u) ctx.S.usage = Object.fromEntries(["session", "week"].map((k) => [k, u[k]?.resets && u[k].resets < now ? { used: 0, resets: 0 } : u[k] || null])); if (!opt.quiet) first = check().catch((e) => ctx.log(`check: ${e.stack}`)); },
+    start() { const u = files.readJson(usageFile, true); if (u) { ctx.S.usage = fresh({ session: u.session || null, week: u.week || null }); ages(); } if (!opt.quiet) first = check().catch((e) => ctx.log(`check: ${e.stack}`)); },
     stop() { off = true; for (const k of Object.keys(every)) clearInterval(every[k]); keepUsage.now(); },
   };
 };
-Object.assign(module.exports, { kindOf, usageOf, older });
+Object.assign(module.exports, { kindOf, usageOf, fresh, older });

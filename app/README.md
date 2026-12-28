@@ -9,11 +9,16 @@ Read this first, then `protocol/README.md`, the file of your area, and only the 
 | `host/main.js`, `host/claude/` | engine | the process inside Electron, Claude, permissions, chat actions |
 | `host/projects/` | code | projects, repos, files, the app for the preview, the socket of the bridge |
 | `host/changes/` | changes | who changed what, undo, commit, push |
-| `host/voice/` | voice | hearing and speaking on this computer, the words that steer the app; it never answers a card |
+| `host/voice/` | voice | voice mode, a conversation: hearing and speaking on this computer, a quick talker (Haiku) that answers and gives work to the chat, the words that steer the app; only a clear yes allows what a card asks, and nothing for a machine |
 | `host/devices/` | devices | other computers over SSH: look, add, terminal, desktop, the tools a chat gets there. What may run decides `host/claude/policy/computer.js` |
+| `host/shortcuts/` | plugs | the user's own "/name" texts for messages; `fromOld(list)` brings those of 1.x over, once |
+| `host/skills/` | skills | skills and connectors of Claude Code: what there is, what is switched off in Kural, adding and signing in, and what a chat gets of them |
+| `host/plugins/` | plugs | plugins of Claude Code and Codex, through the programs' own commands; what one brings and runs, read before it is installed |
+| `host/roles/` | roles | who answers in a chat or works as an agent: the ready made ones, his own, those in `.kural/roles/*.md` of a trusted project, and the texts a chat gets from them. A role only makes the mode stricter |
+| `host/rules/` | rules | what always holds for a project: his own rules (`rules.json`), those in `.kural/rules` and `.cursor/rules` of a trusted folder, CLAUDE.md and AGENTS.md for the AI that does not read them itself, and what a chat hears of them. A rule never frees a permission |
 | `host/ai/` | ai | ChatGPT (`codex`) and Gemini (`agy`) beside Claude: found, added, signed in and out, their limits; the tool `ask_other_ai` a chat gets. Who can do what: `table.js`. It asks always, in every mode: `host/claude/policy/other.js` |
 | `ui/` | chat | the page, except the folders below |
-| `ui/src/views/changes/`, `ui/src/views/Board.vue` | changes | review, commit page, Board |
+| `ui/src/views/changes/`, `ui/src/views/Board.vue` | changes | review, commit page, the Board (off: `BOARD` in `protocol/messages.mjs`) |
 | `frame/` + `../patches/kural/` + `../scripts/app/` | frame | the window |
 | `../bridge/` | code | the extension in each workbench |
 

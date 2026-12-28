@@ -22,9 +22,12 @@ function prepare(file, dark, system) {
 /** VS Code draws the areas of its last window while it starts, in the colours from then, and begins its work in them. If they are the other
  *  brightness, it is shown only when it wears the right one, without those areas; the page says there that the editor starts. ready(): since when it is ready (0: not yet);
  *  ms after that it is shown in any case. */
+/** Is this it: the areas of the last window in the right brightness, or a workbench with Kural's own theme on. Before the bridge's themes are read, at the very first start, it
+ *  wears VS Code's bare "vs-dark" for a moment: grey, with a bright blue bar at the foot, which then fades into Kural's (open waits for that, too). */
+const wears = (splash, cls, dark) => /(^|\s)vs-dark(\s|$)/.test(cls) === !!dark && (splash || /(^|\s)kural-/.test(cls));
 async function open(wc, dark, show, ready, ms = 1500) {
   for (let i = 0; !wc.isDestroyed(); i++) {
-    const what = i < 12 ? "#monaco-parts-splash,.monaco-workbench" : ".monaco-workbench", look = `(()=>{const e=document.querySelector("${what}");if(!e||/(^|\\s)vs-dark(\\s|$)/.test(e.className)!==${!!dark})return false;const s=document.getElementById("monaco-parts-splash");if(s&&e!==s)s.style.display="none";return true})()`;
+    const what = i < 12 ? "#monaco-parts-splash,.monaco-workbench" : ".monaco-workbench", look = `(()=>{const e=document.querySelector("${what}"),s=document.getElementById("monaco-parts-splash");if(!e||!(${wears})(e===s,e.className,${!!dark}))return false;const f=e!==s&&e.querySelector(".part.statusbar");if(f&&f.style.backgroundColor&&getComputedStyle(f).backgroundColor!==f.style.backgroundColor)return false;if(s&&e!==s)s.style.display="none";return true})()`;
     if (await Promise.race([wc.executeJavaScript(look).catch(() => false), new Promise((r) => setTimeout(r, 200, false))])) return show();
     const at = ready(); if (at && Date.now() - at > ms) return show(); await new Promise((r) => setTimeout(r, 30));
   }
@@ -43,4 +46,4 @@ function zoom(file, level) {
   let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch (e) { if (e.code !== "ENOENT") return; }
   const out = zoomed(text, level); if (out !== null) write(file, out);
 }
-module.exports = { dress, prepare, open, zoomed, zoom };
+module.exports = { dress, prepare, wears, open, zoomed, zoom };

@@ -66,3 +66,13 @@ test("lines around the region that the reply repeats are taken off", () => {
   assert.equal(trimEcho("    return 2", "    return 1", before, after), "    return 2");
   assert.equal(trimEcho("    }\n    x()", "    y()", "if (a) {\n    }", ""), "    }\n    x()");      // too little to be sure
 });
+
+test("the one who talks with him: streamed as it is written, light and without tools, and taken back at once", async () => {
+  const data = tmp(), log = path.join(tmp(), "log"), was = process.env.FAKE_QUICK_LOG; process.env.FAKE_QUICK_LOG = log; const h = await createHost({ data, areas: ["quick"], options: { claude: { bin: require.resolve("./fake-claude.js") } } }), Q = h.ctx.areas.quick;
+  try {
+    const got = [], o = (stop) => ({ signal: stop.signal, more: (t) => got.push(t), thinks() {} }); assert.deepEqual(await Q.talk("What is it?", "You talk.", o(new AbortController())), { text: "It returns two." }); assert.deepEqual(got, ["It returns two."]);
+    const s = new AbortController(), t = Date.now(), slow = Q.talk("SLOW", "You talk.", o(s)); setTimeout(() => s.abort(), 30); assert.deepEqual(await slow, { cancelled: true }); assert.ok(Date.now() - t < 2000); assert.equal((await Q.talk("NOT LOGGED", "You talk.", o(new AbortController()))).error, "login");
+    for (const [q, error] of [["AWAY", "offline"], ["CROWD", "busy"], ["BLINK", undefined]]) assert.equal((await Q.talk(q, "You talk.", o(new AbortController()))).error, error, q);      // said at once, not after 25 s
+    const first = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((x) => x.start), start = first.args, arg = (n) => start[start.indexOf(n) + 1]; assert.equal(first.title, "1", "no two more requests for a title with every question"); assert.equal(arg("--model"), "haiku"); assert.equal(arg("--effort"), "low"); assert.equal(arg("--tools"), ""); assert.ok(start.includes("--safe-mode"));
+  } finally { process.env.FAKE_QUICK_LOG = was; await h.close(); }
+});

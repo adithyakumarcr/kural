@@ -1,0 +1,16 @@
+// Names of keys ("Enter", "ArrowDown", "Control+a") -> what CDP's Input.dispatchKeyEvent needs to press them like a keyboard. From 1.x.
+// "ControlOrMeta" is Command on a Mac. There Chromium runs shortcuts of the text only with the name of their command (`commands`).
+const NAMED = { Enter: { code: "Enter", keyCode: 13, text: "\r" }, Tab: { code: "Tab", keyCode: 9 }, Escape: { code: "Escape", keyCode: 27 }, Backspace: { code: "Backspace", keyCode: 8 }, Delete: { code: "Delete", keyCode: 46 }, " ": { code: "Space", keyCode: 32, text: " " }, ArrowUp: { code: "ArrowUp", keyCode: 38 }, ArrowDown: { code: "ArrowDown", keyCode: 40 }, ArrowLeft: { code: "ArrowLeft", keyCode: 37 }, ArrowRight: { code: "ArrowRight", keyCode: 39 }, Home: { code: "Home", keyCode: 36 }, End: { code: "End", keyCode: 35 }, PageUp: { code: "PageUp", keyCode: 33 }, PageDown: { code: "PageDown", keyCode: 34 }, Insert: { code: "Insert", keyCode: 45 } };
+for (let i = 1; i <= 12; i++) NAMED[`F${i}`] = { code: `F${i}`, keyCode: 111 + i };
+const ALIAS = { esc: "Escape", return: "Enter", space: " ", spacebar: " ", up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", del: "Delete", pgup: "PageUp", pgdn: "PageDown", numpadenter: "Enter", ...Object.fromEntries(Object.keys(NAMED).map((k) => [k.toLowerCase(), k])) };
+const MODS = { alt: 1, option: 1, control: 2, ctrl: 2, meta: 4, command: 4, cmd: 4, shift: 8 }, MAC = { "4:a": "selectAll", "4:c": "copy", "4:x": "cut", "4:v": "paste", "4:z": "undo", "12:z": "redo" };
+/** "Control+Shift+A" -> {key, code, keyCode, text?, modifiers, mods: {alt, ctrl, meta, shift}, commands?} or null. */
+function parse(combo, platform = process.platform) {
+  const parts = String(combo ?? "").split("+").map((s) => s.trim()); if (parts.length > 1 && parts.at(-1) === "" && parts.at(-2) === "") parts.splice(-2, 2, "+"); let main = parts.pop(), modifiers = 0; if (String(combo) === " ") main = " "; if (!main) return null;
+  for (const m of parts) { const k = m.toLowerCase(); if (k === "controlormeta" || k === "mod") modifiers |= platform === "darwin" ? 4 : 2; else if (MODS[k]) modifiers |= MODS[k]; else return null; }
+  const name = NAMED[main] ? main : ALIAS[main.toLowerCase()] || ([...main].length === 1 ? main : null); if (!name) return null; let def;
+  if (NAMED[name]) def = { key: name, ...NAMED[name] }; else { const letter = /[a-z]/i.test(name), key = letter ? (modifiers & 8 ? name.toUpperCase() : name.toLowerCase()) : name; def = { key, code: letter ? `Key${name.toUpperCase()}` : /\d/.test(name) ? `Digit${name}` : "", keyCode: /[a-z\d]/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0, text: key }; }
+  if (modifiers & 7) delete def.text; const out = { ...def, modifiers, mods: { alt: !!(modifiers & 1), ctrl: !!(modifiers & 2), meta: !!(modifiers & 4), shift: !!(modifiers & 8) } }, cmd = platform === "darwin" && MAC[`${modifiers}:${def.key.toLowerCase()}`]; if (cmd) out.commands = [cmd]; return out;
+}
+const events = (k) => { const base = { modifiers: k.modifiers, key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode }; return [{ type: k.text ? "keyDown" : "rawKeyDown", ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}), ...(k.commands ? { commands: k.commands } : {}) }, { type: "keyUp", ...base }]; };
+module.exports = { parse, events };

@@ -9,7 +9,8 @@
 //     piece of its own, held back until it closes);
 //   - at , ; : or a dash once the piece has `clauseWords` (30) words;
 //   - the FIRST piece of a reply already at its first comma, colon, semicolon or dash once it has `firstMinWords` (5)
-//     words, so the first audio comes sooner;
+//     words, so the first audio comes sooner; `quick` (a conversation): 3 words are enough, and "Yes," and "No," stand by themselves, their sound is there already,
+//     and a long sentence is cut where one takes a breath (before "because", "when", ...: `soft`), said as if a comma stood there;
 //   - anywhere between words past `maxWords` (45), so one endless sentence can't hold the voice back.
 // Never inside a number (3.14, 1,000), a version (v1.2.3), a path, a URL (none of those has a space after its dots or
 // commas), `inline code` (held until the closing backtick), after an abbreviation (e.g. i.e. Mr. Dr. vs. etc. before a
@@ -18,12 +19,14 @@
 const { normalize } = require("./normalize");
 
 const NEVER_END = new Set(["e.g", "i.e", "mr", "mrs", "ms", "dr", "vs", "approx", "cf", "al", "prof", "fig", "jr", "sr", "inc", "ltd", "eg", "ie", "st"]);
+// Where people take a breath in a long sentence, and how many words stand before it at least
+const BREAKS = new Set(["when", "because", "while", "if", "so", "but", "and", "which", "after", "before", "until", "every", "unless", "without"]), BREATH = 4;
 const CLOSERS = /[)"'\]*_”’]/;
 const words = (s) => (s.match(/\S+/g) || []).length;
 
 class Chunker {
-  constructor({ firstMinWords = 5, clauseWords = 30, maxWords = 45 } = {}) {
-    this.opts = { firstMinWords, clauseWords, maxWords };
+  constructor({ quick = false, firstMinWords = quick ? 3 : 5, clauseWords = 30, maxWords = 45 } = {}) {
+    this.opts = { quick, firstMinWords, clauseWords, maxWords };
     this.reset();
   }
 
@@ -44,7 +47,7 @@ class Chunker {
       if (!text) continue;
       const spoken = normalize(text, this.state);
       if (!spoken) continue;
-      out.push({ text, spoken });
+      out.push(cut.soft ? { text, spoken: `${spoken},`, soft: true } : { text, spoken });
       this.made++;
     }
     if (final && this.buf.trim()) {
@@ -58,7 +61,7 @@ class Chunker {
 
   // Where the next piece ends in this.buf → {at} (characters to take), or null (wait for more).
   cut(final) {
-    const b = this.buf, n = b.length, { firstMinWords, clauseWords, maxWords } = this.opts;
+    const b = this.buf, n = b.length, { firstMinWords, clauseWords, maxWords, quick } = this.opts;
     const first = this.made === 0;
     let lineStart = 0, wordCount = 0, inWord = false;
     for (let i = 0; i < n; i++) {
@@ -98,7 +101,11 @@ class Chunker {
         if (wordCount >= maxWords) return { at: i };
         continue;
       }
-      if (!inWord) { inWord = true; wordCount++; }
+      if (!inWord) {
+        const next = quick && first && wordCount >= BREATH && /^([a-z]+)\s/i.exec(b.slice(i, i + 12));
+        if (next && BREAKS.has(next[1].toLowerCase())) return { at: i, soft: true };
+        inWord = true; wordCount++;
+      }
       // A sentence's end.
       if (c === "." || c === "?" || c === "!" || c === "…") {
         let j = i + 1;
@@ -114,7 +121,7 @@ class Chunker {
       // A clause's end, only for a long piece or the first one.
       const isDash = (c === "-" || c === "–" || c === "—") && i > 0 && /\s/.test(b[i - 1]);
       if (c === "," || c === ";" || c === ":" || isDash || c === "—") {
-        if (!(wordCount - (isDash ? 1 : 0) >= clauseWords || (first && wordCount - (isDash ? 1 : 0) >= firstMinWords))) continue;
+        if (!(wordCount - (isDash ? 1 : 0) >= clauseWords || (first && wordCount - (isDash ? 1 : 0) >= firstMinWords) || (first && quick && c === "," && /^\s*(?:yes|no)$/i.test(b.slice(0, i))))) continue;
         const j = i + 1;
         if (j === n) { if (final) return { at: n }; return null; }
         if (!/\s/.test(b[j]) && c !== "—") continue;

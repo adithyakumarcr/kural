@@ -59,3 +59,8 @@ test("Redo of a deletion he had undone: a line of his that Git hasn't got is ask
     else await w.H["changes.redo"]({ id: c, item }); assert.equal(w.read(F), null); await w.undo(c, { item }); assert.equal(w.read(F), full); await w.close();
   }
 });
+test("Redo right after Undo asks nothing in a file Git doesn't know; when he wrote there since, it does", async () => {
+  const w = await start({ api: { "z.js": long } }), c = w.chat("Tidy"), f = "api/new.txt"; w.write(f, "first of his\nsecond of his\nthird of his\n"); const { item } = await w.end(c, await w.edit(c, { [f]: (s) => s.replace("second of his", "from the chat") })), now = w.read(f);
+  await w.undo(c, { item }); assert.deepEqual((await w.H["changes.redo"]({ id: c, item })).files, [f]); assert.equal(w.read(f), now); await w.undo(c, { item }); assert.match(w.read(f), /second of his/);
+  w.write(f, w.read(f) + "fourth of his\n"); assert.equal((await why(w.H["changes.redo"]({ id: c, item }))).why, "ask"); assert.match(w.read(f), /second[\s\S]*fourth/); await w.close();
+});

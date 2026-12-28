@@ -11,7 +11,7 @@ const top = computed(() => !boxed.value && S.page !== "settings" && (front.value
 const tab = computed(() => (S.page === "settings" || S.dialog?.name === "tab" ? null : card(S.tab, navigator.platform)));
 </script>
 <template>
-  <div v-if="S.toast && S.toast.project === S.projectId && !!p.box === boxed && !!p.bar === top" class="toast" :class="{ above: p.box, bar: p.bar }" role="status" :title="S.toast.text"><span class="tx">{{ S.toast.text }}</span><button v-if="S.toast.undo" class="btn q" @click="S.toast.undo(); S.toast = null">Undo</button><button class="ib" title="Close" aria-label="Close" @click="S.toast = null"><Ic n="close" :s="14" /></button></div>
+  <div v-if="S.toast && S.toast.project === S.projectId && !!p.box === boxed && !!p.bar === top" class="toast" :class="{ above: p.box, bar: p.bar }" role="status" :title="S.toast.text"><span class="tx">{{ S.toast.text }}</span><button v-if="S.toast.undo" class="btn q" @click="S.toast.undo(); S.toast = null">{{ S.toast.does || "Undo" }}</button><button class="ib" title="Close" aria-label="Close" @click="S.toast = null"><Ic n="close" :s="14" /></button></div>
   <div v-else-if="tab && !!p.box === boxed && !!p.bar === top" class="toast offer" :class="{ above: p.box, bar: p.bar }" role="status">
     <template v-if="p.bar"><button class="btn q more" :title="tab.short" :aria-label="tab.short" @click="S.dialog = { name: 'tab' }"><Ic n="bolt" :s="14" /><span class="lb">{{ tab.short }}</span></button></template>
     <TabCard v-else :card="tab" /></div>

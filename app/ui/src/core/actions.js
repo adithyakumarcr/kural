@@ -1,8 +1,8 @@
 // Everything the page can do: each function sends the protocol's messages (app/protocol/messages.mjs) and the host answers with
 // events. Nothing here changes a chat by itself.
-import { onEnhance } from "./enhance.js";
+import { onEnhance } from "./enhance.js"; import { onSkills } from "./skills.js"; import { onPage, offer as offerPage, known as knownPages } from "./browse.js";
 import { watch, nextTick } from "vue";
-import { apply, newChat as blank } from "../../../protocol/chat.mjs";
+import { apply, newChat as blank } from "../../../protocol/chat.mjs"; import { BOARD } from "../../../protocol/messages.mjs";
 import { floats, S, project, chat, chatsOf, base, repoName, inSight, tabbed, faceOf, near, asked as asking } from "./store.js";
 import * as P from "./panes.js";
 import { createLink } from "./link.js";
@@ -11,14 +11,14 @@ import { makeKept } from "./unsent.js";
 import { applyLook, mode as modeNow } from "./look.js";
 import { notify, clearNotice } from "./notify.js";
 import { run } from "./keys.js";
-import { onVoice, down as talkDown, up as talkUp, esc as talkEsc } from "../voice/voice.js";
+import { onVoice, esc as talkEsc } from "../voice/voice.js";
 
 export let call = () => Promise.resolve({ ok: false, why: "gone" });
 export const frame = () => (S.app ? window.kural.frame : null);
 // A message belongs to the project it was said in. One about files (said right after an undo or redo) goes with the next of them.
 let ofFiles = false;
 const files = () => { if (S.toast?.files) S.toast = null; }, filesDone = (r) => { ofFiles = true; setTimeout(() => (ofFiles = false)); return r; };
-export const toast = (text, undo) => { const n = Math.random(); S.toast = { text, undo, n, project: S.projectId, files: ofFiles }; setTimeout(() => { if (S.toast?.n === n) S.toast = null; }, undo ? 30000 : ofFiles ? 8000 : 7000); };   // a way back stays long enough to be found
+export const toast = (text, undo, does) => { const n = Math.random(); S.toast = { text, undo, does /* the button's word, else "Undo" */, n, project: S.projectId, files: ofFiles }; setTimeout(() => { if (S.toast?.n === n) S.toast = null; }, undo ? 30000 : ofFiles ? 8000 : 7000); };   // a way back stays long enough to be found
 /** The keyboard into the chat box. It may be in the editor or in the previewed page: a focus() in the page alone doesn't bring it. */
 export async function toBox() { await frame()?.call("ui.focus"); await nextTick(); S.focusBox++; }
 /** A card's button is gone once he used it: the keyboard must not be left on nothing. */
@@ -59,14 +59,14 @@ async function hello() {
   const { chats, ...rest } = r.state, place = r.state.place;
   Object.assign(S, rest); S.chats = chats; applyLook();
   for (const id of Object.keys(S.open)) if (!chats[id]) delete S.open[id];
-  if (S.look.zoom) frame()?.call("win.zoom", { level: S.look.zoom });
+  if (S.look.zoom) frame()?.call("win.zoom", { level: S.look.zoom }); knownPages();
   seqs.clear(); opening.clear(); loads.clear();
   for (const pid of Object.keys(S.rows)) S.rows[pid] = P.tidy(S.rows[pid], mine(pid));
   const opened = first;
   if (first) {
     first = false;
     S.projectId = S.projects.some((p) => p.id === place.projectId && !p.closed) ? place.projectId : firstOpen();   // a closed project stays closed
-    S.page = ["chat", "code", "board"].includes(place.page) ? place.page : "chat";
+    S.page = ["chat", "code", ...(BOARD ? ["board"] : [])].includes(place.page) ? place.page : "chat";
     const c = chats[place.chatId];
     if (c && c.project === S.projectId) P.open(rowsOf(S.projectId), c.id);
     S.right = place.right || null; S.wide = !!place.wide && !!S.right; S.hid = !!place.hid; S.gave = S.tight && !S.hid; if (S.gave) S.hid = true;      // a small window puts it away itself
@@ -156,6 +156,7 @@ export function onEvent(name, a) {
   else if (name === "go") goTo(a);
   else if (name.startsWith("voice.")) onVoice(name, a);
   else if (name === "enhance") onEnhance(a);
+  else if (name === "skills") onSkills(a);
 }
 
 /** The editor's bridge asks for a menu, a question or a message of Kural's own (bridge/ui.js). One menu or question at a time:
@@ -224,10 +225,10 @@ function onFrame(name, a) {
   else if (name === "code.limits") settingsPage("AI");
   else if (name === "code.room") S.codeRoom = { ...a, at: Date.now() };
   else if (name === "code.layout") S.codeParts[a.project] = { side: a.side, panel: a.panel };
-  else if (name === "preview.state") Object.assign(S.pv, { url: a.url, loading: a.loading, error: a.error || "", errors: a.errors || [] });
-  else if (name === "preview.element") { const c = near.value; if (c) addChip(c, a.chip); if (!a.more) { S.pv.pick = false; if (c) toBox(); } }
+  else if (name === "preview.state" && a.page) onPage(a);
+  else if (name === "preview.state") Object.assign(S.pv, { url: a.url, loading: a.loading, error: a.error || "", errors: a.errors || [], mine: a.app !== false });
   else if (name === "notify.click") { bring(a.chat, a.project).then(toBox); }
-  else if (name === "key") a.name === "esc" ? talkEsc() : a.name === "talk" ? (a.up ? talkUp() : talkDown()) : a.up || run(a.name);
+  else if (name === "key") a.name === "esc" ? talkEsc() : run(a.name);
   else if (name === "open.ask") offer(a);
   else if (name === "close.ask") askClose(a);
   else if (name === "trust.ask") openProject(a.project, "project");   // "Manage" in Restricted Mode: the answer is given in Manage project
@@ -244,6 +245,8 @@ function askTrust() {
 }
 export const trustSeen = (id) => { const p = S.projects.find((x) => x.id === id); if (p) unasked(p).forEach((k) => trustAsked.add(k)); };
 export const setTrust = (id, yes, repo) => act("project.trust", { id, yes, ...(repo ? { repo } : {}) });
+/** "Allow changes" above the box: with one folder it is the one question, with several he says it on the project's page. */
+export function allowChanges(pid) { const l = S.projects.find((p) => p.id === pid)?.repos || []; if (l.length === 1 && l[0].trust !== "yes" && !l[0].missing) S.dialog = { name: "trust", project: pid, repo: l[0].id }; else go("project"); }
 /** What Kural may do in one folder. A folder he hasn't trusted asks for that first: without it Kural only reads there. */
 export function setAccess(pid, repo, access) {
   if (S.projects.find((p) => p.id === pid)?.repos.find((r) => r.id === repo)?.trust !== "yes") S.dialog = { name: "trust", project: pid, repo, access };
@@ -279,6 +282,8 @@ function offer({ folders = [], files = [], workspaces = [] }) {
 // ---------- moving around. page: chat | code | board | project | settings
 let came = "chat";
 export function go(page) {
+  if (page === "board" && !BOARD) page = "chat";
+  if (page === "code" && !S.projectId) page = front() === "code" ? "chat" : front();      // Code is a project's: without one it would be an empty page
   S.menu = null; S.dialog = null; S.list = false; S.quick = null;
   if (floats(page)) { if (!floats(S.page)) S.under = S.page; }
   else if (page === "chat" || page === "code") {
@@ -290,7 +295,6 @@ export function go(page) {
 export const back = () => go(floats(S.page) ? S.under : came);
 /** The Welcome page, any time: the projects stay in the tabs, none of them is the one shown. */
 export const welcome = () => go("welcome");
-export const lookImport = async () => { const r = await call("import.look"); if (r.ok) S.imported = { ...r, more: Object.values(r.fresh || {}).reduce((n, x) => n + x, 0) }; };      // more: what didn't come along yet
 /** git clone, then the new folder is a project. -> "" or the sentence why not. */
 export async function clone(url, into) {
   const r = await call("project.clone", { url, into });
@@ -300,6 +304,8 @@ export async function clone(url, into) {
 }
 export const settingsPage = (n) => { S.settingsPage = n; go("settings"); };
 /** A page of Settings, at one row of it, marked for a moment. */
+/** Settings > Plugins with this one of Claude's open: a skill or a connector came with it. */
+export const showPlugin = (name) => { S.showPlugin = name; settingsPage("Plugins"); };
 export const settingsRow = (page, row) => { if (row === "Keyboard shortcuts") S.showKeys = true; S.settingsFind = { row, n: (S.settingsFind?.n || 0) + 1 }; settingsPage(page); };
 export const quick = (o = {}) => { S.menu = null; S.quick = o; };
 export function show(what, wide = false) { S.menu = null; if (S.page !== "chat") go("chat"); S.right = what; S.wide = !!what && wide; }
@@ -317,9 +323,7 @@ export async function openProject(id, page) {
   const p = S.projects.find((x) => x.id === id);
   if (!p) { S.projectId = ""; S.chatId = ""; S.right = null; S.spares[""] ||= blank({ model: lastModel(), at: Date.now() }); if (!floats(S.page)) go("chat"); return; }
   reopen(p);
-  const changed = S.projectId !== id;
   S.projectId = id;
-  if (changed) { S.pv.pick = false; }
   const l = chatsOf(id), row = rowsOf(id), want = P.active(row).on || (l.some((c) => c.id === p.lastChat) && p.lastChat) || l.find((c) => !isEmpty(c))?.id || l[0]?.id;
   go(page || p.lastPage || "chat");      // a project opens where he was in it
   if (want) P.open(row, want); sync();
@@ -372,14 +376,17 @@ const making = new Map();   // project -> the chat that is being made
 export function newChat(o = {}) {
   const pid = S.projectId;
   if (!pid) return Promise.resolve();
-  if (!making.has(pid)) making.set(pid, make(pid, o).finally(() => making.delete(pid)));
-  return making.get(pid);
+  // (one is being made this moment: it takes the role along that he chose meanwhile)
+  if (making.has(pid)) return o.role ? making.get(pid).then((id) => (id && setChat(id, { role: o.role }), id)) : making.get(pid);
+  making.set(pid, make(pid, o).finally(() => making.delete(pid))); return making.get(pid);
 }
 const lastModel = () => { try { return localStorage.getItem("kural.model") || ""; } catch { return ""; } };
-async function make(pid, { mode, model, draft, folder, side }) {
+/** role: who answers. its: the model that goes with the role, when he chose another one than the role brings. */
+async function make(pid, { mode, model, draft, folder, side, role = "", its }) {
+  const as = (id) => { if (role !== (S.chats[id]?.role?.id || "")) setChat(id, { role, ...(its ? { model: its } : {}) }); };      // after the model: the one of the role comes with it
   model ||= lastModel(); const row = rowsOf(pid), free = (id) => { const p = P.paneOf(row, id); return !p || (!side && p === P.active(row)); };      // an empty one in another pane stays there
   const old = !draft && chatsOf(pid).find((c) => isEmpty(c) && free(c.id));
-  if (old) { await openChat(old.id, undefined, side); if (folder || (model && model !== S.chats[old.id].model)) setChat(old.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) }); return old.id; }
+  if (old) { await openChat(old.id, undefined, side); if (folder || (model && model !== S.chats[old.id].model)) setChat(old.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) }); as(old.id); return old.id; }
   const r = await act("chat.new", { project: pid, ...(mode ? { mode } : {}), ...(draft ? { draft } : {}) });
   if (!r.ok) return;
   if (!S.chats[r.id]) S.chats[r.id] = { id: r.id, project: pid, title: "New chat", status: "idle", sub: "", at: Date.now(), made: Date.now(), seen: true, folder: folder || "", pinned: false };
@@ -387,7 +394,7 @@ async function make(pid, { mode, model, draft, folder, side }) {
   const on = S.chats[P.active(row).on]; if (!side || !P.split(row, row.at, side, r.id)) P.open(row, r.id, { instead: on && isEmpty(on) ? on.id : "" });
   sync(); await load(r.id);
   if (folder || model) setChat(r.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) });
-  return r.id;
+  as(r.id); return r.id;
 }
 
 // ---------- the open chats: rows of tabs in panes (core/panes.js has the rules)
@@ -423,7 +430,7 @@ export const landTab = (id, to) => rows((l) => { if (to.side) return P.split(l, 
 
 /** The box of a project without a chat: the chat is made when he sends. */
 async function begin(c, text, chips, o) {
-  const side = S.right, id = await newChat({ mode: c.mode, model: c.model, draft: { text, chips: chips.filter((x) => x.k !== "open") } });
+  const side = S.right, id = await newChat({ mode: c.mode, model: c.before ?? c.model, ...(c.role ? { role: c.role.id, ...(S.roles.find((r) => r.id === c.role.id)?.model === c.model ? {} : { its: c.model }) } : {}), draft: { text, chips: chips.filter((x) => x.k !== "open") } });
   if (!id || !S.open[id]) return toast("Kural can’t start a chat here yet. Your words stay in the box.");
   delete S.spares[c.project]; if (c.device) await act("chat.set", { id, set: { device: c.device } });
   if (S.chatId === id) S.right = side;      // the box he sent from is this chat now
@@ -433,7 +440,7 @@ async function begin(c, text, chips, o) {
 // ---------- in a chat
 export function setChat(id, set) {
   if (set.model) try { localStorage.setItem("kural.model", set.model); } catch { /* no store: the next chat takes the default */ }
-  if (id) return act("chat.set", { id, set });
+  if (id) return act("chat.set", { id, set }).then((r) => { if (!r.ok && "role" in set && r.t && ["ask", "gone"].includes(r.why)) toast(r.t); return r; });
   Object.assign(S.spares[S.projectId] || {}, set);   // no chat yet: it takes these along when it is made
 }
 export const rename = (id, title) => title.trim() && setChat(id, { title: title.trim() });
@@ -459,7 +466,7 @@ export async function send(c, text, chips = [], o = {}) {
   const hangs = unsent.has(c.id); if (!o.keep) { drafts.sent(c.id); c.draft = { text: "", chips: [] }; }
   // the host hangs: the message stands in the chat as waiting. It takes its own place when the host has it (onEvent), or is in the box again
   const id = c.id, i = { id: `going${++goes}`, k: "me", t: text, chips }, at = Date.now(), late = setTimeout(() => { (S.going[id] ||= []).push(i); if (!o.keep) unsent.sent(id, { key: i.id, t: text, chips, at, dn: c.dn || 0 }); }, hangs ? 0 : LATE);
-  const r = await act("chat.send", { id, text, chips, ...(o.by && !c.parent ? { by: o.by } : {}), ...(o.agents ? { agents: true } : {}), ...(o.keep ? { keep: true } : {}) });
+  const r = await act("chat.send", { id, text, chips, ...(o.by && !c.parent ? { by: o.by } : {}), ...(o.keep ? { keep: true } : {}) });
   clearTimeout(late); taken(id, (x) => x.id === i.id);
   if (!r.ok && !o.keep) { const n = c.draft; setDraft(c, [was.text, n.text].filter(Boolean).join("\n\n"), [...was.chips, ...n.chips]); unsent.draft(id, c.draft, c.dn); }      // (what he typed meanwhile stays)
   unsent.took(id, i.id);
@@ -621,7 +628,7 @@ function watchers() {
   watch(() => S.chatId, (id, was) => {
     if (was && id && S.rows[S.projectId] && P.panes(S.rows[S.projectId]).some((p) => p.on === was)) return;      // only another pane: the right side stays, and shows the chat he is in now
     if (was) sides.set(was, S.wide ? null : S.right);
-    S.right = sides.get(id) || null; S.wide = false;
+    S.right = sides.get(id) || null; S.wide = false; offerPage(id);
   }, { flush: "sync" });
   watch(() => S.dialog, (d, was) => { if (was?.name === "close" && d !== was) window.kural.frame.call("win.close", { how: was.how || "keep" }); }, { flush: "sync" });
   watch(() => S.look.zoom, (z) => frame()?.call("win.zoom", { level: z || 0 }));

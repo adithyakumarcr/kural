@@ -1,4 +1,6 @@
 # Kural 2.0: voice as the way to use the whole app
+**Since the twelfth round (point 2 there) there is one way to talk: voice mode, a conversation.** No held key, no dictation, no reading aloud beside it. What this page says about those is history; the commands, the names and the safety rules stand.
+
 For the designers and builders. The screens and the numbers v-… belong to an older design; `final-design.md` and the demo win. Engine read in branch `feature/voice-mode`. VS Code names checked in the 1.140 source. **Nothing here was run with a real microphone.** "Estimate" = my number, "measured" = from the branch's own reports.
 
 **In one sentence:** the screen moves first (local, about half a second), the voice comes second (Haiku, about 2 seconds), work comes last (Claude Code, minutes), and no voice ever starts a robot.

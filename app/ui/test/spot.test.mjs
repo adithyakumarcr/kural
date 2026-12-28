@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { SETTINGS, first, score, fileScore, fits, lineOf, isQuestion, marks, settingsIn } from "../src/core/spot.js";
+import { SETTINGS, first, score, fileScore, fits, lineOf, places, inPlaces, isQuestion, marks, settingsIn } from "../src/core/spot.js";
 
 const row = (q) => SETTINGS.map((r) => [score(q, r.row, `${r.group} ${r.words}`), r.row]).filter(([p]) => p).sort((a, b) => b[0] - a[0]).map(([, t]) => t);
 
@@ -20,6 +20,7 @@ test("an exact file name comes first, a typed line goes along", () => {
   assert.ok(fileScore("preflow", "a/preflow.py") > fileScore("preflow", "a/test_preflow_of_all.py"));
   assert.deepEqual(lineOf("preflow.py:12"), { q: "preflow.py", line: 12 });
   assert.deepEqual(lineOf("arc current"), { q: "arc current", line: 0 });
+  assert.deepEqual(lineOf("preflow.py L12"), { q: "preflow.py", line: 12 }); for (const s of ["preflow.py L12-L14", "preflow.py L12-14", "preflow.py:12-14"]) assert.deepEqual(lineOf(s), { q: "preflow.py", line: 12, to: 14 }); assert.deepEqual(lineOf("preflow.py:12:3"), { q: "preflow.py", line: 12 }); assert.deepEqual(lineOf("model L"), { q: "model L", line: 0 });
 });
 
 test("a short form of a file's name stands before the question to Kural, letters scattered over its path don't", () => {
@@ -47,6 +48,17 @@ test("every row in the list stands on its page of Settings, and Ask names only t
 
 test("a row that is not on the page yet leads to what has to be turned on first", () => {
   const r = (row) => SETTINGS.find((x) => x.page === "Voice" && x.row === row);
-  assert.deepEqual(["Speed", "Microphone", "Talk to Kural"].map((x) => first(r(x), { aloud: true }, false)), ["Talk to Kural", "Talk to Kural", ""]);
-  assert.deepEqual(["Speed", "Microphone"].map((x) => first(r(x), { aloud: false }, true)), ["Answer aloud", ""]); assert.equal(first(r("Speed"), { aloud: true }, true), "");
+  assert.deepEqual(["Speed", "Microphone", "Voice mode"].map((x) => [first(r(x), false), first(r(x), true)]), [["Voice mode", ""], ["Voice mode", ""], ["", ""]]);
+});
+
+test("the mouse reaches the search box: no style of the whole page takes it away from one of the box's own classes", () => {
+  const src = new URL("../src/", import.meta.url), box = fs.readFileSync(new URL("core/QuickBox.vue", src), "utf8"), own = [...box.matchAll(/class="([^"{]+)"|:class="\{ ?(\w+):/g)].flatMap((m) => (m[1] || m[2]).split(" "));
+  assert.ok(own.includes("qv") && own.includes("dim"));
+  for (const f of fs.readdirSync(src, { recursive: true }).filter((f) => /\.(vue|css)$/.test(f))) { const s = fs.readFileSync(new URL(f.replaceAll("\\", "/"), src), "utf8"), css = f.endsWith(".css") ? s : [...s.matchAll(/<style>([^]*?)<\/style>/g)].map((m) => m[1]).join("\n");
+    for (const [, sel] of css.matchAll(/([^{}]+)\{[^{}]*pointer-events:none[^{}]*\}/g)) for (const one of sel.split(",")) { const m = /^\s*\.([\w-]+)\s*$/.exec(one); assert.ok(!m || !own.includes(m[1]), `${f}: .${m?.[1]}`); } }
+});
+
+test("lines are written L12-L14 everywhere, also what voice says as words", () => {
+  assert.equal(places(12), "L12"); assert.equal(places(12, 12), "L12"); assert.equal(places(12, 14), "L12-L14");
+  assert.equal(inPlaces("preflow.py, line 12 to 14"), "preflow.py L12-L14"); assert.equal(inPlaces("preflow.py, line 12"), "preflow.py L12"); assert.equal(inPlaces("Line 12."), "L12."); assert.equal(inPlaces("2 lines changed, 3 headlines 4"), "2 lines changed, 3 headlines 4"); assert.equal(inPlaces(undefined), "");
 });

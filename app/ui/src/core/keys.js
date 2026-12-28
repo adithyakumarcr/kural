@@ -1,14 +1,15 @@
 // Kural's own keys (KEYS in the protocol). The frame takes them out of the editor and the preview and sends "key"; in the page
 // they are read here. Esc is one step back: menu, box, dialog, list, the wide side, the page.
-import { KEYS } from "../../../protocol/messages.mjs";
+import { KEYS, BOARD } from "../../../protocol/messages.mjs";
 import { S, front, floats, project, chat, tabbed, faceOf, asked } from "./store.js";
 import { tabs } from "./panes.js";
 import { nativeShown } from "./native.js";
-import * as A from "./actions.js";
-import { press as talk } from "../voice/voice.js";
+import * as A from "./actions.js"; import { shut } from "./move.js";
+import { press as talk, toggle } from "../voice/voice.js";
 
 export function run(name) {
-  if (name === "chat" || name === "code" || name === "board") { if (name !== "code" || !project.value.none) A.go(name); }
+  if (name === "chat" || name === "code" || (name === "board" && BOARD)) { if (name !== "code" || !project.value.none) A.go(name); }
+  else if (name === "talk") toggle();
   else if (name === "settings") A.settingsPage(S.settingsPage);
   else if (name === "search") {   // Ctrl+Space and Ctrl+P, from anywhere: open and closed again
     if (S.quick) S.quick = null;
@@ -38,7 +39,7 @@ function rows(e, k) {
   if (!f) return false; if (inChat && !boxed() && !e.repeat) f(); return true;
 }
 export function press(e) {
-  if (talk(e)) return true;                  // Alt K, the numbers of a choice, and Esc while he or Kural speaks
+  if (talk(e)) return true;                  // voice mode: Alt K, the numbers of a choice, and Esc in a conversation
   const k = e.code === "Space" ? "space" : e.key?.toLowerCase(), mod = S.os === "mac" ? e.metaKey && !e.ctrlKey /* with Ctrl it is macOS's own: its signs, full screen */ : e.ctrlKey && !e.getModifierState?.("AltGraph") /* Windows tells AltGr as Ctrl Alt: a letter */;
   // zoom: by what is printed on the key, and on the number pad (as frame/keys.js). Also with a box open, and held down
   const zoom = !mod || e.altKey ? "" : k === "+" || k === "=" || e.code === "NumpadAdd" ? "zoomIn" : e.code === "NumpadSubtract" || (k === "-" && !e.shiftKey) ? "zoomOut" : !e.shiftKey && (k === "0" || e.code === "Digit0") ? "zoomReset" : "";
@@ -58,7 +59,7 @@ export function esc(e) {
   if (S.quick) return used(() => (S.quick = null));
   if (S.menu) return used(() => (S.menu = null));
   if (asked.value) return used(() => A.shutAsk(asked.value));
-  if (S.dialog) return used(() => (S.dialog = null));
+  if (S.dialog) return used(() => (S.dialog.name === "move" ? shut() : (S.dialog = null)));
   // out of an agent's own chat, back to the one that leads. Nothing stops
   if (faceOf(S.chatId) !== S.chatId && !S.list && !S.wide && ((S.page === "chat" && !(S.narrow && S.right)) || (S.page === "code" && !S.hid && S.codeTab === "chat" && typing))) return used(() => A.leaveAgent(S.chatId, true));
   if (typing && S.page === "code" && S.app && !project.value.none) return used(() => A.frame()?.call("code.do", { what: "focus" }));   // from the chat beside the code back to the editor

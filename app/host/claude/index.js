@@ -4,8 +4,8 @@
 // Fires "chat:idle" (id, how: done | stopped | bad, files: what this answer changed) and tells the pages (event "tell") what happened in a chat he doesn't look at.
 const { carried } = require("./added");
 const fs = require("fs"), path = require("path");
-const makeAccount = require("./account"), makeGpt = require("../chatgpt/account"), { aiOf } = require("../ai/table"), makeGuard = require("./guard"), { Chat, worked } = require("./chat"), title = require("./title"), finder = require("./find-chats"), files = require("../core/files"), { makeHide } = require("./hide"), endLeft = require("./left"), { LIVE } = require("./agents"), { ofCmds, end } = require("./family"), { killTree } = require("./killtree"), makeThinks = require("./thinks");
-const SET = { title: "string", folder: "string", pinned: "boolean", closed: "boolean", seen: "boolean", mode: "string", model: "string", draft: "object", device: "string" };
+const makeAccount = require("./account"), makeGpt = require("../chatgpt/account"), { aiOf } = require("../ai/table"), makeGuard = require("./guard"), { Chat, worked } = require("./chat"), title = require("./title"), finder = require("./find-chats"), files = require("../core/files"), { makeHide } = require("./hide"), endLeft = require("./left"), { LIVE } = require("./agents"), makeCrew = require("./crew"), { ofCmds, end } = require("./family"), { killTree } = require("./killtree"), makeThinks = require("./thinks");
+const SET = { title: "string", folder: "string", pinned: "boolean", closed: "boolean", seen: "boolean", mode: "string", model: "string", draft: "object", device: "string", role: "string" };
 
 const CLOSED = "Stopped when Kural closed.", AGAIN = "Kural’s work had to start again.";
 
@@ -17,26 +17,36 @@ module.exports = (plain) => {
   const leftFile = path.join(ctx.data, "claude-left.json"), beat = setInterval(() => { if (!off && [...live.values()].some((x) => x.busy)) try { const now = new Date(); fs.utimesSync(leftFile, now, now); } catch { /* not there yet */ } }, opt.beat || 5000).unref(), keep = files.later(() => { if (!off) files.writeJson(leftFile, { parent, ...(bye ? { bye } : {}), held: [...E.held], back: Object.fromEntries([...live].map(([id, x]) => [id, [...x.back.values()].filter((b) => b.bg).map((b) => b.term)]).filter(([, l]) => l.length)) }); }, 0);
   class Held extends Set { add(id) { super.add(id); keep(); return this; } delete(id) { const had = super.delete(id); if (had) keep(); return had; } clear() { super.clear(); keep(); } }
   const saved = () => { try { files.write(pidFile, JSON.stringify([...pids])); } catch (e) { if (!ctx.disk.failed(e)) ctx.log(`pids: ${e.message}`); } };      // (thrown where a program ends it would leave its chat at work for ever)
+  const savedSoon = files.later(() => { if (!off) saved(); }, 100);
   /** The commands that run now, for a start after a crash (left.js). No fsync: after a power cut none of them runs. */
   const cmdFile = path.join(ctx.data, "claude-cmds.json"), writeCmds = (l) => { try { fs.writeFileSync(`${cmdFile}.new`, JSON.stringify(l), { mode: 0o600 }); files.again(() => fs.renameSync(`${cmdFile}.new`, cmdFile)); } catch (e) { if (!ctx.disk.failed(e)) ctx.log(`commands: ${e.message}`); } }, note = files.later(() => { if (!off) writeCmds([...new Set([...live.values()].flatMap((x) => [...x.running, ...x.back]).filter(([, x]) => x.tool === "Bash").map(([id]) => id).concat(...E.ending))]); }, 0);
   /** Each program of Claude Code holds some 150 MB. Two that rest are kept, for the chats he goes to and fro between; an older one ends early, and its next message opens the same conversation again. */
   const FEW = 2, few = () => { const l = [...live.values()].filter((x) => x.p && !x.p.gone && x.idles && (x.p.ai || "claude") === "claude").sort((a, b) => (a.rested || 0) - (b.rested || 0)); for (const x of l.slice(0, Math.max(0, l.length - FEW))) { clearTimeout(x.idle); x.free(); } };
   const E = { ctx, few, hide, opt, thinks, held: new Held(), keep, note, ending: new Set(), tmp: path.join(ctx.data, "claude-tmp"), name, release, models(info) { const l = E.account.modelsOf(info); if (l && JSON.stringify(l) !== JSON.stringify(ctx.S.claude.models)) ctx.set("claude", { ...ctx.S.claude, models: l }); },
     /** The processes, for a start after a crash: they must not go on without anybody. */
-    pid(pid, session) { if (!pid || off) return; if (session) pids.set(pid, session); else pids.delete(pid); saved(); } };
+    pid(pid, session) { if (!pid || off) return; if (session) { pids.set(pid, session); saved(); } else { pids.delete(pid); savedSoon(); } } };      // (a hundred that end together are one write)
   E.guard = makeGuard(ctx, { PATH: opt.env?.PATH, temp: opt.temp, repos: () => ctx.S.projects.flatMap((p) => p.repos.filter((r) => !r.missing).map((r) => r.dir)), stopped: (id, why) => live.get(id)?.reached(why), ran: (id, o) => live.get(id)?.went(o), reach: async (id, r, signal) => live.get(id)?.reach(r, signal) ?? false, claude: (id) => live.get(id)?.p?.pid || 0, whose: (cmd, l) => [...live].find(([, x]) => (cmd && (x.running.has(cmd) || x.back.has(cmd))) || (x.p?.pid && l.some((p) => p.pid === x.p.pid)))?.[0] || "", ...(opt.barrier !== undefined ? { lib: opt.barrier } : {}), test: !!opt.barrierTest });
-  E.account = makeAccount(ctx, { release: () => release(), stopChat: (id) => live.get(id)?.stop() });
+  E.account = makeAccount(ctx, { release: (now) => release(now), stopChat: (id) => live.get(id)?.stop() });
   // the chats that run on ChatGPT: what stops them is its own
   E.gpt = makeGpt(ctx, { release: () => release(), stopChat: (id) => live.get(id)?.stop(), uses: () => ctx.chats.all().some((m) => aiOf(m.model) === "codex"), waits: () => [...E.held].some((id) => aiOf(ctx.S.chats[id]?.model) === "codex") });
-  /** Agents (agents.js): how many work now over all chats, and: one is over, who begins? */
-  E.crew = () => [...live.values()].filter((x) => x.busy && x.agent).length; E.pump = () => { for (const x of live.values()) if (!off && x.c && x.busy && !x.agent) x.team.pump(); };
+  /** Agents (agents.js): who begins next, over all chats (crew.js). */
+  E.crew = makeCrew({ teams: () => (off ? [] : [...live.values()].filter((x) => x.c && x.busy && !x.agent).map((x) => x.team)), working: () => [...live.values()].filter((x) => x.busy && x.agent).length, opt: opt.crew, log: ctx.log }); E.pump = () => E.crew.next();
   const chat = (E.chat = (id) => { ctx.chats.need(id); let x = live.get(id); if (!x) live.set(id, (x = new Chat(E, id))); return x; });
   /** An agent belongs to its chat: what is done with whole chats is done with that one. */
   const whole = (id) => { const x = chat(id); if (x.lead) throw ctx.no("agent", "This is an agent. It belongs to the chat that leads it."); return x; };
   const crew = (id) => ctx.chats.all().filter((m) => m.parent === id).map((m) => m.id);
-  async function drop(id) { const x = chat(id); if (x.busy) await x.stop(); for (const a of crew(id)) await drop(a); clearTimeout(x.idle); x.team.close(); x.free(); E.held.delete(id); live.delete(id); ctx.chats.remove(id); }
+  async function drop(id) { const x = chat(id); if (x.busy) await x.stop(); for (const a of crew(id)) await drop(a); clearTimeout(x.idle); x.team.close(); x.web.close(); x.free(); E.held.delete(id); live.delete(id); ctx.chats.remove(id); }
   /** What stopped Claude is over: the chats that waited go on. */
-  function release() { if (off || ctx.disk.full) return; const l = [...E.held]; E.held.clear(); for (const id of l) if (ctx.chats.get(id)) { const x = chat(id); if (x.acc.blocked() || (x.ai === "codex" && !E.gpt.known())) E.held.add(id); else x.goOn(); } }
+  let look = null;
+  /** now: all of them. Else a chat that only waits for agents goes on with those whose own limit is over: one model can be used up while the others work. */
+  function release(now = false) {
+    if (off || ctx.disk.full) return; clearTimeout(look); let at = 0;
+    for (const id of [...E.held]) {
+      if (!ctx.chats.get(id)) { E.held.delete(id); continue; } const x = chat(id); if (x.acc.blocked() || (x.ai === "codex" && !E.gpt.known())) continue;
+      const h = !now && x.crewOnly() && x.team.held(); if (h?.n && !h.now) { if (h.at) at = Math.min(at || h.at, h.at); continue; } E.held.delete(id); x.goOn(!now);
+    }
+    if (at) { look = setTimeout(release, Math.min(15000, Math.max(50, at - Date.now()))); look.unref?.(); }      // (not one long timer: the laptop may sleep over it)
+  }
 
   /** At once from his words, then from Haiku. His own name stays. */
   function name(x, text) {
@@ -44,6 +54,8 @@ module.exports = (plain) => {
     title.ask({ bin: E.account.bin(), env: opt.env, args: opt.args, tmp: path.join(E.tmp, `title-${x.id}`), text, usage: E.account.usage }).then((n) => { if (n && !off && x.c?.named === "auto" && x.c.title === t) x.set({ title: n }); }).catch(() => {});
   }
 
+  // his plugins changed (../plugins): a program that rests ends, one that works is started again with the next message
+  ctx.on("claude:setup", () => { if (off) return; E.setup = (E.setup || 0) + 1; for (const x of live.values()) if (x.c) x.trust(); });
   ctx.on("disk:free", () => { if (off) return; saved(); release(); });
   ctx.on("state", (k) => { if (k === "ais" && !off) E.gpt.draw(); if (k === "projects" && !off) for (const x of live.values()) if (x.c) x.trust(); });
 
@@ -66,9 +78,9 @@ module.exports = (plain) => {
       // what an agent had changed stands in the book of the chat that leads it: its own chat and its line must know it, too
       const did = new Map(); if (cut) for (const [who, lead] of m.parent ? [[m.id, m.parent]] : c.items.filter((i) => i.k === "agents" && i.state === "run").flatMap((i) => i.list.filter((r) => LIVE.has(r.state)).map((r) => [r.chat, m.id]))) try { const f = await C?.agentFiles?.({ chat: lead, turn: ctx.chats.get(lead)?.claude?.turn, who }); if (f?.length) did.set(who, f); } catch (e) { ctx.log(`recover: ${e.stack}`); }
       if (did.has(m.id)) ctx.chats.add(c, { k: "files", f: did.get(m.id), own: true });
-      for (const i of [...c.items]) { if (i.k === "ans" && i.live) ctx.chats.ev(c, { k: "set", id: i.id, set: { live: false } }); if (i.k === "term" && i.state === "run") ctx.chats.ev(c, { k: "set", id: i.id, set: { state: "stopped" } }); if (i.k === "ask" && !i.done && !i.off) ctx.chats.ev(c, { k: "set", id: i.id, set: { off: true } }); if (i.k === "step" && i.now) ctx.chats.ev(c, { k: "set", id: i.id, set: { now: "" } }); if (i.k === "ai" && (i.state === "run" || i.state === "set")) ctx.chats.ev(c, { k: "set", id: i.id, set: { state: "stopped" } }); if (i.k === "agents" && i.state === "run") ctx.chats.ev(c, { k: "set", id: i.id, set: { state: "stopped", t0: 0, ms: i.ms + Math.max(0, i.t0 ? until - i.t0 : 0), list: i.list.map((r) => (LIVE.has(r.state) ? { ...r, state: "stopped", now: "", t0: 0, ms: r.ms + Math.max(0, r.t0 ? until - r.t0 : 0), why: again ? "Kural had to start again" : "Kural was closed", ...(did.has(r.chat) ? { files: did.get(r.chat).length } : {}) } : r)) } }); }
+      for (const i of [...c.items]) { if (i.k === "ans" && i.live) ctx.chats.ev(c, { k: "set", id: i.id, set: { live: false } }); if (i.k === "term" && i.state === "run") ctx.chats.ev(c, { k: "set", id: i.id, set: { state: "stopped" } }); if (i.k === "ask" && !i.done && !i.off) ctx.chats.ev(c, { k: "set", id: i.id, set: { off: true } }); if (i.k === "step" && i.now) ctx.chats.ev(c, { k: "set", id: i.id, set: { now: "" } }); if (i.k === "page" && ["works", "waits", "yours"].includes(i.state)) ctx.chats.ev(c, { k: "set", id: i.id, set: { state: "stopped" } }); if (i.k === "ai" && (i.state === "run" || i.state === "set")) ctx.chats.ev(c, { k: "set", id: i.id, set: { state: "stopped" } }); if (i.k === "agents" && i.state === "run") ctx.chats.ev(c, { k: "set", id: i.id, set: { state: "stopped", low: false, t0: 0, ms: i.ms + Math.max(0, i.t0 ? until - i.t0 : 0), list: i.list.map((r) => (LIVE.has(r.state) ? { ...r, state: "stopped", now: "", t0: 0, ms: r.ms + Math.max(0, r.t0 ? until - r.t0 : 0), why: again ? "Kural had to start again" : "Kural was closed", ...(did.has(r.chat) ? { files: did.get(r.chat).length } : {}) } : r)) } }); }
       for (const f of mine) if (!c.items.some((i) => i.k === "files" && i.turn === f.turn)) ctx.chats.add(c, { k: "files", f: f.files, turn: f.turn });
-      if (cut) { const time = worked(ctx, c, m.status === "run" ? until : 0); ctx.chats.add(c, { ...(again ? { k: "stop", why: "error", t: AGAIN } : { k: "stop", why: "cut" }), ...time }); ctx.chats.set(c, { status: "idle", sub: again ? AGAIN.slice(0, -1) : "Stopped when Kural closed", sign: "", cut: true, ...time }); }
+      if (cut) { const time = worked(ctx, c, m.status === "run" ? until : 0); ctx.chats.add(c, { ...(again ? { k: "stop", why: "error", t: AGAIN } : { k: "stop", why: "cut" }), ...time }); ctx.chats.set(c, { status: "idle", sub: again ? AGAIN.slice(0, -1) : "Stopped when Kural closed", sign: "", writing: "", tail: "", closed: false, cut: true, ...time }); }
     }
     // an agent that never got its turn, or was over just then
     for (const m of ctx.chats.all()) if (m.parent && m.sub === "Waits for its turn") ctx.chats.set(m.id, { sub: "Stopped" }); resume(left, again);
@@ -79,7 +91,7 @@ module.exports = (plain) => {
     for (const m of ctx.chats.all()) if (m.behind) ctx.chats.set(m.id, { behind: 0 });      // nothing of the last start runs on
     for (const [id, l] of Object.entries(back)) { const x = ctx.chats.get(id) && chat(id); if (!x) continue; const mine = l.map((i) => x.item(i)).filter((i) => i?.k === "term" && (i.state === "run" || (i.state === "stopped" && !i.why))); for (const i of mine) x.put(i.id, { state: "stopped", why: again ? `Stopped: ${AGAIN}` : CLOSED }); x.gone(mine.map((i) => i.cmd), again ? "Kural had to start again" : "Kural was closed"); }
     // (A chat that says "Waits" waits, also when the file about it was lost: nothing may wait for ever, tester D12.)
-    for (const id of new Set([...held, ...ctx.chats.all().filter((m) => m.cut && m.sub === "Waits").map((m) => m.id)])) { const c = ctx.chats.get(id); if (c?.status === "idle" && (c.items.some((i) => i.k === "me" && i.wait) || c.items.some((i) => i.k === "stop" && !i.over))) E.held.add(id); } keep();
+    for (const id of new Set([...held, ...ctx.chats.all().filter((m) => m.cut && m.sub === "Waits").map((m) => m.id)])) { const c = ctx.chats.get(id); if (c?.status === "idle" && (c.items.some((i) => i.k === "me" && i.wait) || c.items.some((i) => i.k === "stop" && !i.over) || c.items.findLast((i) => i.k === "agents")?.state === "stopped")) E.held.add(id); } keep();
   }
 
   // ---------- going back
@@ -109,23 +121,24 @@ module.exports = (plain) => {
     const l = structuredClone(o.items.slice(0, end)).filter((y) => !y.wait && (y.k !== "ask" || y.done) && y.k !== "stop");
     const items = l.map((x) => { const b = { id: x.id, at: x.at }; return x.k === "files" ? { ...b, k: "step", t: `Changed ${x.f.length === 1 ? "1 file" : `${x.f.length} files`}`, now: "", w: x.f.map((y) => y[0]) } : x.k === "prs" ? { ...b, k: "line", t: `Committed on ${x.branch}.` } : x.k === "agents" ? { ...x, state: x.state === "run" ? "stopped" : x.state, t0: 0, list: x.list.map((r) => ({ ...r, chat: "", now: "", t0: 0, state: LIVE.has(r.state) ? "stopped" : r.state })) } : x.agent ? { ...x, agent: { ...x.agent, chat: "" } } : x.k === "ans" ? { ...x, live: false } : (x.k === "term" && x.state === "run") || (x.k === "ai" && (x.state === "run" || x.state === "set")) ? { ...x, state: "stopped" } : x; });
     const base = o.title.replace(/ \d+$/, ""), used = new Set(ctx.chats.all().filter((c) => !c.parent).map((c) => c.title)); let n = 2; while (used.has(`${base} ${n}`)) n++;
-    const c = ctx.chats.create({ project: o.project, title: `${base} ${n}`, named: "auto", folder: o.folder, mode: o.mode === "auto" ? "agent" : o.mode, model: o.model, items, ...(me ? { draft: { text: me.t, chips: his(me.chips) } } : {}) }); carried(ctx.data, o.id, c, (e) => ctx.chats.ev(c.id, e)); ctx.chats.add(c, { k: "line", t: `Forked from “${o.title}”.` }); if (left.length) ctx.chats.add(c, { k: "line", t: `${left.length === 1 ? "One file" : `${left.length} files`} didn’t go back. ${[...new Set(left.map((f) => f.t))].slice(0, 2).join(" ")}` }); return { id: c.id };
+    const c = ctx.chats.create({ project: o.project, title: `${base} ${n}`, named: "auto", folder: o.folder, mode: o.mode === "auto" ? "agent" : o.mode, model: o.model, ...(o.role ? { role: o.role, acts: o.acts } : {}), items, ...(me ? { draft: { text: me.t, chips: his(me.chips) } } : {}) }); carried(ctx.data, o.id, c, (e) => ctx.chats.ev(c.id, e)); ctx.chats.add(c, { k: "line", t: `Forked from “${o.title}”.` }); if (left.length) ctx.chats.add(c, { k: "line", t: `${left.length === 1 ? "One file" : `${left.length} files`} didn’t go back. ${[...new Set(left.map((f) => f.t))].slice(0, 2).join(" ")}` }); return { id: c.id };
   }
   function set({ id, set: s }) {   // a draft typed before one of our own (its number n is older than dn) is dropped: ours is newer
     for (const [k, v] of Object.entries(s)) if (!SET[k] || typeof v !== SET[k] || v === null) throw ctx.no("wrong", `Kural can't change ${k}.`); if (s.mode && !["agent", "plan", "auto"].includes(s.mode)) throw ctx.no("wrong", "There is no such mode."); if (s.device && !ctx.areas.devices?.get(s.device)) throw ctx.no("gone", "This computer is not there any more.");
     const x = chat(id), c = x.c; if (x.lead && Object.keys(s).some((k) => !["model", "draft", "seen"].includes(k))) throw ctx.no("agent", "An agent has the name and the mode that the chat that leads it gave it."); const was = { mode: c.mode, model: c.model, device: c.device || "" }, n = { ...s, ...("device" in s ? { read: "" } : {}) }; if ("title" in n) { n.title = n.title.trim().slice(0, 120) || c.title; if (n.title !== c.title) n.named = "his"; } if (n.draft) { if ((n.draft.n || 0) < (c.dn || 0)) delete n.draft; else n.draft = { text: String(n.draft.text || ""), ...(Array.isArray(n.draft.chips) ? { chips: n.draft.chips } : {}) }; } if (n.seen && c.sign !== "ask") n.sign = ""; if (n.model && !/^[\w.[\]:-]+$/.test(n.model)) throw ctx.no("wrong", "There is no such model.");
+    const as = x.as; if ("role" in n) { const r = ctx.areas.roles.take(c, n.role); delete n.role; Object.assign(n, r, "model" in n ? { model: n.model } : {}); if ("role" in r) n.always = null; }
     if ((n.mode && n.mode !== was.mode) || ("model" in n && n.model !== was.model)) n.always = null;      // "Always in this chat" was said for this mode and this model
-    x.set(n); if ("model" in n && n.model !== was.model) { if (x.p && !x.p.gone && (x.p.ai || "claude") === aiOf(n.model)) x.p.model(n.model).then(() => x.context()); else if (aiOf(was.model) !== aiOf(n.model)) { if (x.p && !x.busy) x.free(); x.set({ context: null }); } E.gpt.draw(); if (E.held.has(id) && !x.acc.blocked()) release(); } if (n.mode && n.mode !== was.mode) x.mode(); if ("device" in n && n.device !== was.device) x.unlink(); return {};
+    x.set(n); if ("model" in n && n.model !== was.model) { if (x.p && !x.p.gone && (x.p.ai || "claude") === aiOf(n.model)) x.p.model(n.model).then(() => x.context()); else if (aiOf(was.model) !== aiOf(n.model)) { if (x.p && !x.busy) x.free(); x.set({ context: null }); } E.gpt.draw(); if (E.held.has(id) && !x.acc.blocked()) release(); } if ((n.mode && n.mode !== was.mode) || x.as !== as) x.mode(); if ("device" in n && n.device !== was.device) x.unlink(); return {};
   }
   const handlers = {
     "claude.check": async () => { await E.account.check(); return {}; },
     "fault.act": ({ id }) => { if (!E.account.act(id) && !E.gpt.act(id)) throw ctx.no("gone", "This is over."); return {}; },
     // New chats always start in Agent, whatever the last one was in (D13). Auto only when he asks for it here.
-    "chat.new": ({ project, mode, draft }) => { if (!ctx.S.projects.some((p) => p.id === project)) throw ctx.no("gone", "This project is not there any more."); return { id: ctx.chats.create({ project, mode: mode || "agent", ...(draft ? { draft: { text: String(draft.text || ""), chips: Array.isArray(draft.chips) ? draft.chips : [] } } : {}) }).id }; },
+    "chat.new": ({ project, mode, draft, role }) => { if (!ctx.S.projects.some((p) => p.id === project)) throw ctx.no("gone", "This project is not there any more."); const as = role ? ctx.areas.roles.take({ project }, role) : {}; return { id: ctx.chats.create({ project, mode: mode || "agent", ...as, ...(draft ? { draft: { text: String(draft.text || ""), chips: Array.isArray(draft.chips) ? draft.chips : [] } } : {}) }).id }; },
     "chat.set": set,
     "chat.context": async ({ id }) => { await chat(id).context(); return {}; },
     "chat.compact": ({ id }) => { whole(id).compact(); return {}; },
-    "chat.send": ({ id, text, chips, by, keep, agents }) => { const m = /^\/split\s+(?=\S)/.exec(text); chat(id).send(m ? text.slice(m[0].length) : text, chips || [], by, !!keep, !!agents || !!m); return {}; },
+    "chat.send": ({ id, text, chips, by, keep }) => { chat(id).send(text, chips || [], by, !!keep); return {}; },
     "agents.stop": async ({ chat: id, agent }) => { const x = chat(id); if (agent && !x.team.row(agent)) throw ctx.no("gone", "This agent is not there any more."); await x.team.stop(agent); return {}; },
     "agents.go": ({ chat: id }) => {
       const x = chat(id); if (!x.busy && x.acc.blocked()) throw ctx.no("blocked", ctx.S.faults.find((f) => f.id === x.acc.blocked())?.t || `${x.N} can’t be used just now.`); const last = x.c.items.findLast((i) => i.k === "agents" && x.team.list(i).some((r) => r.state === "stopped")), l = x.team.stopped().filter((r) => last && x.team.list(last).some((y) => y.chat === r.chat)); if (!l.length) throw ctx.no("none", "No agent was stopped here.");
@@ -143,10 +156,10 @@ module.exports = (plain) => {
     "chat.pick": ({ id, item, answers }) => { chat(id).pick(item, answers); return {}; },
     "chat.build": ({ id, item }) => {
       const x = chat(id), i = x.item(item); if (i?.k !== "plan" || i.state !== "open") throw ctx.no("gone", "This plan is over."); if (x.busy) throw ctx.no("busy", "Kural still works. Stop it first."); if (x.acc.blocked()) throw ctx.no("blocked", ctx.S.faults.find((f) => f.id === x.acc.blocked())?.t || `${x.N} can’t be used just now.`);
-      x.put(item, { state: "built" }); if (x.c.mode === "plan") x.set({ mode: "agent" }); x.over(); x.begin(x.waiting(), { say: `The user pressed "Build it": do this plan now, step by step.\n\n${i.text}` }); return {};
+      x.put(item, { state: "built" }); if (x.c.mode === "plan") x.set({ mode: "agent" }); if (x.as === "plan") set({ id, set: { role: "" } }); /* a role that changes nothing can't build: his click takes it off, and the chat says so */ x.over(); x.begin(x.waiting(), { say: `The user pressed "Build it": do this plan now, step by step.\n\n${i.text}` }); return {};
     },
     "chat.backTo": async (a) => { const { x, me } = await back(a), d = x.c.draft; if (!d.text && !d.chips?.length) x.set({ draft: { text: me.t, chips: his(me.chips) }, dn: (x.c.dn || 0) + 1 }); return {}; },   // dn: the number of a draft we wrote, so the page takes it
-    "chat.resend": async (a) => { const { x, me } = await back(a); x.send(a.text, a.chips || me.chips || [], "", false, !!me.agents); return {}; },
+    "chat.resend": async (a) => { const { x, me } = await back(a); x.send(a.text, a.chips || me.chips || [], ""); return {}; },
     "chat.fork": fork,
     "chat.delete": async ({ id }) => { whole(id); await drop(id); return {}; },
     // One after the other, so that a failure half way leaves whole chats. The folders go only when no chat is left in them

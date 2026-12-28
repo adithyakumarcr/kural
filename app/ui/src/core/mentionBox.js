@@ -1,7 +1,7 @@
 // What a textarea with names in it does: they are stepped over, taken whole and say their path when the pointer is on one.
 import { computed } from "vue"; import { spans, snap, cuts, spaced } from "./mentions.js";
 
-export const where = (c) => (c.k === "chat" ? `The chat “${c.t}”` : c.path);
+export const where = (c) => (c.k === "shortcut" ? `Stands for: ${String(c.data || "").slice(0, 600)}` : c.k === "skill" ? "A skill" : c.k === "chat" ? `The chat “${c.t}”` : c.k === "rule" ? "A rule of this project" : c.path);
 export function mentionBox({ box, layer, text, chips }) {
   const list = computed(() => spans(text(), chips())); let was = null, down = false;
   const move = (by) => {
@@ -23,13 +23,12 @@ export function mentionBox({ box, layer, text, chips }) {
     /** beforeinput */
     input(e) {
       if (!/^insert(Text|FromPaste)$/.test(e.inputType) || typeof e.data !== "string" || !e.data) return;
-      const b = box(), s = b.selectionStart, [t, at] = spaced(b.value, s, b.selectionEnd, e.data, chips()); if (t === e.data) return;
+      const b = box(), s = b.selectionStart, [t, at] = spaced(b.value, s, b.selectionEnd, e.data, chips().filter((c) => c.k !== "shortcut" && c.k !== "skill")); if (t === e.data) return;
       e.preventDefault(); document.execCommand("insertText", false, t); b.setSelectionRange(s + at, s + at);
     },
     scroll() { const l = layer(); if (l) l.scrollTop = box().scrollTop; },
-    hover(e) {
-      const b = box(), l = layer(), at = [...(l?.querySelectorAll("[data-at]") || [])].find((n) => [...n.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom));
-      b.title = at?.dataset.at || "";
-    },
+    /** The name under the pointer: its element. */
+    at(e) { return [...(layer()?.querySelectorAll("[data-at]") || [])].find((n) => [...n.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)); },
+    hover(e) { const b = box(), at = this.at(e); b.title = at?.dataset.at || ""; b.style.cursor = at?.dataset.short ? "pointer" : ""; },
   };
 }

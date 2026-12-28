@@ -11,6 +11,8 @@ import unicodedata
 
 import numpy as np
 
+from .smaller import quicker
+
 FILES = {
     "dp": "duration_predictor.onnx",
     "te": "text_encoder.onnx",
@@ -62,8 +64,12 @@ def parts(text):
     return out
 
 
+class Unwanted(Exception):
+    """Nobody waits for this any more: whoever is next need not wait for its end."""
+
+
 class Supertonic:
-    def __init__(self, folder, voice="F1", threads=4, seed=None):
+    def __init__(self, folder, voice="F1", threads=4, seed=None, small=True, log=lambda t: None):
         # (The files first: a missing voice says so even where ONNX Runtime isn't installed yet.)
         self.folder = folder
         missing = [f for f in list(FILES.values()) + [f"{voice}.json"] if not os.path.exists(os.path.join(folder, f))]
@@ -76,8 +82,8 @@ class Supertonic:
         opts.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads sleep: steadier when other programs run
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.log_severity_level = 3
-        load = lambda key: ort.InferenceSession(os.path.join(folder, FILES[key]), sess_options=opts, providers=["CPUExecutionProvider"])  # noqa: E731
-        self.dp, self.te, self.ve, self.voc = load("dp"), load("te"), load("ve"), load("voc")
+        load = lambda path: ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])  # noqa: E731
+        at = lambda key: os.path.join(folder, FILES[key])  # noqa: E731
         with open(os.path.join(folder, FILES["cfg"]), encoding="utf8") as f:
             cfg = json.load(f)
         with open(os.path.join(folder, FILES["indexer"]), encoding="utf8") as f:
@@ -88,6 +94,14 @@ class Supertonic:
         self.chunk = int(cfg["ae"]["base_chunk_size"]) * int(cfg["ttl"]["chunk_compress_factor"])
         self.dim = int(cfg["ttl"]["latent_dim"]) * int(cfg["ttl"]["chunk_compress_factor"])
         self.rng = np.random.default_rng(seed)
+        self.dp, self.te = load(at("dp")), load(at("te"))
+        n, ones, some = 20, np.ones((1, 1, 24), dtype=np.float32), np.random.default_rng(0).standard_normal((1, self.dim, 20)).astype(np.float32)
+        tries = {"ve": self._step(some, np.zeros((1, self.ttl.shape[2], 24), dtype=np.float32), np.ones((1, 1, n), dtype=np.float32), ones, 0, 4), "voc": {"latent": some}}
+        self.ve, self.voc = [quicker(at(k), load, tries[k], k == "voc", log) if small else load(at(k)) for k in ("ve", "voc")]
+
+    def _step(self, latent, emb, lat_mask, mask, step, total):
+        return {"noisy_latent": latent, "text_emb": emb, "style_ttl": self.ttl, "latent_mask": lat_mask, "text_mask": mask,
+                "current_step": np.array([float(step)], dtype=np.float32), "total_step": np.array([float(total)], dtype=np.float32)}
 
     def use(self, voice):
         """Another voice from the next sentence on. Each is read once and kept."""
@@ -105,7 +119,7 @@ class Supertonic:
         n = len(self.indexer)
         return [int(self.indexer[ord(c)]) for c in t if ord(c) < n and self.indexer[ord(c)] is not None and self.indexer[ord(c)] >= 0]
 
-    def one(self, text, speed=1.0, steps=5):
+    def one(self, text, speed=1.0, steps=5, wanted=lambda: True):
         t = prepare(text)
         if not t:
             return np.zeros(0, dtype=np.float32)
@@ -117,19 +131,17 @@ class Supertonic:
         lat_len = max(1, -(-wav_len // self.chunk))
         latent = self.rng.standard_normal((1, self.dim, lat_len)).astype(np.float32)
         lat_mask = np.ones((1, 1, lat_len), dtype=np.float32)
-        total = np.array([float(steps)], dtype=np.float32)
         for step in range(int(steps)):
-            latent = self.ve.run(None, {
-                "noisy_latent": latent, "text_emb": emb, "style_ttl": self.ttl, "latent_mask": lat_mask,
-                "text_mask": mask, "current_step": np.array([float(step)], dtype=np.float32), "total_step": total,
-            })[0]
+            if not wanted():
+                raise Unwanted
+            latent = self.ve.run(None, self._step(latent, emb, lat_mask, mask, step, steps))[0]
         wav = self.voc.run(None, {"latent": latent})[0].reshape(-1)
         return wav[: min(len(wav), wav_len)].astype(np.float32)
 
-    def speak(self, text, speed=1.0, steps=5):
-        """→ float32 audio at self.rate (parts joined with 0.15 s of silence)."""
+    def speak(self, text, speed=1.0, steps=5, wanted=lambda: True):
+        """→ float32 audio at self.rate (parts joined with 0.15 s of silence). wanted(): asked before each step; no: Unwanted."""
         pace = min(2.0, max(0.5, float(speed or 1.0)))
-        pieces = [self.one(p, pace, steps) for p in parts(text)]
+        pieces = [self.one(p, pace, steps, wanted) for p in parts(text)]
         pieces = [p for p in pieces if len(p)]
         if not pieces:
             return np.zeros(0, dtype=np.float32)

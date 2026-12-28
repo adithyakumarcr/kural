@@ -2,7 +2,7 @@
 // Manage project: its name, its repos and what Kural may do in them, its colour, clearing its chats, and the commands
 // that start its apps. Settings of Kural itself are in Settings.
 import { computed, ref, watch } from "vue"; import { S, project, repoName } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js"; import Menu from "../kit/Menu.vue"; import { TINT_NAMES, projectLines } from "../colors.js"; import { keep } from "./settings/focus.js";
-import "./settings/settings.css"; import Float from "./Float.vue";
+import "./settings/settings.css"; import Float from "./Float.vue"; import Rules from "./Rules.vue";
 const p = project, apps = computed(() => S.apps[S.projectId] || []), page = ref(null);
 const ACC = { edit: ["Can edit", "Kural may change it"], context: ["Context only", "Kural reads it, changes nothing"], ask: ["Ask first", "Kural asks before it changes something"] };
 const tints = computed(() => (S.look.mode, projectLines(A.theme()))), radio = (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...e.currentTarget.querySelectorAll("[role=radio]")], n = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; n.focus(); n.click(); };
@@ -36,6 +36,7 @@ const clear = () => (S.dialog = { name: "clear", project: p.value.id });
           <p v-if="p.beside?.files.length" class="s2">Not shown: {{ p.beside.files.length }} {{ p.beside.files.length === 1 ? "file" : "files" }} beside the repos: {{ p.beside.files.slice(0, 8).join(", ") }}{{ p.beside.files.length > 8 ? ", ..." : "" }}</p>
           <form v-if="typing" class="nf" @submit.prevent="addTyped"><input v-model="path" class="field grow" placeholder="/path/of/the/folder" aria-label="Path of the folder" spellcheck="false" /><button class="btn" :disabled="!path.trim()">Add</button></form>
           <p v-if="!p.repos.length" class="s3 np">No repos yet.</p></section>
+        <Rules />
         <section aria-label="Colour of the project"><div class="set col"><span>Colour<small class="s3">The line on its tab, and its bar in Code</small></span><span class="tints" role="radiogroup" aria-label="Colour of the project" @keydown="radio"><button role="radio" :aria-checked="!p.tint" :tabindex="p.tint ? -1 : 0" :class="{ on: !p.tint }" title="No colour" aria-label="No colour" @click="set({ tint: 0 })"><i class="no" /></button><button v-for="(c, i) in tints" :key="i" role="radio" :aria-checked="p.tint === i + 1" :tabindex="p.tint === i + 1 ? 0 : -1" :class="{ on: p.tint === i + 1 }" :title="TINT_NAMES[i]" :aria-label="TINT_NAMES[i]" @click="set({ tint: i + 1 })"><i :style="{ background: c }" /></button></span></div></section>
         <section aria-label="Manage chats"><div class="h2r"><h2 class="h2">Manage chats</h2></div>
           <div class="set"><span>{{ chats }} {{ chats === 1 ? "chat" : "chats" }}<template v-if="p.folders.length">, {{ p.folders.length }} {{ p.folders.length === 1 ? "folder" : "folders" }}</template></span><button class="btn danger" :disabled="!chats && !p.folders.length" @click="clear">Clear chats</button></div></section>

@@ -2,7 +2,7 @@
 #
 #   Pull request, or by hand:    everything but the release. The programs and pictures of them are in the run's "Artifacts".
 #   A branch release-2.*:        the same as for a pull request.
-#   A tag like v2.0.0-alpha.5:   builds nothing. It takes the programs of the green run that built exactly this source
+#   A tag like v2.0.0-alpha.6:   builds nothing. It takes the programs of the green run that built exactly this source
 #                                (scripts/release-built.js) and makes ONE GitHub release (with "-": a pre-release) with
 #       kural_<ver>+<vs code>_amd64.deb       Ubuntu 22.04 and 24.04 (x64)     installed and tried on both
 #       Kural-<ver>-macos-arm64.zip / .dmg    a Mac with Apple Silicon         tried from the .dmg

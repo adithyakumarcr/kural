@@ -2,11 +2,14 @@
 // drafts); which file a name means is a chip of the message with in: true, matched by the name itself, which is unique in it.
 const BEFORE = /[\s([{"'`]/, AFTER = /^(?![\w/\\@-])(?!\.\w)/;
 
+/** How a chip's name is written in the words: a file and a chat with "@", his shortcuts and skills with "/". */
+export const written = (c) => (c.k === "shortcut" || c.k === "skill" ? "/" : "@") + c.t;
+
 /** Where the names stand in the text: [{from, to, chip}], the longer name first where one begins like another. */
 export function spans(text, chips = []) {
   const out = [], free = (a, b) => out.every((s) => b <= s.from || a >= s.to);
   for (const chip of chips.filter((c) => c.in && c.t).sort((a, b) => b.t.length - a.t.length)) {
-    const w = "@" + chip.t;
+    const w = written(chip);
     for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) { const to = i + w.length; if ((!i || BEFORE.test(text[i - 1])) && AFTER.test(text.slice(to)) && free(i, to)) out.push({ from: i, to, chip }); }
   }
   return out.sort((a, b) => a.from - b.from);

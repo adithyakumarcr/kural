@@ -4,4 +4,8 @@
 export const meant = (e, ms, his) => !["Enter", " ", "Escape"].includes(e.key) || (!e.repeat && ms >= 300 && (his || e.key === "Escape"));
 /** A menu or a box is closed: whether the keyboard goes into the chat box. at: what has it now; from: the button he pressed
  *  while he was writing. It never stays on the button that opened it: his next words would be lost, and a space would press it again. */
-export const intoBox = (at, from) => !at || at === document.body || (at.matches("button") && !!(at === from || at.closest("[data-box]")));
+export const intoBox = (at, from) => !at || at === document.body || (at.matches("button") && !!(at === from || at.closest("[data-box]") || (from && at.closest(".cr") && at.closest(".cr") === from.closest(".cr"))));      // (.cr: a line of the chat list, its menu hangs at a button of its own)
+/** He types, and the keyboard is on a button or on empty ground of the chat: the words belong into the chat box, from the first letter. right: a panel
+ *  beside the chat is open, where letters can mean something (the changes, Design), so on nothing they stay where they are. */
+export const strays = (e, at, right) => e.key?.length === 1 && e.key !== " " && !e.defaultPrevented && !e.isComposing && !e.repeat && (!(e.ctrlKey || e.altKey || e.metaKey) || !!e.getModifierState?.("AltGraph"))
+  && (!at || at === document.body ? !right : !at.matches("input, textarea, select, [contenteditable]") && !!at.closest(".side, .crow, .cp, .tb"));

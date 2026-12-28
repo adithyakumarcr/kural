@@ -30,7 +30,7 @@ module.exports = (ctx, { release, stopChat, uses, waits }) => {
     /** An answer failed. As in ../claude/account.js. text: "[codexErrorInfo] words" (process.js). */
     failed(text) {
       const raw = String(text || "").slice(0, 600), code = /^\[(\w+)[^\]]*\] /.exec(raw)?.[1] || "", said = raw.replace(/^\[[^\]]*\] /, ""), k = wrong({ message: said, codexErrorInfo: code || null }).kind; slowOne = null;
-      if (k === "limit") { limit = null; A().heard.refused("codex"); draw(); return { why: "limit", t: this.t(), held: true }; } if (k === "login") { A().heard.out("codex"); draw(); return { why: "login", t: "ChatGPT needs you to sign in.", held: true }; }
+      if (k === "limit") { limit = null; A().heard.refused("codex"); draw(); return { why: "limit", t: this.t(), held: true, until: limit?.until || Date.now() + 18e5 }; } if (k === "login") { A().heard.out("codex"); draw(); return { why: "login", t: "ChatGPT needs you to sign in.", held: true }; }
       if (NET.test(raw)) { away = true; draw(); return { why: "error", t: "No internet. Kural continues when you are back.", held: true }; } draw(); if (BUSY.test(raw)) return { why: "error", t: "ChatGPT doesn’t answer. Your message is kept.", raw: said }; if (code === "modelNotFound") return { why: "error", t: "Your account doesn’t have this model any more. Choose another one.", raw: said };
       return { why: "error", t: said ? `ChatGPT stopped: ${said.split("\n")[0].slice(0, 200)}` : "ChatGPT stopped by itself.", raw: said };
     },

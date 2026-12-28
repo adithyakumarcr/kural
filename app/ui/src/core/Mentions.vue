@@ -1,17 +1,19 @@
 <script setup>
 // The names in a text. layer: lies under a textarea and only tints them, the textarea draws the letters. Else a sent message:
 // a name opens its file or chat.
-import { computed } from "vue"; import { parts } from "./mentions.js"; import { where } from "./mentionBox.js"; import { S } from "./store.js"; import { openFile, openChat, toast, SECRET } from "./actions.js";
+import { computed } from "vue"; import { parts, written } from "./mentions.js"; import { where } from "./mentionBox.js"; import { S } from "./store.js"; import { openFile, openChat, toast, SECRET } from "./actions.js"; import { toRules } from "./rules.js";
 const p = defineProps({ t: { type: String, default: "" }, chips: { type: Array, default: () => [] }, layer: Boolean });
 const l = computed(() => parts(p.t, p.chips));
 function open(c) {
+  if (c.k === "skill") return; if (c.k === "shortcut") return void (S.dialog = { name: "chip", c: { ...c, t: written(c) } });
   if (c.k === "chat") return S.chats[c.chat] ? openChat(c.chat) : toast("That chat is not there any more.");
+  if (c.k === "rule") return toRules();
   if (SECRET.test(c.path.split(/[\\/]/).pop())) return void (S.dialog = { name: "chip", c, secret: true });
   openFile(c.path);
 }
 </script>
 <template>
-  <div v-if="layer" class="under-at" aria-hidden="true"><template v-for="(x, i) in l" :key="i"><span v-if="x.chip" class="at" :data-at="where(x.chip)">{{ x.t }}</span><template v-else>{{ x.t }}</template></template>&#8203;</div>
+  <div v-if="layer" class="under-at" aria-hidden="true"><template v-for="(x, i) in l" :key="i"><span v-if="x.chip" class="at" :data-at="where(x.chip)" :data-short="x.chip.k === 'shortcut' ? x.chip.t : null">{{ x.t }}</span><template v-else>{{ x.t }}</template></template>&#8203;</div>
   <template v-else><template v-for="(x, i) in l" :key="i"><button v-if="x.chip" type="button" class="at go" :title="where(x.chip)" @click="open(x.chip)">{{ x.t }}</button><template v-else>{{ x.t }}</template></template></template>
 </template>
 <style scoped>

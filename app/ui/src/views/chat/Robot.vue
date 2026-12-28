@@ -5,7 +5,7 @@ import { computed, ref, onUnmounted, watch } from "vue"; import * as A from "../
 const p = defineProps({ it: Object, c: Object }), full = ref(0), holding = ref(false), on = ref(false), now = ref(Date.now());
 const HOLD = 1500, OLD = 120000; let raf = 0, t0 = 0, key = "";
 const tick = setInterval(() => (now.value = Date.now()), 1000);
-const verb = computed(() => { const b = p.it.buttons?.[0]?.[0] || ""; return /^(start|run)$/i.test(b) ? b.toLowerCase() : /^Send to ./.test(b) ? "s" + b.slice(1) : "send"; });      // a container is started, not sent. Another computer has its name on the button
+const verb = computed(() => { if (p.it.verb) return p.it.verb; const b = p.it.buttons?.[0]?.[0] || ""; return /^(start|run)$/i.test(b) ? b.toLowerCase() : /^Send to ./.test(b) ? "s" + b.slice(1) : "send"; });      // a container is started, not sent. Another computer has its name on the button
 const old = computed(() => now.value - p.it.at > OLD);
 const command = computed(() => (typeof p.it.code === "string" ? p.it.code : (p.it.code || []).flatMap((x) => x.l.map((l) => l[1])).join("\n")));
 const off = () => { cancelAnimationFrame(raf); holding.value = false; full.value = 0; key = ""; };
@@ -27,10 +27,10 @@ onUnmounted(() => { off(); clearInterval(tick); removeEventListener("blur", off)
 </script>
 <template>
   <section class="ro" :aria-label="it.t"><i class="slash ask" />
-    <div class="t14"><Txt :t="it.t" /></div><div v-if="it.s" class="s2"><Txt :t="it.s" /></div><pre class="mono s2">{{ command }}</pre>
+    <div class="t14"><Txt :t="it.t" /></div><div v-if="it.s" class="s2"><Txt :t="it.s" /></div><pre v-if="command" class="mono s2">{{ command }}</pre>
     <div v-if="old" class="do"><span>This is 2 minutes old.</span><button class="btn" @click="say('again')">Prepare again</button><button class="btn q" @click="say('no')">Not now</button></div>
     <template v-else><p>Look at the machine first. Kural can’t see what it is doing.</p>
-      <div class="do"><button class="btn hold" @keydown="down" @keyup="up" @click.prevent @focus="on = true" @blur="lost"><i :style="{ transform: `scaleX(${full})` }" /><span>Hold Enter to {{ verb }}</span></button><button class="btn q" @click="say('no')">Not now</button></div>
+      <div class="do"><button class="btn hold" @keydown="down" @keyup="up" @click.prevent @focus="on = true" @blur="lost"><i :style="{ transform: `scaleX(${full})` }" /><span>Hold Enter to {{ verb }}</span></button><button v-for="b in p.it.buttons.filter((x) => x[1] === 'web')" :key="b[1]" class="btn" @click="say(b[1])">{{ b[0] }}</button><button class="btn q" @click="say('no')">Not now</button></div>
       <small v-if="!on" class="s3 t12">Click the button first.</small></template>
   </section>
 </template>

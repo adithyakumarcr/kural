@@ -13,8 +13,10 @@ function look() {
   if (l && !list.value) below.value = p.down ?? b.getBoundingClientRect().top < innerHeight / 2;
   list.value = l; sel.value = 0; find(l);
 }
+const rules = ref([]);      // those that hold only when he names them
 async function find(l) {
   const n = ++asked; if (!l) return (found.value = []);
+  if (!l.q || !rules.value.length) A.call("rules.list", { project: p.c.project }).then((r) => { if (r.ok) rules.value = r.list.filter((x) => x.when === "named" && x.on && !x.state); });
   const r = await A.act("files.find", { project: p.c.project, q: l.q, max: 40 });
   // "@tools/ma" doesn't find the other main.py: the name must still tell the two apart
   const by = l.q.includes("/") ? await A.act("files.find", { project: p.c.project, q: l.q.split("/").pop(), max: 40 }) : r; if (n !== asked) return;
@@ -27,7 +29,9 @@ const rows = computed(() => {
   const chats = A.listed(p.c.project).filter((x) => x.id !== p.c.id && x.title.toLowerCase().includes(s)).slice(0, 4).map((x, i) => ({ t: x.title, cap: i ? "" : "Chats", chip: { k: "chat", t: chatName(x.title, x.id, here), chat: x.id, in: true } }));
   // a file that may hold a password is never listed: a word says why, not an empty list
   if (A.SECRET.test(l.q.split("/").pop())) files.push({ t: l.q, end: "may hold a password: attach it with +", cap: files.length ? "" : "Files" });
-  return [...files, ...chats];
+  const named = rules.value.filter((r) => `${r.name} ${r.t}`.toLowerCase().includes(s)).slice(0, 4).map((r, i) => ({ t: r.name, end: r.t.replace(/\s+/g, " ").slice(0, 60), cap: i ? "" : "Rules", chip: { k: "rule", t: r.name, in: true } }));
+  const first = s && named.some((x) => x.t.startsWith(s));      // he writes the name of a rule: it is that one
+  return [...(first ? named : []), ...files, ...(first ? [] : named), ...chats];
 });
 const open = computed(() => !!list.value && rows.value.length > 0 && !S.menu);
 useFloat(open);

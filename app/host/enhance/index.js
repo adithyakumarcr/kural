@@ -1,4 +1,4 @@
-// Enhance prompt (the wand beside the microphone): his rough message goes to the user's own `claude`, which looks into the
+// Enhance prompt (the wand in the chat box): his rough message goes to the user's own `claude`, which looks into the
 // project (read only, a few looks) and writes it better, asks the one thing only he can decide, or says it is clear.
 // The run: no settings, hooks or skills of anybody, no tools of Claude Code's own, only the three looks of repo-mcp.js,
 // which stay inside the project's repositories and never read a secret file (core/secrets.js). Nothing is ever sent to

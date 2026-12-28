@@ -1,7 +1,7 @@
 // A sound file for every voice, made the way the app makes its sound (prose.js, the helper, Kural's own pauses), so that a person can
 // judge by ear; each one is written down again by Whisper and compared. Nothing is played.
 //   KURAL_VOICE_PYTHON=… KURAL_VOICE_MODELS=… node app/host/voice/test/samples.js <folder> [voice …]
-const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process"), { Helper } = require("../helper"), { Prose } = require("../prose"), { REST } = require("../follow"), { NAMES } = require("../files"), { normalize } = require("../normalize"), { save, wav } = require("./bench");
+const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process"), { Helper } = require("../helper"), { Prose } = require("../prose"), { NAMES } = require("../files"), { normalize } = require("../normalize"), { save, wav } = require("./bench");
 const PASSAGE = "I found the problem: the gas valve opened too early, because the timer started before the pressure was stable. Now `cell/preflow.py` waits for 2.5 seconds, and all 42 tests pass. Do you want to look at the changes first, or shall I go on with the panel?";
 const LONG = `Yes, that can happen, and I think I know why.
 
@@ -20,7 +20,7 @@ The tests pass, but I have not tried it with a slow network. I would like to do 
 const plain = (t) => normalize(t, {}).toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
 function wrong(a, b) { const r = plain(a), h = plain(b); let d = h.map((_, i) => i + 1); d.unshift(0); r.forEach((w, i) => { let prev = d[0]; d[0] = i + 1; for (let j = 1; j <= h.length; j++) { const cur = Math.min(d[j] + 1, d[j - 1] + 1, prev + (w !== h[j - 1])); prev = d[j]; d[j] = cur; } }); return [d[h.length], r.length]; }
 /** What of an answer is spoken: as follow.js does it. */
-function pieces(text) { const p = new Prose(), l = [...p.push(text), ...p.end()], out = []; let n = 0; for (const x of l) { if (n >= 4) { out.push({ text: REST, spoken: REST, pause: 0 }); return out; } out.push(x); if (!x.few) n++; } if (p.left) out.push({ text: REST, spoken: REST, pause: 0 }); return out; }
+function pieces(text) { const p = new Prose(); return [...p.push(text), ...p.end()]; }
 
 module.exports = { pieces, wrong, PASSAGE, LONG };
 if (require.main === module) (async () => {

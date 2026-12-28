@@ -2,7 +2,7 @@
 
 The first message is hello {config}; the engines load then, and `ready` answers. Audio goes to the Listener; speak
 requests are made one at a time on their own thread, and cancel {turnId} drops that turn's requests (one already being
-made is finished and thrown away). Logs go to stderr; nothing is written to disk.
+made ends at its next step). Logs go to stderr; nothing is written to disk.
 """
 import os
 import queue
@@ -14,6 +14,9 @@ import traceback
 import numpy as np
 
 from . import framing, protocol
+from .supertonic import Unwanted
+
+QUIET = 3.0      # seconds without a word before something is made ahead
 
 out = framing.Writer(sys.stdout.buffer)
 
@@ -44,7 +47,7 @@ def make_engines(config):
     try:
         from .tts import Speaker
 
-        speaker = Speaker(config)
+        speaker = Speaker(config, lambda t: log("info", t))
     except Exception as e:  # noqa: BLE001
         errors.append(f"speaking: {e}")
         traceback.print_exc(file=sys.stderr)
@@ -58,6 +61,7 @@ class Voice:
         self.jobs = queue.Queue()
         self.cancelled = set()
         self.lock = threading.Lock()
+        self.busy = 0.0            # when somebody was last heard, or spoke
         threading.Thread(target=self._speak_loop, name="speak", daemon=True).start()
 
     def hello(self, config):
@@ -89,11 +93,40 @@ class Voice:
             if len(self.cancelled) > 1000:
                 self.cancelled = set(sorted(self.cancelled)[-200:])
 
+    def _next(self):
+        """The next thing to say. While there is none and nobody talks, the openers are made: a question that comes meanwhile
+        waits for one step of one at most, and none is made while it is recognised or answered."""
+        while True:
+            left = getattr(self.speaker, "todo", None)
+            try:
+                return self.jobs.get(timeout=0.2) if left else self.jobs.get()
+            except queue.Empty:
+                pass
+            if getattr(self.listener, "open", False):
+                self.busy = time.monotonic()
+            elif time.monotonic() - self.busy > QUIET:
+                try:
+                    self.speaker.ahead(lambda: self.jobs.empty() and not getattr(self.listener, "open", False))
+                except Unwanted:
+                    self.busy = time.monotonic()
+                except Exception as e:  # noqa: BLE001 (then they are made when they are said)
+                    self.speaker.todo = []
+                    log("warn", f"openers: {e}")
+
+    def _gone(self, turn_id):
+        with self.lock:
+            return turn_id in self.cancelled
+
     def _speak_loop(self):
         while True:
-            h = self.jobs.get()
+            h = self._next()
+            self.busy = time.monotonic()
             if h is None:
                 return
+            if h["type"] == "openers":
+                if self.speaker:
+                    self.speaker.openers([str(t) for t in h["texts"]][:40], h.get("voice"), float(h.get("speed") or 1.0))
+                continue
             with self.lock:
                 if h["turnId"] in self.cancelled:
                     continue
@@ -102,7 +135,10 @@ class Voice:
                 continue
             t = time.monotonic()
             try:
-                pcm, rate = self.speaker.synthesize(h.get("text", ""), h.get("voice"), float(h.get("speed") or 1.0), bool(h.get("first")), float(h.get("pause") or 0.0))
+                pcm, rate = self.speaker.synthesize(h.get("text", ""), h.get("voice"), float(h.get("speed") or 1.0), bool(h.get("first")), float(h.get("pause") or 0.0),
+                                                      lambda: not self._gone(h["turnId"]))
+            except Unwanted:
+                continue
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc(file=sys.stderr)
                 emit("speak_error", turnId=h["turnId"], chunkId=h["chunkId"], message=str(e)[:500])
@@ -123,6 +159,8 @@ class Voice:
                 self.listener.feed(h.get("seq", 0), np.frombuffer(binary, dtype="<i2"))
         elif t == "speak":
             self.speak(h)
+        elif t == "openers":
+            self.jobs.put(h)
         elif t == "cancel":
             self.cancel(h.get("turnId"))
         elif t == "begin":

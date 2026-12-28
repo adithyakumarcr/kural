@@ -133,6 +133,12 @@ def syllables(t):
     return sum(max(1, len(re.findall(r"[aeiouy]+", re.sub(r"e$", "", w)))) for w in words(t))
 
 
+def to16(x, rate):
+    """The same sound with 16000 samples a second."""
+    n = int(len(x) * 16000 / rate); f = np.fft.rfft(x)[: n // 2 + 1]
+    return (np.fft.irfft(np.pad(f, (0, max(0, n // 2 + 1 - len(f)))), n) * n / len(x)).astype(np.float32)
+
+
 _ears = None
 
 
@@ -141,8 +147,7 @@ def hear(x, rate):
     if _ears is None:
         from kural_voice.stt import Transcriber
         _ears = Transcriber(os.path.join(MODELS, "whisper"), threads=4)
-    n = int(len(x) * 16000 / rate); f = np.fft.rfft(x); f = f[: n // 2 + 1]; y = np.fft.irfft(np.pad(f, (0, max(0, n // 2 + 1 - len(f)))), n) * n / len(x)
-    return _ears.transcribe(y.astype(np.float32))[0]
+    return _ears.transcribe(to16(x, rate))[0]
 
 
 def engine(voice="F1", seed=1):
@@ -229,6 +234,20 @@ def phrases():
         for k, t in PHRASES.items():
             e.rng = np.random.default_rng(1); x = np.asarray(e.speak(t + ".", 1, 8), dtype=np.float32); on = np.flatnonzero(np.abs(x) > 0.004); x = x[on[0]:on[-1]]; x = np.concatenate([np.zeros(int(0.4 * e.rate)), x / np.abs(x).max() * 0.6, np.zeros(int(0.8 * e.rate))])
             with wave.open(os.path.join(out, f"{k}-{v}.wav"), "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(e.rate); w.writeframes((x * 32767).astype("<i2").tobytes())
+
+
+QUESTIONS = ["What does this function do?", "Why does the arc start before the gas is on?", "How long does it wait for the gas?", "Is it safe to delete this file?", "Can you explain the second loop to me?",
+             "Which test covers the parser?", "What happens when the pressure drops while it is welding?", "Do I need to restart the panel after I change the limits?", "What is the difference between these two timeouts?", "Where does the number three come from?"]
+
+
+def questions():
+    """<folder>: a question by each of the ten voices, as the microphone gives it to the helper (16 kHz), for latency.js."""
+    import wave
+    out = sys.argv[2]; os.makedirs(out, exist_ok=True); e = engine("F1")
+    for i, (v, t) in enumerate(zip(["F1", "M1", "F2", "M2", "F3", "M3", "F4", "M4", "F5", "M5"], QUESTIONS)):
+        e.use(v); e.rng = np.random.default_rng(i); x = to16(np.asarray(e.speak(t, 1, 8), dtype=np.float32), e.rate); on = np.flatnonzero(np.abs(x) > 0.004); x = x[on[0]:on[-1]]
+        x = np.concatenate([np.zeros(16000), x / np.abs(x).max() * 0.5, np.zeros(8000)]) + np.random.default_rng(i).normal(0, 0.0008, len(x) + 24000)
+        with wave.open(os.path.join(out, f"{i:02d}-{v}.wav"), "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes((x * 32767).astype("<i2").tobytes())
 
 
 def spelled():
@@ -331,4 +350,4 @@ def hear_files():
 
 
 if __name__ == "__main__":
-    {"steps": steps, "first": first, "loud": loud, "names": names, "hear": hear_files, "phrases": phrases, "ears": ears, "hints": hints, "spelled": spelled, "voices": voices, "pauses": pauses, "speed": speed, "check": check}[sys.argv[1]]()
+    {"steps": steps, "first": first, "loud": loud, "names": names, "hear": hear_files, "phrases": phrases, "questions": questions, "ears": ears, "hints": hints, "spelled": spelled, "voices": voices, "pauses": pauses, "speed": speed, "check": check}[sys.argv[1]]()

@@ -1,0 +1,3 @@
+// Why a page of Kural's browser didn't come, in plain words: for the panel (ui) and the line in the chat (host/browser). t: what Chromium or the frame said.
+const FAILS = [[/CONNECTION_REFUSED|EMPTY_RESPONSE|CONNECTION_RESET/, "Nothing answers at this address."], [/NAME_NOT_RESOLVED/, "There is no computer with this name."], [/INTERNET_DISCONNECTED|NETWORK_CHANGED/, "There is no internet now."], [/TIMED_OUT/, "It didn’t answer in time."], [/CERT|SSL/, "Its certificate is wrong. Kural doesn’t open such a page."]];
+export const failed = (t) => FAILS.find(([r]) => r.test(t))?.[1] || (/\.$/.test(t) ? t : `The page didn’t load (${String(t).replace(/\s+/g, " ").trim().slice(0, 120)}).`);

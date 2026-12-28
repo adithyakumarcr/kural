@@ -24,6 +24,10 @@
   "contributes": {
     "commands": [
       {
+        "command": "kuralBridge.here",
+        "title": "Kural: The keyboard is in Code"
+      },
+      {
         "command": "kuralBridge.do.welcome",
         "title": "Welcome",
         "category": "Kural"
@@ -303,6 +307,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "kuralBridge.here",
+          "when": "false"
+        },
         {
           "command": "kuralBridge.commitStop",
           "when": "kuralBridge.writingCommit"

@@ -12,7 +12,9 @@ const { lasting, into, boxNames, remote, machine, machines, where, BOX } = requi
 const { beyond } = require("./beyond");
 const { changesMain, repo } = require("./main");
 const { onComputer } = require("./computer");
+const { isRule } = require("../../rules/core");
 const { onOther } = require("./other"), { onAgents } = require("./agents");
+const { onBrowser } = require("./browser");
 
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 const EDIT_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -93,7 +95,7 @@ const allowedKinds = (allowAll) => Array.isArray(allowAll) ? allowAll : allowAll
 //   unknown tool, or one whose file couldn't be found): refused in Ask/Plan, asks in Agent, runs in Auto. guard(file): files
 //   that keep an approval gate working (agy's hooks, Kural's launcher): writing one asks, even in Auto. Auto runs everything else.
 //   privateFolders: check the AI's looks into Desktop, Documents, Downloads, Music, Pictures… (on a Mac, where macOS asks).
-function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders = process.platform === "darwin", repos = [], plain = false, strange = [], known = null, watched = false, computer = null, agent = false }) {
+function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders = process.platform === "darwin", repos = [], plain = false, strange = [], known = null, watched = false, computer = null, agent = false, browser = null }) {
   const call = arguments[0]; if (input.cwd) input = { ...input, cwd: expand(input.cwd) };
   // (Kural reads bash. Claude Code has this one on Windows only, and Kural doesn't offer it: it never runs unread.)
   if (plain && tool === "PowerShell") return { deny: true, message: "Kural doesn’t run PowerShell. Use Bash: it is Git Bash here." };
@@ -105,6 +107,8 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   if (plain) { const other = onOther(tool, input, { cwd, roots: [...readRoots, ...granted] }); if (other) return other; }
   // Agents of this chat: starting and leading them is no question by itself, what they do is (./agents.js). agent: the chat is one
   if (plain) { const team = onAgents(tool, input, agent); if (team) return team; }
+  // The browser that Kural drives for the AI: every call has its own rule (./browser.js). browser: what Kural saw of the page
+  if (plain) { const page = onBrowser(tool, input, { mode, browser, cwd, writeRoots, granted, roots: readRoots }); if (page) return page; }
   // A command that only reads, inside the project, and no secret file: like Read. (plain: 2.0 asks for this rule.)
   if (plain && tool === "Bash" && !input.run_in_background && plainRead(input.command, { cwd: input.cwd || cwd, roots: [...readRoots, ...granted], strange })) return { allow: true };
   // Enforce read-only modes here, even after a live transition or a provider sends an unexpected call.
@@ -144,6 +148,8 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
     // A connector that may change something: also in Auto once in a chat.
     if (mode === "auto" && changes && !allowedKinds(allowAll).includes(allowKind(tool))) return { ask: true, connector: true };
   }
+  // A rule of a project (../../rules): every chat follows it from the next message. So the AI writes one only with a yes, also in Auto, and "Always" never covers it.
+  if (plain && EDIT_TOOLS.has(tool)) { const f = input.file_path || input.notebook_path; if (f && isRule(path.resolve(cwd, expand(f)))) return { ask: true, risky: { why: "It is a rule: every chat of this project follows it from the next message on." } }; }
   // Auto is unrestricted (Adithya, 14 Oct 2026): nothing asks, not a dangerous command, not a file outside the project,
   // not a tool Kural can't classify. The chat reports what was done instead (PROMPTS.auto). Two things stay: a question
   // the AI asks you (AskUserQuestion), and a write to the files that keep Gemini's approval gate working (otherwise one

@@ -7,6 +7,7 @@ const F = require("./fim"), { held, HELD } = require("../core/hold");
 const MODELS = [{ id: "qwen2.5-coder:1.5b-base", size: "1 GB" }, { id: "qwen2.5-coder:3b-base", size: "2 GB" }];
 const KEEP_ALIVE = "10m";      // loaded while he writes; ten minutes after the last suggestion the memory is free again
 const LATE = 120;              // ms: after this, the whole lines that are there are shown
+const CALM = 260;              // ms: the same where he has put the cursor and types nothing: a whole function instead of its first line
 const ROOM = 6144;             // MiB of free graphics memory from which the larger model is offered too
 
 /** How a Mac opens the app that this program lies in (the app puts a link into /usr/local/bin), or null: not in one, or not at the usual address, which the app doesn't know of. */
@@ -38,16 +39,20 @@ module.exports = (o = {}, log = () => {}) => {
   }
   function only() { current?.abort(); return (current = new AbortController()); }
 
-  /** -> {text} ("" when nothing fits) | {error} | {cancelled: true} */
+  /** -> {text} ("" when nothing fits) | {error} | {cancelled: true}. ask: what fim.js prompt() takes; calm: he put the cursor there and waits. */
   async function complete(model, ask, signal) {
+    let r = await one(model, ask, signal); const start = F.again(ask, r); if (start) r = await one(model, { ...ask, start }, signal);
+    delete r.raw; return r;
+  }
+  async function one(model, ask, signal) {
     const ctl = only(), stop = () => ctl.abort(), t0 = Date.now();
     if (signal.aborted) return { cancelled: true };
     signal.addEventListener("abort", stop);
     const late = setTimeout(() => ctl.abort("slow"), 6000);
-    let text = "", cut = false;
+    let text = "", cut = false, done = null;
     try {
       const block = F.spot(ask.path, ask.before, ask.after).block;
-      const r = await call("/api/generate", { model, raw: true, stream: true, keep_alive: KEEP_ALIVE, prompt: F.prompt(ask), options: F.options(block) }, ctl.signal);
+      const r = await call("/api/generate", { model, raw: true, stream: true, keep_alive: KEEP_ALIVE, prompt: F.prompt(ask), options: F.options(block && ask.start !== F.START) }, ctl.signal);
       if (!r.ok) return { error: (await r.text().catch(() => "")) || `Ollama answered ${r.status}` };
       let rest = ""; const dec = new TextDecoder();
       read: for await (const chunk of r.body) {
@@ -56,11 +61,14 @@ module.exports = (o = {}, log = () => {}) => {
           const m = JSON.parse(l); if (m.error) return { error: m.error };
           text += m.response || "";
           if (m.done) { cut = m.done_reason === "length"; break read; }
-          if (F.enough(text, ask, Date.now() - t0 >= LATE)) { if (block && !/<\|/.test(text)) text = F.whole(text); ctl.abort(); break read; }
+          // what is there is the answer. The abort only tells Ollama to stop; it also breaks this loop with an error, and that must
+          // not look as if somebody had taken the question back: every comment and every empty line stayed without an answer
+          if (F.enough(text, ask, Date.now() - t0 >= (ask.calm ? CALM : LATE))) { if (block && !/<\|/.test(text)) text = F.whole(text); done = { text: F.tidy(text, ask, cut), raw: text }; ctl.abort(); return done; }
         }
       }
-      return { text: F.tidy(text, ask, cut) };
+      return { text: F.tidy(text, ask, cut), raw: text };
     } catch (e) {
+      if (done) return done;
       if (signal.aborted || (ctl.signal.aborted && ctl.signal.reason !== "slow")) return { cancelled: true };
       return { error: ctl.signal.reason === "slow" ? "no answer in time" : e.message };
     } finally { clearTimeout(late); signal.removeEventListener("abort", stop); if (current === ctl) current = null; }

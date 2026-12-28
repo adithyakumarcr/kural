@@ -4,7 +4,7 @@
 // many a minute. The projects area hands the bridge's "ai.*" messages here.
 const fs = require("fs"), path = require("path");
 const TX = require("./text"), about = require("./about");
-const { Pool } = require("./pool"), P = require("./prompts"), Q = require("./question"), { unwrap } = require("./code-reply"), C = require("./commit"), F = require("./find"), G = require("../changes/git"), T = require("./tab");
+const { Pool } = require("./pool"), P = require("./prompts"), Q = require("./question"), { unwrap } = require("./code-reply"), C = require("./commit"), F = require("./find"), G = require("../changes/git"), T = require("./tab"), FIM = require("./fim");
 const { findClaude, askShell } = require("../claude/find");
 
 const LOGIN = /not logged in|please run \/login|invalid api key|authentication/i;
@@ -26,6 +26,8 @@ module.exports = (ctx) => {
       const none = { ...opt.env, MAX_THINKING_TOKENS: "0" };    // thinking takes a suggestion from half a second to several
       pools.set(key, new Pool(kind === "tab" ? { ...o, system: P.TAB_SYSTEM, env: none, size: 2, restartAfter: 40, timeoutMs: 10000, idleMs: 15 * 60000, earlyStop: "</insert>" }
         : kind === "voice" ? { ...o, system, env: none, restartAfter: 60, timeoutMs: 6000 }
+        // the one who talks with him (voice/talker.js): two, so that a sentence he took back never holds up the next. Without thinking its first word comes after 0.6 s, with it after 2
+        : kind === "talk" ? { ...o, system, effort: "low", env: { ...none, CLAUDE_CODE_DISABLE_THINKING: "1" }, size: 2, restartAfter: 40, timeoutMs: 25000 }
         : kind === "question" ? { ...o, system: Q.SYSTEM_PROMPT, env: none, timeoutMs: 60000 }
         : { ...o, env: opt.env, system: P.EDIT_SYSTEM, timeoutMs: 120000 }));
     }
@@ -62,15 +64,16 @@ module.exports = (ctx) => {
       if (here) {
         const t = tabs.state(); if (t.local !== "ready") return { ok: true, v: { text: "", by: "local" } };
         r = await tabs.local.complete(t.model, seen(project, a), stop.signal);
-        if (r.cancelled) return null;
+        if (r.cancelled) return stop.signal.aborted ? null : { ok: false, t: "Another question came first." };
         if (r.error) { tabs.failed(r.error); return { ok: false, t: "The model on this computer didn’t answer." }; }
         ctx.log(`quick tab: ${Date.now() - began} ms on this computer`);
         return { ok: true, v: { text: r.text, by: "local" } };
       }
       if (kind === "tab") {
         const after = head(a.after, 1000);
-        r = await pool("tab", "haiku").ask(P.tabPrompt(a.path, tail(a.before, 3000), after), stop.signal);
-        if (r.text !== undefined) { v = { text: P.trimOverlap(P.extractInsert(r.text), after) }; tabs.took(Date.now() - began); }
+        const before = tail(a.before, 3000), { note, doc } = FIM.spot(a.path, before, after);
+        r = await pool("tab", "haiku").ask(P.tabPrompt(a.path, before, after, note || !!doc), stop.signal);
+        if (r.text !== undefined) { v = { text: P.trimOverlap(FIM.words(P.extractInsert(r.text), { path: a.path, before, after }), after) }; tabs.took(Date.now() - began); }
       } else if (a.text.length > MAX.text) return { ok: false, t: "That is too much at once. Select fewer lines." };
       else if (a.say) {
         r = await pool("question", "haiku").ask(Q.buildPrompt({ file: a.path, region: a.text, before: tail(a.before, MAX.before), after: head(a.after, MAX.after), selected: !!a.text.trim(), question: tail(a.words, MAX.words) }), stop.signal);
@@ -91,7 +94,7 @@ module.exports = (ctx) => {
   function seen(project, a) {
     const projects = ctx.areas.projects, may = (p) => { try { projects.abs(project, p); return !projects.secret(project, p); } catch { return false; } };
     const others = (a.others || []).filter((x) => typeof x?.path === "string" && typeof x.text === "string" && may(x.path)).slice(0, 4).map((x) => ({ path: x.path, text: x.text.slice(0, 700) }));
-    return { project: projects.get(project)?.name || "", path: a.path, top: String(a.top || "").slice(0, 800), before: a.before.slice(-3600), after: a.after.slice(0, 600), others };
+    return { project: projects.get(project)?.name || "", path: a.path, top: String(a.top || "").slice(0, 800), before: a.before.slice(-3600), after: a.after.slice(0, 600), others, calm: !!a.calm };
   }
   /** A code file is in front of him: the model is loaded and has read its beginning before the first key. */
   async function warm(project, a) {
@@ -182,7 +185,15 @@ module.exports = (ctx) => {
     /** Its Code went away: nobody waits for these. */
     /** What he said is no command Kural knows: one line of JSON, or "" (voice/choose.js). */
     async choose(prompt, system, signal) { if (ctx.areas.claude?.account?.blocked?.()) return ""; const r = await pool("voice", "haiku", system).ask(prompt, signal); return r.text || ""; },
-    ready(system) { pool("voice", "haiku", system).warm(); },
+    ready(system, talk) { pool("voice", "haiku", system).warm(); if (talk) pool("talk", "haiku", talk).warm(); },
+    /** One turn of a spoken conversation. o: {signal, more(text) as it is written, thinks()}. -> {text} | {error: missing|claude|login|limit|offline|busy|slow|stopped, t: a sentence} | {cancelled} */
+    async talk(prompt, system, o) {
+      // Claude Code tries ten times, for minutes; they wait in silence. Not even a line to it: offline, twice is enough
+      const retry = (m) => (m.error_status == null ? m.attempt > 1 && "offline" : m.attempt > 3 && "busy");
+      const a = ctx.areas.claude?.account, no = !bin() ? "missing" : a?.blocked?.(); if (no) return { error: no };
+      const r = await pool("talk", "haiku", system).ask(prompt, o.signal, { ...o, retry }); if (r.error !== "claude" && r.error !== "login") return r;
+      const f = a?.failed?.(r.raw || r.error); ctx.log(`voice: no answer (${r.error}) ${String(r.raw || "").slice(0, 200)}`); return { error: a?.blocked?.() || (r.error === "login" ? "login" : "stopped"), ...(f?.why === "error" && !a?.blocked?.() ? { t: f.t } : {}) };
+    },
     drop(project) { for (const [k, c] of open) if (k.startsWith(`${project} `)) c.abort(); },
     stop() { tabs.stop(); textStop?.abort(); askStop?.abort(); for (const c of open.values()) c.abort(); for (const p of pools.values()) p.stop(); pools.clear(); },
   };

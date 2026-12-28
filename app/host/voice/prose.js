@@ -3,7 +3,7 @@
 // of silence behind it, few: a clause, no whole sentence}.
 const { Chunker } = require("./chunker"), { normalize } = require("./normalize");
 // What people leave between sentences when they explain something. The voice itself makes 0.1 to 0.4 s, at random (test/measure.py pauses).
-const PAUSE = { ".": 0.38, "!": 0.38, "…": 0.45, "?": 0.45, ":": 0.3, ",": 0.14, ";": 0.22 }, PARAGRAPH = 0.6;
+const PAUSE = { ".": 0.38, "!": 0.38, "…": 0.45, "?": 0.45, ":": 0.3, ",": 0.14, ";": 0.22, soft: 0.06 }, PARAGRAPH = 0.6;
 const LIST = /^\s*(?:[-*+•]|\d{1,3}[.)])\s+/, count = (t) => (t.match(/\S+/g) || []).length, bare = (t) => t.replace(/[*_~]+$/, "").replace(/[)"'\]”’]+$/, "");
 const FEW = 3, SHORT = 16;      // a list of at most 3 short points is spoken
 const BOLD = /^\s*(\*\*|__)(?!\s)(.+?)\1\s*:?\s*$/, HEAD = 8, LABEL = 3;
@@ -13,8 +13,8 @@ const heading = (l) => { const m = BOLD.exec(l); return !!m && !m[2].includes(m[
 const label = (l) => count(l) <= LABEL && !/[.!?…]\W*$/.test(l);
 
 class Prose {
-  /** brief: of an answer that starts with "In short:" only that paragraph is spoken. */
-  constructor({ brief = false } = {}) { this.brief = brief; this.short = this.quiet = false; this.buf = ""; this.chunks = new Chunker(); this.fence = ""; this.list = null; this.left = false; this.para = false; this.line = ""; this.held = null; }
+  /** brief: of an answer that starts with "In short:" only that paragraph is spoken. quick: somebody waits for its first sound (chunker.js). */
+  constructor({ brief = false, quick = false } = {}) { this.brief = brief; this.short = this.quiet = false; this.buf = ""; this.chunks = new Chunker({ quick }); this.fence = ""; this.list = null; this.left = false; this.para = false; this.line = ""; this.held = null; }
   /** More text of the answer -> the sentences that are complete now. */
   push(text) { this.buf += String(text || ""); return this.read(false); }
   /** The answer ends here. */
@@ -50,7 +50,7 @@ class Prose {
     const l = this.list; if (!l) return; this.list = null; if (l.length > FEW || l.some((x) => count(x) > SHORT)) { this.screen(); return; }
     l.forEach((x, n) => { const spoken = normalize(x, {}); if (spoken) this.say(out, { text: x, spoken: /[.!?…:]$/.test(spoken) ? spoken : `${spoken}${n < l.length - 1 ? "," : "."}`, pause: n < l.length - 1 ? 0.3 : PAUSE["."] }); });
   }
-  take(out, chunks) { for (const { text, spoken } of chunks) { const c = bare(text).slice(-1), few = !/[.!?…]/.test(c); if (/the link on your screen\W*$/.test(spoken) && count(spoken) < 8) { this.left = true; continue; } this.say(out, { text, spoken: this.last?.few ? spoken : spoken[0].toUpperCase() + spoken.slice(1), pause: PAUSE[c] ?? 0.3, ...(few ? { few } : {}) }); } }
+  take(out, chunks) { for (const { text, spoken, soft } of chunks) { const c = bare(text).slice(-1), few = !/[.!?…]/.test(c); if (/the link on your screen\W*$/.test(spoken) && count(spoken) < 8) { this.left = true; continue; } this.say(out, { text, spoken: this.last?.few ? spoken : spoken[0].toUpperCase() + spoken.slice(1), pause: soft ? PAUSE.soft : PAUSE[c] ?? 0.3, ...(few ? { few } : {}) }); } }
   /** The pause may still grow: where a paragraph ends is known only when the next line comes. Whoever speaks it looks at that moment. */
   say(out, s) { this.free(out); out.push(s); this.last = s; this.any = true; }
   /** A label waits for what is under it: spoken before it, or left out with it. */

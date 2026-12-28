@@ -1,0 +1,39 @@
+diff --git a/src/vs/workbench/services/decorations/browser/decorationsService.ts b/src/vs/workbench/services/decorations/browser/decorationsService.ts
+--- a/src/vs/workbench/services/decorations/browser/decorationsService.ts
++++ b/src/vs/workbench/services/decorations/browser/decorationsService.ts
+@@ -170,7 +170,7 @@ class DecorationStyles {
+ 		this._dispoables.dispose();
+ 	}
+ 
+-	asDecoration(data: IDecorationData[], onlyChildren: boolean): IDecoration {
++	asDecoration(data: IDecorationData[], onlyChildren: boolean, own?: string /* Kural: see getDecoration */): IDecoration {
+ 
+ 		// sort by weight
+ 		data.sort((a, b) => (b.weight || 0) - (a.weight || 0));
+@@ -199,7 +199,8 @@ class DecorationStyles {
+ 		if (onlyChildren) {
+ 			// show items from its children only
+ 			badgeClassName = rule.bubbleBadgeClassName;
+-			tooltip = localize('bubbleTitle', "Contains emphasized items");
++			// Kural: a folder of the project says what Kural may do there (bridge/access.js), also when files in it changed
++			tooltip = own || localize('bubbleTitle', "Contains emphasized items");
+ 		}
+ 
+ 		return {
+@@ -348,6 +349,7 @@ export class DecorationsService implements IDecorationsService {
+ 			}
+ 		}
+ 
++		const own = all.find(data => data.tooltip)?.tooltip;		// Kural: what the folder says of itself, before its files come in
+ 		if (includeChildren) {
+ 			// (resolved) children
+ 			const iter = this._data.findSuperstr(uri);
+@@ -367,7 +369,7 @@ export class DecorationsService implements IDecorationsService {
+ 
+ 		return all.length === 0
+ 			? undefined
+-			: this._decorationStyles.asDecoration(all, containsChildren);
++			: this._decorationStyles.asDecoration(all, containsChildren, own);		// Kural: with the folder's own words
+ 	}
+ 
+ 	private _fetchData(map: DecorationEntry, uri: URI, provider: IDecorationsProvider): IDecorationData | null {

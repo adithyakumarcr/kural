@@ -1,5 +1,5 @@
 // What a tool does, in plain words, and the cards that ask for it.
-const path = require("path"), os = require("os"), { expand } = require("./policy/paths"), { inside } = require("../projects/paths"), { TOOL: THERE } = require("./policy/computer"), { teamTool } = require("./policy/agents");
+const path = require("path"), os = require("os"), { expand } = require("./policy/paths"), { inside } = require("../projects/paths"), { TOOL: THERE } = require("./policy/computer"), { teamTool } = require("./policy/agents"), { browserTool } = require("./policy/browser");
 const FILES = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]), LOOKS = new Set(["Grep", "Glob", "LS"]);
 const base = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || "", site = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "a page"; } }, short = (t, n = 60) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const server = (tool) => { const m = /^mcp__(.+?)__(.+)$/.exec(tool); return m ? { who: m[1].replace(/^claude_ai_/, "").replace(/[_-]+/g, " "), what: m[2] } : null; };
@@ -8,7 +8,8 @@ const fileOf = (i) => i.file_path || i.notebook_path || "", times = (n, one, man
 /** What it does now: "Reading a.py" */
 function now(tool, i = {}) {
   if (tool === "Read") return `Reading ${base(i.file_path)}`; if (LOOKS.has(tool)) return i.pattern ? `Searching for ${short(i.pattern, 40)}` : "Searching"; if (tool === "Write") return `Writing ${base(i.file_path)}`; if (FILES.has(tool)) return `Changing ${base(fileOf(i))}`;
-  { const t = teamTool(tool); if (t) return { start_agents: "Starting agents", wait_for_agents: "Waiting for the agents", tell_agent: `Telling ${short(i.name, 40)}`, stop_agent: `Stopping ${short(i.name, 40)}` }[t]; }
+  { const t = teamTool(tool); if (t) return { start_agents: "Starting agents", wait_for_agents: "Waiting for the agents", tell_agent: `Telling ${short(i.name, 40)}`, stop_agent: `Stopping ${short(i.name, 40)}`, read_report: `Reading the report of ${short(i.name, 40)}` }[t]; }
+  { const t = browserTool(tool); if (t) return { browser_open: i.go === "close" ? "Closes the page" : i.url ? `Opens ${short(i.url, 60)}` : "Opens a page", browser_look: "Reads the page", browser_act: "Works in the page" }[t]; }
   if (THERE.test(tool)) return { run_command: `Running ${short(i.command, 40)}`, read_file: `Reading ${base(i.path)}`, write_file: `Writing ${base(i.path)}`, list_dir: "Looking at a folder" }[THERE.exec(tool)[1]];
   if (tool === "Bash") return i.description ? short(i.description) : `Running ${short(i.command, 40)}`; if (tool === "WebSearch") return "Searching the web"; if (tool === "WebFetch") return `Reading ${site(i.url)}`; if (tool === "Skill") return `Using ${short(i.skill || i.command || "a skill", 40)}`; const m = server(tool); return m ? `Using ${m.who}` : "Working";
 }

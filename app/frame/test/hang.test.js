@@ -74,4 +74,10 @@ test("a press on the page took the keyboard out of the editor and opened a menu:
   const e = require("./electron")(), { FrameWindow } = require("../window"), w = new FrameWindow(e, {}), code = new e.WebContentsView(), at = () => (w.focused === code ? "code" : "page"); w.add(code, 1); w.views.get(code).shown = true; const menu = (back) => { w.lift(true); w.lift(false, back); return at(); };
   code.webContents.focus(); w.wc.focus(); assert.equal(menu(true), "code"); w.wc.focus(); assert.equal(menu(false), "page", "he pressed elsewhere"); assert.equal(menu(true), "page", "that was another press");
   code.webContents.focus(); assert.equal(menu(false), "code", "opened with keys"); w.wc.focus(); w.win.emit("focus"); assert.equal(menu(true), "page", "he was in another program meanwhile"); code.webContents.focus(); w.keyboard(); assert.equal(menu(true), "page", "the page asked for it");
+  w.place(code, { x: 0, y: 40, w: 800, h: 600 }); w.wc.focus(); w.lift(true); w.lift(false, false, { x: 0, y: 40, w: 800, h: 600 }); assert.equal(at(), "code", "he closed it with a click into the code"); w.wc.focus(); w.lift(true); w.lift(false, false, { x: 820, y: 40, w: 90, h: 90 }); assert.equal(at(), "page");
+});
+test("a click into an editor, or the keyboard back in it: Tab completion hears of it (bridge/tab.js); not from the side bar, nor for another button", async () => {
+  const f = await withCode(); await f.open("p1"); const wc = f.all[0].webContents, heard = async () => { await turn(); const n = wc.sent.filter(([c, a]) => c === "vscode:runAction" && a.id === "kuralBridge.here").length; wc.sent.length = 0; return n; }; await heard();
+  const up = (button) => wc.emit("input-event", {}, { type: "mouseUp", button }); up("left"); assert.equal(await heard(), 1); up("right"); assert.equal(await heard(), 0); f.page.focus(); wc.focus(); assert.equal(await heard(), 1);
+  wc.executeJavaScript = async () => false; up("left"); assert.equal(await heard(), 0, "the keyboard is in the side bar"); f.end();
 });

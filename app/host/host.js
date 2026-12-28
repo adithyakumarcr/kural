@@ -17,11 +17,11 @@ const path = require("path"), fs = require("fs");
 const { ACTIONS, EVENTS, STATE } = require("../protocol/messages.mjs"), { serve, no } = require("../protocol/link.mjs");
 const files = require("./core/files"), chats = require("./core/chats"), disk = require("./core/disk"), { killTree } = require("./claude/killtree"), kids = require("./claude/kids");
 
-const AREAS = ["projects", "devices", "claude", "changes", "quick", "voice", "import", "enhance", "ai", "update"];              // folders beside this file
+const AREAS = ["projects", "devices", "roles", "rules", "claude", "skills", "changes", "quick", "voice", "import", "enhance", "ai", "update", "shortcuts", "plugins", "browser"];              // folders beside this file
 const KEEP = ["projects", "tabs", "look", "prefs", "place", "notices"];   // the parts of S that are saved. The rest is found again at the start
 
 /** Files of Kural's own that could not be read at this start: written down, and he hears of those that held something of his. */
-const HIS = { "state.json": "the list of your projects, with your settings", "trust.json": "the folders you trust", "devices.json": "your computers", "apps.json": "the commands of your apps", "voice.json": "the settings of the voice" };
+const HIS = { "state.json": "the list of your projects, with your settings", "trust.json": "the folders you trust", "devices.json": "your computers", "apps.json": "the commands of your apps", "voice.json": "the settings of the voice", "skills.json": "which skills and connectors are switched off", "shortcuts.json": "your shortcuts for messages", "roles.json": "your roles", "rules.json": "your own rules" };
 function damaged(ctx) {
   const l = files.readJson.damaged.filter((x) => x.file.startsWith(ctx.data + path.sep)); files.readJson.damaged = files.readJson.damaged.filter((x) => !l.includes(x)); for (const x of l) ctx.log(`damaged: ${x.file}, kept beside it. ${x.lost ? "The older copy could not be read either" : "The older copy is used"}`);
   const gone = l.filter((x) => x.lost).map((x) => path.basename(x.file)), his = gone.map((n) => HIS[n]).filter(Boolean), chats = ctx.chats.broken.splice(0); if (!his.length && !chats.length) return;

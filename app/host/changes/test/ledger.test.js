@@ -70,7 +70,7 @@ test("an open page is told when it should look again", async () => {
 });
 test("notes: add, change, take out, send as one message", async () => {
   const w = await start({ api: { "a.js": TEN } }), c = w.chat("Notes"), sent = [], { id } = w.H["changes.note"]({ id: c, note: { path: "api/a.js", line: 3, t: "too slow" } }); w.H["changes.note"]({ id: c, note: { id, path: "api/a.js", line: 3, t: "too slow here" } }); const b = w.H["changes.note"]({ id: c, note: { path: "api/a.js", line: 4, old: true, t: "why?" } }); w.H["changes.note"]({ id: c, note: { path: "api/a.js", line: 9, t: "x" } }); w.H["changes.note"]({ id: c, note: { id: b.id, t: "" } });
-  assert.equal((await why(w.H["changes.sendNotes"]({ id: c }))).why, "later"); assert.equal(w.h.ctx.chats.get(c).notes.length, 2); w.h.ctx.areas.claude = { send: async (a) => { sent.push(a); return {}; } }; await w.H["changes.sendNotes"]({ id: c }); assert.equal(sent[0].text, "api/a.js:3\ntoo slow here\n\napi/a.js:9\nx"); assert.deepEqual(w.h.ctx.chats.get(c).notes, []); await w.close();
+  assert.equal((await why(w.H["changes.sendNotes"]({ id: c }))).why, "later"); assert.equal(w.h.ctx.chats.get(c).notes.length, 2); w.h.ctx.areas.claude = { send: async (a) => { sent.push(a); return {}; } }; await w.H["changes.sendNotes"]({ id: c }); assert.equal(sent[0].text, "api/a.js L3\ntoo slow here\n\napi/a.js L9\nx"); assert.deepEqual(w.h.ctx.chats.get(c).notes, []); await w.close();
 });
 test("his unsaved text can't be saved: the tool is refused with the editor's sentence", async () => {
   const w = await start({ api: { "a.js": TEN } }), c = w.chat("Unsaved"); w.h.ctx.areas.projects.bridge.save = async () => "a.js was changed on disk too.";

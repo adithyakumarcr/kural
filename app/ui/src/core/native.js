@@ -15,16 +15,19 @@ export const nativeShown = () => (front.value === "code" && !project.value.none)
 export const floating = () => !!(S.menu || S.fromEditor || S.bell?.project === S.projectId || S.dialog || asked.value || S.quick || floats(S.page) || S.floats > 0 || (S.list && S.narrow));
 
 // Did the press that opens a menu take the keyboard out of the editor? Then the page got it just before that press. Esc gives it back there, as after a menu he opened with keys
-const hand = { fresh: false, came: false, esc: false };
+const hand = { fresh: false, came: false, esc: false, into: null };
 /** The page got the keyboard, or he pressed something. over: something is open already. */
-export function pressed(e, over) { if (e.type === "focus") return void (hand.fresh = true); hand.esc = e.key === "Escape"; if (!over) hand.came = hand.fresh && e.type === "pointerdown" && !!(e.button || e.ctrlKey || e.target?.closest("button")); hand.fresh = false; }      // a press into the chat box opens nothing: there he wants to write
+export function pressed(e, over) { if (e.type === "focus") return void (hand.fresh = true); hand.esc = e.key === "Escape"; hand.into = (over && e.type === "pointerdown" && e.target?.closest?.("[data-native]")) || null; if (!over) hand.came = hand.fresh && e.type === "pointerdown" && !!(e.button || e.ctrlKey || e.target?.closest("button")); hand.fresh = false; }      // a press into the chat box opens nothing: there he wants to write
+
+/** He closed a menu with a click into the code (or the preview): there he goes on, not in the chat box. */
+export const intoNative = () => !!hand.into && nativeShown();
 
 export function startLift() {
   if (!S.app) return;
   let was = false;
   watchEffect(() => {
     const on = floating() && nativeShown();
-    if (on !== was) { was = on; window.kural.frame.call("ui.lift", { on, back: !on && hand.came && hand.esc }); }
+    if (on !== was) { was = on; window.kural.frame.call("ui.lift", { on, back: !on && hand.came && hand.esc, ...(!on && hand.into ? { at: rectOf(hand.into) } : {}) }); }
   });
 }
 /** `zoom` above the element (the text size, App.vue). Chromium with currentCSSZoom already counts it in the rects; ours doesn't. */

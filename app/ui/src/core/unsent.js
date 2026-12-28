@@ -17,7 +17,7 @@ export const makeKept = () => {
     /** What was left when the window closed, for the box, now that the chat is read: not what the host took after all. null: nothing. */
     back(id, chat) {
       away.delete(id); if (!old.delete(id)) return null; const { sent = [], draft } = now[id] || {}, n = chat.dn || 0, his = chat.items.filter((i) => i.k === "me"), own = (d) => (d?.dn || 0) >= n;
-      const rest = sent.filter((m) => { const t = m.t.trim().replace(/^\/split\s+(?=\S)/, ""), i = his.findIndex((x) => x.at >= m.at && x.t === t); if (i >= 0) his.splice(i, 1); return i < 0; }), mine = draft && own(draft) ? draft : null; now[id] = {}; if (!rest.length && !mine) return tidy(id), null;
+      const rest = sent.filter((m) => { const t = m.t.trim(), i = his.findIndex((x) => x.at >= m.at && x.t === t); if (i >= 0) his.splice(i, 1); return i < 0; }), mine = draft && own(draft) ? draft : null; now[id] = {}; if (!rest.length && !mine) return tidy(id), null;
       const box = mine || (rest.every(own) ? {} : chat.draft) || {}, d = { text: [...rest.map((m) => m.t), box.text].filter(Boolean).join("\n\n"), chips: [...rest.flatMap((m) => m.chips || []), ...(box.chips || [])] }; this.draft(id, d, n); return d;      // (the older draft of the host became the message)
     },
   };

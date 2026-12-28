@@ -5,3 +5,11 @@ test("answers in VS Code load no picture of the web by themselves", () => {     
   const ts = path.join(__dirname, "../../../build/vscode-src/src/vs/base/browser/markdownRenderer.ts"); if (fs.existsSync(ts)) assert.match(/interface MarkdownSanitizerConfig \{[\s\S]*?\n\}/.exec(fs.readFileSync(ts, "utf8"))[0], /remoteImageIsAllowed/);
 });
 test("a Mac: quitting waits for Kural's answer, links and files that start it arrive, the menu bar asks Kural", () => { const t = added(read("0100-one-window.patch")); for (const w of [/isMacintosh && !kuralFrame\(\) && this\.windowCounter === 0/, /initialProtocolUrls\?\.openables/, /macOpenFiles/, /kuralFrame\(\)\?\.menu\(menu\)/, /!this\.appMenuInstalled && !kuralFrame\(\)/]) assert.match(t, w); });
+test("one folder is one folder for VS Code's trust, by whichever letters it is written: his no counts, and his yes isn't kept twice", async () => {
+  const ts = added(read("0100-one-window.patch")).replace(/^\+/gm, ""), body = /trust: (async \(yes: string\[\], no: string\[\]\) => \{[\s\S]*?\n\t\t\})/.exec(ts)[1], js = require("module").stripTypeScriptTypes(`const f = ${body};`), kept = {};
+  for (const isLinux of [false, true]) {
+    const low = (s) => (isLinux ? s : s.toLowerCase()), storage = { get: (k) => kept[k], store: (k, v) => { kept[k] = v; } }, URI = { file: (p) => ({ toJSON: () => ({ p }) }), revive: (u) => ({ fsPath: u.p }) }, isParent = (p, c) => low(p).startsWith(`${low(c)}/`), isEqual = (a, b, ic) => (ic ? a.toLowerCase() === b.toLowerCase() : a === b);
+    const trust = new Function("storage", "StorageScope", "StorageTarget", "URI", "isParent", "isEqual", "isLinux", "TRUST_KEY", "TRUSTED_BY_KURAL", `${js}; return f;`)(storage, {}, {}, URI, isParent, isEqual, isLinux, "t", "k"), has = () => JSON.parse(kept.t).uriTrustInfo.map((i) => i.uri.p);
+    kept.t = kept.k = undefined; await trust(["/Work/Cell"], []); await trust(["/work/cell"], []); assert.deepEqual(has(), isLinux ? ["/Work/Cell", "/work/cell"] : ["/Work/Cell"]); await trust([], ["/work/CELL"]); assert.deepEqual(has(), isLinux ? ["/Work/Cell", "/work/cell"] : []);
+  }
+});

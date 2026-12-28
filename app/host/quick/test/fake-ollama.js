@@ -33,12 +33,12 @@ function start({ port = 0, models = ["qwen2.5-coder:1.5b-base"], load = 0, read 
       const wait = (loaded ? 0 : load) + ((prompt.length - same) / 3.5) * read; last = prompt; loaded = true;
       const stop = j.options?.stop || [], all = say(m?.[1] || "").match(/\s*[^\s]+|\s+/g) || [], words = all.slice(0, j.options?.num_predict || 64), why = words.length < all.length ? "length" : "stop";
       let text = "", i = 0;
-      const end = () => { if (j.stream === false) return res.end(JSON.stringify({ response: text, done: true })); line({ done: true, done_reason: why }); res.end(); };
+      const end = (why_ = why) => { if (j.stream === false) return res.end(JSON.stringify({ response: text, done: true })); line({ done: true, done_reason: why_ }); res.end(); };
       const next = () => {
         if (i >= words.length) return end();
         const was = text.length; text += words[i++];
         const cut = Math.min(...stop.map((s) => text.indexOf(s)).filter((n) => n >= 0), Infinity);
-        if (cut < Infinity) { const piece = text.slice(was, cut); text = text.slice(0, cut); if (j.stream !== false && piece) line({ response: piece }); return end(); }
+        if (cut < Infinity) { const piece = text.slice(was, cut); text = text.slice(0, cut); if (j.stream !== false && piece) line({ response: piece }); return end("stop"); }
         if (j.stream !== false) line({ response: text.slice(was) });
         later(next, token);
       };

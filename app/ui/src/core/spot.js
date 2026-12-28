@@ -5,13 +5,19 @@ const at = (page, group, rows) => rows.map(([row, words]) => ({ page, group, row
 export const SETTINGS = [
   ...at("Look", "Colours and themes", [["Theme", "dark light system mode appearance night day"], ["Background", "tone black grey neutral warm cool"], ["Colour", "color accent purple blue green hue highlight"], ["App font", "font typeface letters text"], ["Code font", "font monospace editor letters"], ["Text size", "font size bigger smaller large small letters"], ["Zoom", "scale bigger smaller window magnify"]]),
   ...at("AI", "AI", [["Claude", "account sign in out login limit usage plan model claude code"], ["ChatGPT", "codex openai account sign in login add ai limit"], ["Gemini", "google agy account sign in login add ai limit"]]),
-  ...at("Voice", "Voice", [["Talk to Kural", "voice speech microphone speak dictate turn on"], ["Key", "voice hold tap shortcut alt k talk"], ["Microphone", "voice mic input level"], ["Answer aloud", "voice speak read sound mute"], ["Speed", "voice speed faster slower reading rate"], ["Voice", "voice speaker who sounds"]]),
+  ...at("Roles", "Roles", [["New role", "role persona character critic teacher explorer mood agent who answers instructions"], ["Your roles", "roles list change delete"], ["Came with Kural", "roles explorer critic teacher code auditor tester writer"]]),
+  ...at("AI", "AI", [["Your rules in every project", "rule instruction always never prompt custom claude.md agents.md"]]),
+  ...at("Voice", "Voice", [["Voice mode", "voice speech speak talk conversation aloud download remove alt k"], ["Microphone", "voice mic input level"], ["Speed", "voice speed faster slower reading rate"], ["Voice", "voice speaker who sounds"]]),
+  ...at("Skills", "Skills", [["New skill", "skills slash command instructions prompt claude add write"], ["Your skills", "skills list switch off edit delete slash commands"]]),
+  ...at("Connectors", "Connectors", [["Add a connector", "connectors mcp server jira notion github figma linear database add connect tools"], ["Your connectors", "connectors mcp sign in switch off remove"]]),
+  ...at("Shortcuts", "Shortcuts for messages", [["New shortcut", "slash / own text snippet prompt template message save"], ["Your shortcuts", "slash list change delete own text"]]),
+  ...at("Plugins", "Plugins", [["Your plugins", "plugin installed update remove switch off"], ["Browse", "plugin plugins install marketplace claude code codex skills agents"], ["Marketplaces", "plugin marketplace add repo source"]]),
   ...at("Devices", "Computers", [["Add a computer", "ssh device remote robot raspberry pi server terminal desktop"]]),
   ...at("General", "General", [["Notifications", "notify alert sound when away"], ["Tab completion", "autocomplete suggestions ghost text inline off on"], ["Keyboard shortcuts", "keys hotkeys keybindings"], ["What leaves this computer", "privacy data send telemetry security"], ["Your data", "folder where stored files backup"], ["Log", "logs error debug"], ["Version", "about update release"]]),
 ];
 
-/** A row that is only there once something else is on: the row to turn on first, else "". voice: the state of the voice. */
-export const first = (r, voice, ready) => (r.page !== "Voice" || r.row === "Talk to Kural" ? "" : !ready ? "Talk to Kural" : ["Speed", "Voice"].includes(r.row) && !voice.aloud ? "Answer aloud" : "");
+/** A row that is only there once something else is on: the row to turn on first, else "". */
+export const first = (r, ready) => (r.page !== "Voice" || r.row === "Voice mode" || ready ? "" : "Voice mode");
 
 const word = (s) => s.toLowerCase().replace(/[.\s]+$/, "");
 /** How well `q` fits a title, or else the other words of a row. 0: not at all. 100 = exactly it. */
@@ -40,8 +46,12 @@ export function fileScore(q, path) {
 }
 /** Does this row fit well enough to stand before "Ask Kural"? A file does by a short form of its name too (srv, setjs), as in VS Code. */
 export const fits = (r) => !!r.code || r.points >= (r.kind === "File" ? 50 : 55);
-/** "preflow.py:12" -> {q: "preflow.py", line: 12} */
-export const lineOf = (s) => { const m = String(s).trim().match(/^(.+?):(\d+)(?::\d+)?$/); return m ? { q: m[1], line: +m[2] } : { q: String(s).trim(), line: 0 }; };
+/** "preflow.py:12", "preflow.py L12", as Kural writes it -> {q: "preflow.py", line: 12}. "L12-L14" and "12-14" have an end: to */
+export const lineOf = (s) => { const m = String(s).trim().match(/^(.+?)(?::|\s+L)(\d+)(?:-L?(\d+)|:\d+)?$/); return m ? { q: m[1], line: +m[2], ...(+m[3] > +m[2] ? { to: +m[3] } : {}) } : { q: String(s).trim(), line: 0 }; };
+/** Lines as they are written everywhere: "L12", "L12-L14". */
+export const places = (from, to) => `L${from}${to > from ? `-L${to}` : ""}`;
+/** What voice says as words, "preflow.py, line 12 to 14", as it is written: "preflow.py L12-L14". */
+export const inPlaces = (t) => String(t || "").replace(/(?:, )?\blines? (\d+)(?:(?: to |-)(\d+))?\b/gi, (m, a, b, at) => (at && m[0] === "," ? " " : "") + places(+a, +b || 0));
 /** Is this a question, more than something to find? */
 export function isQuestion(s) {
   const q = String(s).trim(), n = q.split(/\s+/).length;

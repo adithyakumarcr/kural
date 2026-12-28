@@ -46,9 +46,9 @@ class Speaker:
     def __init__(self, config):
         self.config = config
 
-    def synthesize(self, text, voice=None, speed=1.0, first=False, pause=0.0):
+    def synthesize(self, text, voice=None, speed=1.0, first=False, pause=0.0, wanted=lambda: True):
         """→ (np.int16 array, sample_rate). first: the first piece of an answer (a little quality for speed).
-        pause: seconds of silence after its last sound."""
+        pause: seconds of silence after its last sound. wanted(): somebody still waits for it."""
         raise NotImplementedError
 
     def warm(self):
@@ -143,7 +143,7 @@ class FakeSpeaker(Speaker):
 
     RATE = 16000
 
-    def synthesize(self, text, voice=None, speed=1.0, first=False, pause=0.0):
+    def synthesize(self, text, voice=None, speed=1.0, first=False, pause=0.0, wanted=lambda: True):
         import time
 
         time.sleep(float((self.config or {}).get("fake", {}).get("delayMs", 0)) / 1000.0)
