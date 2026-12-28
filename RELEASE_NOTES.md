@@ -1100,8 +1100,7 @@ Get the last 1.x from [1.3.0-beta.1](https://github.com/adithyakumarcr/kural/rel
 Your 1.x chats and settings are as you left them. What you did in Kural 2 stays in its own folders, for when you come back.
 
 ### Is the file the real one?
-`SHA256SUMS` lists every file, and `SHA256SUMS.sig` is its signature. `gh attestation verify <file> --repo adithyakumarcr/kural`
-says where it was built.
+`SHA256SUMS` lists every file, and `SHA256SUMS.sig` is its signature.
 
 ## Downloads
 

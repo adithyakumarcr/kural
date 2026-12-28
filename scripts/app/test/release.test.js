@@ -30,3 +30,30 @@ test("Windows holds what has just run: the folder is moved a moment later, or co
   for (const [f, re] of [["scripts/app/make-win.sh", /trap '([^']+)' EXIT/], ["scripts/app/build.sh", /move "\$OUT\.new" "\$OUT"; (rm .*)$/m]]) { const last = re.exec(fs.readFileSync(path.join(ROOT, f), "utf8"))[1]; assert.equal(spawnSync("bash", ["-euo", "pipefail", "-c", `rm() { return 1; }; S=x OUT=y; trap '${last}' EXIT; true`]).status, 0, f); }
   for (const f of ["scripts/vscode/build.sh", "scripts/app/build.sh"]) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), "utf8"), /(^|[;&]\s*|then )mv "/m, f);
 });
+
+test("a tag releases the programs of the green run that built its source, and of no other", { skip }, async (t) => {
+  const { find } = require(path.join(ROOT, "scripts/release-built.js")), d = fs.mkdtempSync(path.join(os.tmpdir(), "k2 built-")); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const git = (...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: d, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const commit = (f, s) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), s); git("add", "-A"); git("commit", "-qm", f); return git("rev-parse", "HEAD"); };
+  git("init", "-qb", "main"); commit("app/a.js", "1"); git("switch", "-qc", "release-2.0"); const built = commit("app/a.js", "2"); git("switch", "-q", "main"); git("merge", "-q", "--no-ff", "-m", "merge", "release-2.0"); const merged = git("rev-parse", "HEAD"), tag = commit(".github/workflows/build-2.yml", "x");
+  const names = ["first", "test (ubuntu-24.04)", "test (macos-15)", "linux", "linux-check (ubuntu-22.04)", "linux-check (ubuntu-24.04)", "macos", "windows", "windows-check"], run = (o) => ({ id: 13, run_number: 13, path: ".github/workflows/build-2.yml", conclusion: "success", event: "push", head_sha: built, head_repository: { full_name: "me/kural" }, ...o });
+  const ask = (o, { sha = tag, red = "", gone = "", none = "" } = {}) => find({ sha, repo: "me/kural", cwd: d, get: async (p) => p.includes("/jobs") ? { jobs: names.map((name) => ({ name, conclusion: name === red ? "failure" : "success" })) } : p.includes("/artifacts") ? { artifacts: ["linux", "macos", "windows", "picture-macos"].filter((n) => n !== none).map((name) => ({ name, expired: name === gone })) } : { workflow_runs: [run(o)] } });
+  const yes = async (...a) => assert.equal((await ask(...a)).run?.id, 13), no = async (re, ...a) => { const r = await ask(...a); assert.equal(r.run, null); assert.match(r.said.join(), re); };
+  await yes({}); await yes({ event: "pull_request" }); await yes({ event: "workflow_dispatch" }); await yes({}, { sha: merged });
+  await no(/isn't a green run/, { conclusion: "failure" }); await no(/isn't a green run/, { path: ".github/workflows/build.yml" }); await no(/another repository/, { head_repository: { full_name: "you/kural" } }); await no(/another repository/, { head_repository: null }); await no(/started by/, { event: "pull_request_target" });
+  await no(/is gone/, { head_sha: "0".repeat(40) }); await no(/names no commit/, { head_sha: "--output=x" });
+  for (const red of ["first", "test (macos-15)", "linux-check (ubuntu-22.04)", "macos", "windows-check"]) await no(/no green job/, {}, { red });
+  await no(/"macos" isn't there/, {}, { gone: "macos" }); await no(/"windows" isn't there/, {}, { none: "windows" });
+  for (const f of ["app/b.js", "scripts/app/build.sh", "patches/kural/0100-x.patch", "app/package.json"]) { const other = commit(f, "3"); await no(new RegExp(`differs, such as ${f.replace(/[.]/g, "\\.")}`), {}, { sha: other }); git("reset", "-q", "--hard", tag); }
+  // main had something the pull request's commit didn't have: what GitHub tried was another source
+  git("reset", "-q", "--hard", merged + "^1"); commit("app/late.js", "1"); git("merge", "-q", "--no-ff", "-m", "merge", built); fs.rmSync(path.join(d, "app/late.js")); git("add", "-A"); git("commit", "-qm", "gone again");
+  await no(/main had something/, { event: "pull_request" }, { sha: git("rev-parse", "HEAD") }); await no(/isn't merged/, { event: "pull_request" }, { sha: built });
+  // the same source with another workflow, on a branch nobody merged
+  git("reset", "-q", "--hard", tag); git("switch", "-qc", "stray"); const stray = commit(".github/workflows/build-2.yml", "uploads anything"); git("switch", "-q", "main"); await no(/isn't merged into the tag's/, { head_sha: stray });
+});
+
+test("the tag's own run builds nothing, waits for no Mac, and the key stays in the job that only a tag starts", () => {
+  const y = fs.readFileSync(path.join(ROOT, ".github/workflows/build-2.yml"), "utf8"), job = (n) => y.split(`\n  ${n}:\n`)[1].split(/\n  [a-z-]+:\n/)[0];
+  for (const n of ["test", "linux", "macos", "windows"]) assert.match(job(n), /^    if: \$\{\{ !startsWith\(github\.ref, 'refs\/tags\/'\) \}\}$/m, n);
+  const r = job("release"); assert.match(r, /^    needs: first\b/m); assert.match(r, /^    environment: release$/m); assert.match(r, /startsWith\(github\.ref, 'refs\/tags\/v2\.'\)/); assert.ok(r.indexOf("release-built.js") < r.indexOf("download-artifact")); assert.match(r, /run-id: "\$\{\{ steps\.built\.outputs\.run \}\}"/); assert.equal(y.split("secrets.").length, 2);
+});
