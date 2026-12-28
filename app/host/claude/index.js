@@ -60,21 +60,18 @@ module.exports = (plain) => {
   ctx.on("state", (k) => { if (k === "ais" && !off) E.gpt.draw(); if (k === "projects" && !off) for (const x of live.values()) if (x.c) x.trust(); });
 
   // ---------- after a start: nothing may look as if it still worked
-  const time = (...f) => { try { return fs.statSync(path.join(ctx.data, ...f)).mtimeMs; } catch { return 0; } }, listed = time("chats.json");   // before this start writes it again
+  const time = (...f) => { try { return fs.statSync(path.join(ctx.data, ...f)).mtimeMs; } catch { return 0; } };
   async function recover() {
     // Without the file (it is lost, or can't be opened now) the chats say it themselves: who waits (resume), and which commands ran on.
     const left = files.readJson(leftFile, true) || { back: Object.fromEntries(ctx.chats.all().filter((m) => m.behind).map((m) => [m.id, (ctx.chats.get(m.id)?.items || []).filter((i) => i.k === "term" && i.bg && i.state === "run").map((i) => i.id)])) }, last = time("claude-left.json"), C = ctx.areas.changes;
-    const late = new Map();
     // Did Kural close, or only this process? The window that started the last one still runs then (tester D23).
     const by = opt.parent || "", again = !!by && left.parent === by && !left.bye; bye = false; parent = by;
     E.gone = killTree.wait(endLeft(ctx.data)).finally(() => { if (off) return; saved(); note(); });      // until then nobody else may open the same conversation, and the next start would look for them again
     fs.rmSync(E.tmp, { recursive: true, force: true });
     let found = []; try { found = (await ctx.areas.changes?.recover?.()) || []; } catch (e) { ctx.log(`recover: ${e.stack}`); }
     const alive = (id) => time("chats", id, "events.jsonl");   // the last thing that was written: until then it worked
-    // The list is written a moment later than the chats. After a crash a chat that is newer than the list counts itself, or it "works" for ever.
-    for (const { id } of ctx.chats.all()) if (alive(id) > listed - 50) { const at = alive(id), c = ctx.chats.get(id); if (c) { late.set(id, at); ctx.chats.set(c, {}); } }
     for (const m of ctx.chats.all()) {
-      const mine = found.filter((f) => f.chat === m.id && f.files?.length), cut = m.status === "run" || m.status === "ask"; if (!cut && !mine.length) continue; const c = ctx.chats.get(m.id), until = Math.max(late.get(m.id) || alive(m.id), last); if (!c) continue;
+      const mine = found.filter((f) => f.chat === m.id && f.files?.length), cut = m.status === "run" || m.status === "ask"; if (!cut && !mine.length) continue; const c = ctx.chats.get(m.id), until = Math.max(alive(m.id), last); if (!c) continue;
       // what an agent had changed stands in the book of the chat that leads it: its own chat and its line must know it, too
       const did = new Map(); if (cut) for (const [who, lead] of m.parent ? [[m.id, m.parent]] : c.items.filter((i) => i.k === "agents" && i.state === "run").flatMap((i) => i.list.filter((r) => LIVE.has(r.state)).map((r) => [r.chat, m.id]))) try { const f = await C?.agentFiles?.({ chat: lead, turn: ctx.chats.get(lead)?.claude?.turn, who }); if (f?.length) did.set(who, f); } catch (e) { ctx.log(`recover: ${e.stack}`); }
       if (did.has(m.id)) ctx.chats.add(c, { k: "files", f: did.get(m.id), own: true });

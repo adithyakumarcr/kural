@@ -6,6 +6,7 @@
 //   of(chat)         the role that speaks in a chat now         take(chat, id)            what chat.set keeps of the one he chose
 //   text(role, agent), over(name)   what an AI hears            wear(role)               the fields of a chat that has it from the start: an agent's
 //   fromMoods(list)  the moods of Kural 1.3
+const { aiOf } = require("../ai/table");
 const path = require("path"), crypto = require("crypto"), files = require("../core/files"), { READY } = require("./ready"), N = require("./neat"), speak = require("./speak"), F = require("./files"), { write } = require("./write");
 
 module.exports = (ctx) => {
@@ -28,7 +29,8 @@ module.exports = (ctx) => {
   }
   /** As it stands in the list now, so a change of its text counts everywhere; one that was deleted, or that a project changed since he read it, stays as he chose it. */
   function of(c) { const kept = c?.acts || null, live = c?.role?.id && byId(c.role.id); return (live && !live.ask ? live : kept) || null; }
-  const known = (m) => { const l = [...(S.claude?.models || []), ...(S.ais?.codex?.models || [])].filter((x) => x?.id); return !l.length || l.some((x) => x.id === m); };
+  /** Is the model of a role still there? Its own AI's list says it; without that list (Kural has not heard from the AI yet) it counts as there. */
+  const known = (m) => { const l = ((aiOf(m) === "codex" ? S.ais?.codex : S.claude)?.models || []).filter((x) => x?.id); return !l.length || l.some((x) => x.id === m); };
   /** id "": none. Its model comes with it, and the one from before comes back when it goes, unless he chose another one since. */
   function take(c, id) {
     const old = (c.acts?.set && c.model === c.acts.set ? c.acts.was : c.model) || ""; if (!id) return c.role ? { role: null, acts: null, ...(old !== (c.model || "") ? { model: old } : {}) } : {};

@@ -131,7 +131,7 @@ module.exports = (ctx) => {
       "voice.start": (a) => { need(); talker.begin(); ear.start(a); opens(); ctx.areas.quick?.ready?.(SYSTEM, says.SYSTEM); return {}; }, "voice.at": (a) => { ear.at(a); return {}; }, "voice.done": ({ r, ok, v }) => { waits.get(r)?.({ ok, v }); return {}; }, "voice.sound": (a) => { ear.sound(a); return {}; }, "voice.end": (a) => { if (ear.id === a.id) { ear.end(a); talker.end(); follow.off(); mouth.hush(); } return {}; },
       "voice.pick": async ({ id, n }) => { if (n) need(); const r = n || id !== "late" ? await act.pick(n) : await act.late(); if (ear.session) talker.did("", r.say); emit("voice.words", { id, t: "", done: true, ...say(r) }); return {}; },
       "voice.sample": async ({ name, speed }) => { need(); if (name && !FIELDS.name(name)) throw ctx.no("name", "This voice is not there."); mouth.line(SAMPLE, { voice: name || S.voice.name, speed: FIELDS.speed(speed) ? speed : S.voice.speed }); return {}; },
-      "voice.hush": () => { mouth.hush(); talker.cut(); return {}; }, "voice.played": (a) => { mouth.played(a); return {}; },
+      "voice.hush": () => { mouth.hush(); talker.hush(); return {}; }, "voice.played": (a) => { mouth.played(a); return {}; },
     },
     async stop() { stopLoad?.abort(); save.now(); closed = true; clearTimeout(soon); ear.stop(); talker.end(); mouth.stop(); await rest(); },
   };

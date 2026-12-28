@@ -14,10 +14,23 @@ test("it begins before the silence is over, and asks only once when he has said 
   await until(() => x.spoken().length === 2, "one answer"); await wait(700); const n = x.model.asked.length; await f.say("Next error.", { early: 20 }); assert.equal(x.model.asked.length, n, "a command needs no model");
 });
 test("he talks over it: quiet, and only what he heard is remembered", async (t) => {
-  long(t); const x = await talk(t), f = await x.free(); x.model.say = () => "One is here. Two is here. Three is here."; await f.say("Tell me about it."); await until(() => x.speak().length, "it speaks"); await wait(150); await f.say("Wait, what about the panel?"); assert.ok(x.events.some((e) => e[0] === "voice.quiet")); assert.equal(before(last(x)), "They: Tell me about it.\nYou: One is here. —");
+  long(t); const x = await talk(t), f = await x.free(); x.model.say = () => "One is here. Two is here. Three is here."; await f.say("Tell me about it."); await until(() => x.speak().length, "it speaks"); await wait(1200); await f.say("Wait, what about the panel?"); assert.ok(x.events.some((e) => e[0] === "voice.quiet")); assert.equal(before(last(x)), "They: Tell me about it.\nYou: One is here. —");
 });
 test("he goes on before anything was heard: both parts are one question", async (t) => {
   const x = await talk(t), f = await x.free(); x.model.wait = 150; x.model.say = () => "Yes."; await f.say("Why does the arc start late"); await f.say("When the gas is low?"); assert.equal(said(last(x)), "Why does the arc start late When the gas is low?"); assert.equal(before(last(x)), "(It begins now.)"); await until(() => x.spoken().length, "one answer"); await wait(200); assert.deepEqual(x.spoken(), ["Yes."]); assert.equal(x.model.cut, 1);
+});
+test("he only paused, and it began too soon: what it said so far is taken back, and all his words are one question", async (t) => {
+  long(t); const x = await talk(t), f = await x.free(); x.model.say = () => "One is here. Two is here. Three is here."; await f.say("And so my fellow Americans"); await until(() => x.speak().length, "it speaks"); await wait(150); await f.say("ask not"); await until(() => new Set(x.speak().map((s) => s.say)).size === 2, "again"); await wait(150); await f.say("what your country can do for you.");
+  assert.equal(said(last(x)), "And so my fellow Americans ask not what your country can do for you."); assert.equal(before(last(x)), "(It begins now.)");
+});
+test("half an order never starts: he goes on, and the whole of it is given to the chat", async (t) => {
+  const x = await talk(t), f = await x.free(); x.model.say = (p) => (p.includes("<finished>") ? "Done." : /after two seconds/.test(said(p)) ? "It starts. <work>say whole</work>" : "It starts. <work>say half</work>"); await f.say("Make the door open"); await until(() => x.speak().length, "it speaks"); await wait(100); assert.equal(x.k.items("me").length, 0); await f.say("after two seconds."); await until(() => x.k.items("me").length, "the order"); await wait(1500); assert.deepEqual(x.k.items("me").map((i) => i.t), ["say whole"]);
+});
+test("an order just given: Stop takes it back; another command, Esc and the end of the conversation don't", async (t) => {
+  const x = await talk(t), f = await x.free(), n = () => x.k.items("me").length; x.model.say = (p) => (p.includes("<finished>") ? "Done." : "It starts. <work>say hello</work>"); await f.say("Say hello in the chat, will you"); await wait(60); await f.say("Stop."); await wait(1600); assert.equal(n(), 0, "taken back");
+  await f.say("Say hello in the chat, will you"); await wait(60); await f.say("Next error."); await until(() => n() === 1, "after a command"); await until(() => x.k.c().status === "idle", "idle"); await wait(1500);
+  await f.say("Say hello in the chat, will you"); await wait(60); await x.call("voice.hush", {}); await until(() => n() === 2, "after Esc"); await until(() => x.k.c().status === "idle", "idle"); await wait(1500);
+  await f.say("Say hello in the chat, will you"); await wait(60); await x.call("voice.end", { id: f.id }); await until(() => n() === 3, "after the end");
 });
 test("a cough while it thinks doesn't take the question away", async (t) => {
   const x = await talk(t), f = await x.free(); x.model.wait = 120; x.model.say = () => "It waits."; await f.say("Why is it late?"); await f.say("", { drop: true }); f.start(); f.h.emit("turn_end", { utt: 3, text: "Mm-hmm.", silenceMs: 250, reason: "smart" }); await until(() => x.spoken().length, "the answer"); assert.equal(x.model.asked.length, 1);
