@@ -1,3 +1,7 @@
+## Not released yet
+
+- Kural is built on VSCodium 1.143.17232 with Electron 43.10.1: the latest editor and browser security fixes.
+
 ## What's new in 2.0.0-alpha.5
 
 **Kural 2 is a new program, and this is its first public test version.** Say what should change, watch it happen, and look
