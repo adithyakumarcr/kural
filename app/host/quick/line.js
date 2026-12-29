@@ -62,6 +62,10 @@ const claude = (a, seen) => [`Shell: ${a.shell || "bash"}`, `Folder: ${a.cwd}`, 
 
 // A robot, a controller, another computer: a line that starts something there is written by him alone (rules that don't bend, 1)
 const AWAY = /(^|[\s;&|(])(ros2?|rostopic|rosservice|rosaction|roslaunch|rosrun|ssh|mosh|telnet|nc|ncat|socat|minicom|mosquitto_pub|cansend)\s/;
+// The small model finishes half a word with letters that fit, not always with a command there is ("git stas" -> "git stasus")
+const GITS = new Set("add am apply archive bisect blame branch bundle cat-file check-ignore checkout cherry cherry-pick citool clean clone column commit config count-objects credential describe diff difftool fast-export fast-import fetch flow format-patch fsck gc grep gui hash-object help hook init interpret-trailers lfs log ls-files ls-remote ls-tree maintenance merge merge-base merge-file merge-tree mergetool mv name-rev notes p4 prune pull push range-diff rebase reflog remote repack replace request-pull rerere reset restore rev-list rev-parse revert rm send-email shortlog show show-branch show-ref sparse-checkout stage stash status submodule subtree svn switch symbolic-ref tag update-index update-ref var verify-commit verify-tag version whatchanged worktree write-tree".split(" "));
+/** Did it make up a git command? What he wrote whole himself may be an alias of his. */
+const madeUp = (line, typed) => { const m = /(?:^|[\s;&|(])git\s+[a-z-]*$/.exec(typed), w = m && /git\s+([^\s;&|)]*)/.exec(line.slice(m.index)); return !!w && w[1][0] !== "-" && line.length > typed.length && !/[\s;&|)]/.test(line[typed.length]) && !GITS.has(w[1]); };
 const CONTROL = /[\x00-\x08\x0a-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;      // a hidden carriage return would run it without his Enter
 /** What the model wrote -> the whole line, or "" when it is none for him. from: "claude" wrote it whole, the model on this computer only what comes after the cursor. seen: what it was asked with */
 function tidy(raw, a, from, seen = {}) {
@@ -77,6 +81,7 @@ function tidy(raw, a, from, seen = {}) {
   if (a.words) s = s.replace(/^rm\s+-(rf|fr|Rf|fR)\s/, "rm -r ").trim();
   if (!s || s.length > 400 || CONTROL.test(s) || (!a.words && (!s.startsWith(a.line) || s.length <= a.line.length)) || (a.words && s === a.line.trim())) return "";
   if (((s.replace(/\\"/g, "").match(/"/g) || []).length % 2)) s += '"';      // it sometimes forgets the end of a message
+  if (!a.words && madeUp(s, a.line)) return "";
   if (/""$/.test(s) && COMMIT.test(s)) return "";
   if (AWAY.test(s) || secretLine(s) || dangerous(s, a.cwd || "/")) return "";
   return s;

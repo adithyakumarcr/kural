@@ -232,7 +232,7 @@ class Chat {
   async got(m) {
     if (m.type === "rate_limit_event") return (m.codex ? this.E.gpt : this.E.account).usage(m); if (m.type === "system") return this.system(m); if (m.parent_tool_use_id) return;
     if (m.type === "user") { if (m.isReplay) return this.echo(m.uuid); for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === "tool_result") await this.result(b); return; }
-    if (!this.turn && (m.type === "stream_event" || m.type === "assistant")) this.byItself(); const t = this.turn; if (!t || t.ended) return; if (t.parked && m.type !== "result") t.parked = false;
+    if (!this.turn && (m.type === "stream_event" || m.type === "assistant")) this.byItself(); const t = this.turn; if (!t || t.ended) return; if (t.parked && (m.type === "stream_event" || m.type === "assistant")) t.parked = false;      // (after its result comes one more message, that his is done with: nothing is written then)
     if (m.type === "stream_event") {
       const e = m.event || {}, d = e.delta || {}; this.acc.quick(this.id); if (e.type === "content_block_start") { const b = e.content_block || {}; t.write = null; if (b.type === "text") { this.closeAns(); t.stream = true; } else if (b.type === "thinking") { this.closeAns(); this.sub("Thinking"); if (t.think) t.idea = "\n\n"; } else if (b.type === "tool_use" && WRITES.test(b.name)) { t.write = new Written(b.name); this.noTail(); this.sub("Writing"); } }
       else if (e.type === "content_block_delta" && d.type === "text_delta") this.text(d.text); else if (e.type === "content_block_delta" && d.type === "thinking_delta") this.muse(d.thinking); else if (d.type === "input_json_delta" && t.write) this.writes(d.partial_json); return;

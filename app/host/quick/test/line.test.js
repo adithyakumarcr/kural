@@ -6,6 +6,7 @@ const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-l
 test("what the model wrote: the whole line or nothing", () => {
   const t = (raw, line, more = {}, seen) => L.tidy(raw, { line, cwd: "/p", ...more }, more.from || "local", seen), w = { words: true };
   assert.equal(t(" origin main\nls", "git push "), "git push origin main"); assert.equal(t("sh origin", "git pu"), "git push origin"); assert.equal(t(" origin", "git pu"), "", "a word that isn't finished"); assert.equal(t("", "ls "), "");
+  assert.equal(t("us", "git stas"), "", "no such git command"); assert.equal(t("h pop", "git stas"), "git stash pop"); assert.equal(t("us", "npm test && git stas"), ""); assert.equal(t("us -s", "git stat"), "git status -s"); assert.equal(t("foo", "git "), ""); assert.equal(t(" --all", "git lg"), "", "half a word"); assert.equal(t("--all", "git lg "), "git lg --all", "an alias he wrote whole"); assert.equal(t("sion", "git --ver"), "git --version"); assert.equal(t("ck", "git add sta"), "git add stack");
   assert.equal(t("rm -rf build", "delete the folder build", w), "rm -r build"); assert.equal(t("git reset --hard HEAD", "throw it all away", w), ""); assert.equal(t("sudo rm x", "delete x", w), "");
   for (const x of ["ssh pi@10.0.0.4 reboot", "ros2 topic pub /cmd_vel x"]) assert.equal(t(x, "start the robot", w), "", x);
   assert.equal(t("ls\x1b[A", "show the files", w), ""); assert.equal(t("a\rrm -r b", "show the files", w), "");
