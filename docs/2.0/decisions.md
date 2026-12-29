@@ -155,3 +155,22 @@ No new features. What was decided while repairing:
 | Trust given later | The folder gets back the access that "No" took. Context only that he chose himself stays |
 | Another build than last time | VS Code's kept list of its built-in extensions goes at the start, also after an installation by hand (`app/frame/fresh.js`) |
 | Commands on Windows | Auto asks as Agent does. `dir`, `type` and `where` are reading commands. npm, node and python ask as on Linux in Agent |
+
+## Auto, Run and the search box (29 Dec 2026)
+| Topic | Decision |
+|---|---|
+| Auto | "Like god mode": the same as Auto in Claude Code. No card for `main` (commit, merge, pull, push, release), for connectors, rule files or a Mac's private folders, for opening a website or leaving one. This wins over rule 3 and over every "Auto too" on older pages |
+| What still asks in Auto | What may move a machine or reaches another computer or container (rule 1), a repository he locked himself, a file that may be secret on its way to ChatGPT, sending a form, paying, deleting, accepting or signing out on a website, a file sent to a website. A spoken message goes by the rules of Agent. Publishing in the browser stays refused |
+| Auto on Windows | Asks only before a command that starts another program than Git and the simple file tools (npm, node, python, cmd): what such a one starts Kural can't watch there. This wins over "Auto asks as Agent does" above |
+| Run | Beside Copy at every command in an answer. It goes into the terminal at the bottom of Code: the one he sees if nothing runs in it, else another free one, a new one only when there is none. Never one on another computer. A command that reaches another machine is only written there; his Enter starts it |
+| A chat's own branch | Made at the first change that waits for a commit. A stash, a switch or a pull alone makes none: he stays on the branch he asked for |
+| The search box | Has a close button at the top right, also while an answer is shown |
+
+## Pictures and the mode (29 Dec 2026, alpha.9)
+
+| What | Decision |
+|---|---|
+| A picture, opened | Takes the whole window. Zoom with the wheel, a pinch, the buttons, + and -; pulled with the mouse; a double click or a click on the per cent goes between all of it and its own size (0 and 1). Two fingers on a touchpad move it |
+| What the AI only makes to show | Lies in the chat's own folder (`chats/<id>/made` in Kural's data), never in a repository unless he wants the file there. Written without a question in every mode, also in Plan. Agents use the folder of their chat, a fork gets a copy |
+| When it goes | With the chat. A deleted chat can come back for 30 days, then the disk is freed. Pictures from ChatGPT and Gemini go then too |
+| The mode of a new chat | Agent or Auto, as he chose it last, in every project and after a restart. Plan isn't kept. "Build it" goes back to the mode before Plan, a fork keeps its mode. Before he ever chose Auto it is Agent. What he says by voice still counts as Agent |

@@ -69,3 +69,10 @@ test("without Claude, and ready for ChatGPT, a chat without a message takes Chat
     A.setChat(two, { model: "opus" }); await until(() => model(two) === "opus"); assert.equal(kept["kural.model"], "opus"); put("out"); await rest(); assert.equal(model(two), "opus"); assert.equal(model(id), "");
   } finally { [S.claude, S.ais, S.faults] = was; Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: was[3] }); }
 });
+
+test("New chat starts in Agent or Auto, as he chose it last; an empty one that stood in Plan is a new one again", async () => {
+  await A.newChat(); const mode = () => S.chats[S.chatId].mode, set = async (m) => { const id = S.chatId; await A.setChat(id, { mode: m }); await until(() => S.chats[id].mode === m); };
+  await set("auto"); A.setDraft(S.open[S.chatId], "words"); await A.newChat(); await until(() => mode() === "auto"); await set("plan"); const id = S.chatId; await A.newChat(); assert.equal(S.chatId, id); await until(() => mode() === "auto");
+  A.setDraft(S.open[S.chatId], "words"); const worded = S.chatId; await A.newChat(); const empty = S.chatId; await A.openChat(worded); await set("agent"); await until(() => S.chats[empty].mode === "agent"); await set("auto"); await until(() => S.chats[empty].mode === "auto");      // one that waits follows him
+  await A.openChat(empty); await set("agent"); await until(() => S.chats[worded].mode === "agent"); await set("auto"); await new Promise((r) => setTimeout(r, 100)); assert.equal(S.chats[worded].mode, "agent", "his words in Agent don’t become Auto by themselves"); await set("agent");
+});

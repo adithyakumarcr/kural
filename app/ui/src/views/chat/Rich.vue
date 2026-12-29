@@ -64,7 +64,7 @@ const lines = (raw, item) => { const l = raw.map((x) => x.trim().replace(/\\$/, 
 const cell = (t, a) => (c, i) => h(t, { class: [t === "td" ? kindOfCell(c.replace(/^`([^`]*)`$/, "$1")) : null, a[i]] }, inline(c));
 // Arabic and Hebrew are read from the right: every paragraph, list and table looks at its own first letters
 const dir = "auto", DRAW = {
-  code: (b) => h(Code, { code: b.code, lang: b.lang }), h: (b) => h(b.n < 3 ? "h2" : "h3", { dir }, inline(b.t)),
+  code: (b) => h(Code, { code: b.code, lang: b.lang, live: p.live }), h: (b) => h(b.n < 3 ? "h2" : "h3", { dir }, inline(b.t)),
   table: (b) => h("div", { class: "rtab scroll" }, h("table", { dir }, [h("thead", h("tr", b.head.map(cell("th", b.align)))), h("tbody", b.body.map((r) => h("tr", r.map(cell("td", b.align)))))])),
   list: (b) => h(b.num ? "ol" : "ul", { dir, start: b.num ? b.start : null }, b.items.map((x) => h("li", [x.box === undefined ? null : h("span", { class: "ck" + (x.box ? " on" : ""), role: "img", "aria-label": x.box ? "done" : "open" }, x.box ? h("i", { class: "ci" }, "\uEAB2") : ""), x.box === undefined ? null : " ", x.kids.map((k, i) => (!i && k.k === "p" ? lines(k.lines, true) : DRAW[k.k](k, true)))]))),
   quote: (b) => (KIND[b.kind] ? h("blockquote", { class: b.kind === "WARNING" || b.kind === "CAUTION" ? "al warn" : "al" }, [h("b", KIND[b.kind]), b.kids.map((k) => DRAW[k.k](k, true))]) : h("blockquote", b.kids.map((k) => DRAW[k.k](k)))),

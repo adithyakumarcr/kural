@@ -18,7 +18,7 @@ test("a role whose text he changes is told again, without a line", async (t) => 
 });
 test("a role changes no mode: what the chat may do stays what he chose, and Build it keeps the role", async (t) => {
   const m = await make(t), k = m.k; await k.do("set", { set: { mode: "auto" } }); await k.do("set", { set: { role: "explorer" } }); await k.say("write new.txt hello"); assert.ok(fs.existsSync(path.join(m.w.a, "new.txt"))); assert.doesNotMatch(m.got()[0], /The mode is Plan/);
-  await k.do("set", { set: { mode: "plan" } }); await k.say("plan"); const p = k.items("plan")[0]; assert.ok(p); await k.do("build", { item: p.id }); await k.idle(); assert.equal(k.c().role.name, "Explorer"); assert.equal(k.c().mode, "agent"); assert.match(m.got().at(-1), /do this plan now/);
+  await k.do("set", { set: { mode: "plan" } }); await k.say("plan"); const p = k.items("plan")[0]; assert.ok(p); await k.do("build", { item: p.id }); await k.idle(); assert.equal(k.c().role.name, "Explorer"); assert.equal(k.c().mode, "auto"); /* where he was before Plan */ assert.match(m.got().at(-1), /do this plan now/);
 });
 test("a role brings its model, and takes it away again", async (t) => {
   const m = await make(t), k = m.k; await k.do("set", { set: { model: "sonnet" } }); m.ctx.S.claude.models = []; const { id } = await m.call("role.save", { role: { name: "Quick", instructions: "Be quick.", model: "haiku", sign: "bolt", color: 1, does: "" } });

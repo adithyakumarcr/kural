@@ -1,7 +1,7 @@
 // Pictures in the chat. The page never gets a path or a web address into an <img>: it asks here and gets a data: address, and only
 // for a real picture (by its first bytes) of the project, of the chat's own folder or one he attached. Secret files stay closed.
 const fs = require("fs"), path = require("path"), os = require("os"), net = require("net"), dns = require("dns"), http = require("http"), https = require("https");
-const { within, real } = require("./policy/paths"), { secretAt } = require("./policy/plain");
+const { within, real } = require("./policy/paths"), { secretAt } = require("./policy/plain"), { keptAt } = require("./added");
 const MOST = 12e6, MIME = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 /** svg only by name and by its start: it is only ever drawn as an <img>, where nothing in it runs or loads. */
 function kindOf(b, name = "") {
@@ -34,16 +34,18 @@ module.exports = (ctx, chat, get = (u) => fetchFar(u)) => {
     const x = id ? chat(id) : null, pr = x ? x.project : ctx.S.projects.find((p) => p.id === project); if (!pr) throw none();
     const repos = pr.repos.filter((r) => !r.missing), dirs = repos.map((r) => r.dir), chips = x ? x.c.items.flatMap((i) => i.chips || []).filter((c) => c.k !== "open") : [];
     const abs = (p) => { const [a, ...rest] = p.split("/"), r = pr.repos.find((y) => y.id === a || y.name === a); return r && rest.length ? path.join(r.dir, ...rest) : ""; };
-    const own = x ? [ctx.areas.ai?.dir(id), ctx.data && path.join(ctx.data, "chats", id, "page") /* of the pages it used */, x.p?.o.tmp].filter(Boolean) : [], folder = x ? x.folder : "", given = chips.map((c) => c.path || c.data?.path).filter(Boolean).map((p) => (path.isAbsolute(p) ? p : abs(p))).filter(Boolean);
-    return { abs, dirs, chips, given, bases: [...dirs, folder, ...own].filter(Boolean), roots: [...dirs, folder, ...own, ...given].filter(Boolean) };
+    const own = x ? [ctx.areas.ai?.dir(id), ctx.data && path.join(ctx.data, "chats", id, "page") /* of the pages it used */, x.made, x.p?.o.tmp].filter(Boolean) : [], folder = x ? x.folder : "", given = chips.map((c) => c.path || c.data?.path).filter(Boolean).map((p) => (path.isAbsolute(p) ? p : abs(p))).filter(Boolean);
+    return { abs, dirs, chips, given, made: x?.made || "", tmp: x?.p?.o.tmp || "", bases: [...dirs, folder, ...own].filter(Boolean), roots: [...dirs, folder, ...own, ...given].filter(Boolean) };
   }
   /** The file the AI meant: as written, or with %20 read as a space; whole, or from a repository or the project's folder. */
   const namesOf = (written) => { const l = [written]; try { const d = decodeURIComponent(written); if (d !== written) l.push(d); } catch { /* a % that is just a % */ } return l; };
   function find(written, at) {
     for (const n of namesOf(written)) {
       const p = n.replace(/^~(?=$|[\\/])/, os.homedir());
-      for (const f of path.isAbsolute(p) ? [p] : [at.abs(p), ...at.bases.map((b) => path.join(b, p)), ...at.given.filter((g) => path.basename(g) === p)].filter(Boolean)) if (fs.existsSync(f)) return f;
+      for (const f of path.isAbsolute(p) ? [p] : [at.abs(p), ...(at.made && !/[\\/]/.test(p) ? [path.join(at.made, p)] : []) /* by its name alone: one it made */, ...at.bases.map((b) => path.join(b, p)), ...at.given.filter((g) => path.basename(g) === p)].filter(Boolean)) if (fs.existsSync(f)) return f;
     }
+    // it was in the folder for temporary files, or in the one of the chat this one was copied from: a copy lies with this chat
+    if (at.made) for (const n of namesOf(written)) if (path.isAbsolute(n)) for (const f of [keptAt(at.made, n), path.join(at.made, path.basename(n))]) if (fs.existsSync(f)) return f;
     return "";
   }
   function fromDisk(written, at) {
@@ -55,7 +57,10 @@ module.exports = (ctx, chat, get = (u) => fetchFar(u)) => {
     if (secretAt(f, at.dirs)) throw none("Kural keeps this file closed.");
     const to = real(f); if (!within(to, at.roots)) throw none("This file is outside the project.");
     let b; try { const s = fs.statSync(to); if (!s.isFile()) throw none(); if (s.size > MOST) throw none("This picture is too large to show."); b = fs.readFileSync(to); } catch (e) { if (e.why) throw e; throw none("This picture can’t be read."); }
-    const kind = kindOf(b, to); if (!kind) throw none("This file is not a picture."); return { url: asData(b, kind), name: path.basename(f) };
+    const kind = kindOf(b, to); if (!kind) throw none("This file is not a picture.");
+    // (its temporary folder goes with its program, the answer stays)
+    if (at.made && at.tmp && within(to, [at.tmp])) try { const k = keptAt(at.made, f); fs.mkdirSync(path.dirname(k), { recursive: true, mode: 0o700 }); fs.writeFileSync(k, b); } catch (e) { ctx.log?.(`pictures: ${e.message}`); }
+    return { url: asData(b, kind), name: at.made && path.dirname(f) === path.join(at.made, ".shown") ? path.basename(written) : path.basename(f) };
   }
   /** Only after his click, and only from the internet: an address the AI wrote must never reach a machine in his network, not by a redirect or a name that points there either. */
   async function fromWeb(u) {

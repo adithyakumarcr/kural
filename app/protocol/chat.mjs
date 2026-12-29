@@ -45,6 +45,7 @@ export const META = () => ({
   sub: "",              // the small second line: what it does now, or how it ended
   sign: "",             // "" | done | ask | bad: the mark on its row and on the project's tab. done and bad go away when he has seen it
   mode: "agent", model: "", branch: "",
+  ahead: "",            // the mode it was in before Plan: "Build it" goes on in that one
   effort: "",           // how hard the model works, as he chose it: low | medium | high | xhigh | max, or one of ChatGPT's. "": its usual one (efforts.mjs)
   ultra: false,         // Ultracode: Kural plans big work and shares it among agents by itself
   cut: false,           // it was stopped or cut off and can go on

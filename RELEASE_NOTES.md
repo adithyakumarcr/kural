@@ -1,3 +1,26 @@
+## What's new in 2.0.0-alpha.9
+
+- **Pictures open large, and you can zoom.** A picture takes the whole window. Zoom with the mouse wheel, by pinching, with
+  the buttons or with + and -, and pull it with the mouse. A double click shows it in its own size, another one all of it.
+- **Pictures the AI makes stay out of your repositories.** They lie with the chat and are deleted with it. Ask for the file
+  in the project when you want it there.
+- **Kural remembers Auto.** A new chat starts in the mode you chose last, Agent or Auto. "Build it" goes back to the mode you
+  were in before Plan, and a fork keeps its mode.
+- **Auto works without asking**, as in Claude Code: also when it commits, merges, pulls or pushes to `main`, uses a connector
+  or opens a website. It still asks before something that may move a machine or reaches another computer, in a repository you
+  locked, and before it sends a form, pays or deletes something on a website. On Windows it also asks before programs such as npm or
+  Python, because Kural can't watch there what they start.
+- **Run beside Copy.** A command in an answer runs with one click in the terminal at the bottom. A new terminal opens only
+  when there is none, or when something is still running in yours.
+- **Stash, switch and pull leave you on the branch you asked for.** Kural made a new branch for the chat after them, although
+  there was nothing to commit. It still makes one when the chat changes code on `main`.
+- **The search box has a close button.**
+
+**Tested so far:** Kural's automatic tests on Ubuntu, a Mac and Windows, and a look at the changes on Ubuntu.
+
+**Who gets it.** Kural 2 offers it by itself within a day, or at once with "Look for new versions" in Settings, General; then
+click "Install and restart". Your projects, chats and settings stay.
+
 ## What's new in 2.0.0-alpha.7
 
 - **Agents talk with each other.** "Let two agents discuss this" or "a role play with Maya, Sam and Arjun": they speak in turn,

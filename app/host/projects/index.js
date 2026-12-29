@@ -10,12 +10,12 @@
 const fs = require("fs"), path = require("path"), nodePath = path;
 const git = require("./git"), makeModel = require("./model"), makeFiles = require("./files"), makeApps = require("./apps"), makeBridge = require("./bridge");
 const makeTrust = require("./trust"), makeThere = require("./there"), makeClone = require("./clone");
-const { real, inside, posix, samePlace } = require("./paths");
+const { real, inside, posix, samePlace } = require("./paths"), { remote } = require("../claude/policy/far");
 
 module.exports = async (ctx) => {
   const { lookMessage } = await import("./look.mjs"), { projectTints } = await import("./colors.mjs");
   const trust = makeTrust(ctx), there = makeThere(ctx.options?.stat), model = makeModel(ctx, trust, { dark: projectTints("dark"), light: projectTints("light") }), files = makeFiles(ctx, model), apps = makeApps(ctx, model), cloner = makeClone(ctx);
-  const marks = new Map(), later = new Map(), watched = new Map();     // project -> the files of the last "marks", project -> {open, at}, "project repo" -> unwatch
+  const marks = new Map(), later = new Map(), runs = new Map() /* project -> {run, at}: a command that waits for its Code */, watched = new Map();     // project -> the files of the last "marks", project -> {open, at}, "project repo" -> unwatch
   let sendTimer = null, slow = null, closed = false;
 
   // A closed project is left alone: nothing below reads its folders until he opens it (a Mac asks him for each of Desktop, Documents and Downloads)
@@ -154,7 +154,7 @@ module.exports = async (ctx) => {
       const m = marks.get(project); if (m) bridge.send(project, "marks", { files: m });
       ctx.areas.changes?.marks?.(project);      // and as they are now, after a start of Kural too
       sendTab(project); ctx.areas.quick?.tabLook?.(); follows(project);
-      const o = later.get(project); later.delete(project); if (o && Date.now() - o.at < 120000) bridge.send(project, "open", o.open);
+      const o = later.get(project); later.delete(project); if (o && Date.now() - o.at < 120000) bridge.send(project, "open", o.open); const w = runs.get(project); runs.delete(project); if (w && Date.now() - w.at < 60000) bridge.send(project, "terminal", w.run);
       ctx.fire("bridge:connected", { project });
     },
     editor(project, a, link) {
@@ -279,6 +279,12 @@ module.exports = async (ctx) => {
       if (!bridge.send(id, "open", open)) later.set(id, { open, at: Date.now() });     // its Code starts now
       changedBy.delete(id); moved(id);      // he chose a file: that one stays in front
       if (!own) files.used(id, path); ctx.emit("code.open", { project: id }); return {};
+    },
+    "code.run": ({ project, cmd }) => {
+      const p = model.need(project), r = p.repos.find((x) => !x.missing), text = String(cmd).replace(/\r\n?/g, "\n").trim(); if (!r) throw ctx.no("missing", "This project has no folder to run it in."); if (!text || text.length > 20000 || /[\x00-\x08\x0b-\x1f\x7f\u2028\u2029]/.test(text)) throw ctx.no("wrong", "Kural can’t run this. Copy it.");
+      // (what reaches a machine starts with his own Enter in the terminal: README, rule 1)
+      const wait = !!remote(text, r.dir, { watched: true, boxes: false }); if (wait && text.includes("\n")) throw ctx.no("machine", "This reaches another machine. Copy it, and run it line by line.");
+      const run = { repo: r.id, cmd: text, run: !wait }; if (!bridge.send(p.id, "terminal", run)) runs.set(p.id, { run, at: Date.now() }); ctx.emit("code.open", { project: p.id }); return wait ? { wait } : {};
     },
     "app.start": (a) => apps.start(a),
     "app.stop": (a) => apps.stop(a),

@@ -414,23 +414,30 @@ const chosen = () => { try { return localStorage.getItem("kural.model") || ""; }
 /** The model of the next new chat, and with it how hard it works: as he chose it last. */
 export const lastModel = () => chosen() || usual() || "";
 const note = (k, v) => { try { if (v) localStorage.setItem(`kural.${k}`, v); else localStorage.removeItem(`kural.${k}`); } catch { /* no store: the next chat takes the usual one */ } }, noted = (k) => { try { return localStorage.getItem(`kural.${k}`) || ""; } catch { return ""; } };
-const last = () => ({ model: lastModel(), effort: noted("effort"), ultra: !!noted("ultra") });
+const lastMode = () => (S.prefs.mode === "auto" ? "auto" : "agent"), last = () => ({ mode: lastMode(), model: lastModel(), effort: noted("effort"), ultra: !!noted("ultra") });
 /** Ultracode works with the highest usual effort; off again, the chat works as before it. */
 export function setUltra(c, on, now, top) {
   if (on && ORDER.indexOf(now) < ORDER.indexOf(top)) { note("effort.was", c.effort || "none"); return setChat(c.id, { ultra: true, effort: top }); }
   const was = noted("effort.was"); note("effort.was", ""); return setChat(c.id, { ultra: on, ...(!on && was && now === top ? { effort: was === "none" ? "" : was } : {}) });
 }
+/** Nothing was sent in it yet; words he only typed so far don’t count. */
+const unused = (c) => (S.open[c.id] ? c.status === "idle" && !S.going[c.id] && !S.open[c.id].items.length : isEmpty(c));
 /** Chats that are still empty take the usual model when it becomes another one (ais.js), as long as he never chose one. Those of a role keep the role’s. */
 function follow() {
-  const m = usual(); if (!S.ready || m === null || chosen()) return; const other = (c) => !c.role && (c.model || "") !== m, unused = (c) => (S.open[c.id] ? c.status === "idle" && !S.going[c.id] && !S.open[c.id].items.length : isEmpty(c));      // (words he only typed so far don’t count)
+  const m = usual(); if (!S.ready || m === null || chosen()) return; const other = (c) => !c.role && (c.model || "") !== m;
   for (const c of Object.values(S.chats)) if (!c.parent && unused(c) && other(c)) setChat(c.id, { model: m }, false); for (const c of Object.values(S.spares)) if (other(c)) c.model = m;
+}
+/** He chose Agent or Auto: the new chats that already wait, here and in other projects, start in it too. Plan stays where he chose it, and what he typed in Agent never becomes Auto by itself. */
+function alike(but, mode) {
+  for (const c of Object.values(S.chats)) if (c.id !== but && !c.parent && c.mode !== mode && c.mode !== "plan" && (isEmpty(c) || (mode === "agent" && unused(c)))) setChat(c.id, { mode }, false);
+  for (const c of Object.values(S.spares)) if (c.mode !== "plan") c.mode = mode;
 }
 /** role: who answers. its: the model that goes with the role, when he chose another one than the role brings. */
 async function make(pid, { mode, model, effort = noted("effort"), ultra = !!noted("ultra"), draft, folder, side, role = "", its }) {
   const as = (id) => { if (role !== (S.chats[id]?.role?.id || "")) setChat(id, { role, ...(its ? { model: its } : {}) }, false); };      // after the model: the one of the role comes with it
   model ||= lastModel(); const row = rowsOf(pid), free = (id) => { const p = P.paneOf(row, id); return !p || (!side && p === P.active(row)); };      // an empty one in another pane stays there
   const old = !draft && chatsOf(pid).find((c) => isEmpty(c) && free(c.id));
-  const hard = (c = {}) => ({ ...(effort !== (c.effort || "") ? { effort } : {}), ...(ultra !== !!c.ultra ? { ultra } : {}) });
+  const hard = (c = {}) => ({ ...(c.id && c.mode !== (mode || lastMode()) ? { mode: mode || lastMode() } : {}) /* an empty chat used again is a new one: Plan isn’t kept */, ...(effort !== (c.effort || "") ? { effort } : {}), ...(ultra !== !!c.ultra ? { ultra } : {}) });
   if (old) { await openChat(old.id, undefined, side); const h = hard(S.chats[old.id]); if (folder || Object.keys(h).length || (model && model !== S.chats[old.id].model)) setChat(old.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}), ...h }, false); as(old.id); return old.id; }
   const r = await act("chat.new", { project: pid, ...(mode ? { mode } : {}), ...(draft ? { draft } : {}) });
   if (!r.ok) return;
@@ -487,7 +494,9 @@ async function begin(c, text, chips, o) {
 export function setChat(id, set, his = true) {
   if (set.model && his) try { localStorage.setItem("kural.model", set.model); } catch { /* no store: the next chat takes the default */ }
   if (his) for (const k of ["effort", "ultra"]) if (k in set) note(k, set[k] && String(set[k]));
+  if (his && ["agent", "auto"].includes(set.mode)) { S.prefs.mode = set.mode; /* (the host keeps it) */ alike(id, set.mode); }
   if (id) return act("chat.set", { id, set }).then((r) => { if (!r.ok && "role" in set && r.t && ["ask", "gone"].includes(r.why)) toast(r.t); return r; });
+  if (his && ["agent", "auto"].includes(set.mode)) call("prefs.set", { set: { mode: set.mode } });
   Object.assign(S.spares[S.projectId] || {}, set);   // no chat yet: it takes these along when it is made
 }
 export const rename = (id, title) => title.trim() && setChat(id, { title: title.trim() });

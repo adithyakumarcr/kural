@@ -28,7 +28,7 @@ function activate(context) {
   require("./find")(context, ai, send);
   const computers = require("./computers")(context, send);
   const access = require("./access")(context, send);
-  const messages = { ...editor.messages, ...marks.messages, ...look.messages, ...ai.messages, ...status.messages, ...computers.messages, ...access.messages, ...require("./voice")(send).messages, ...require("./moved")(send, log).messages };
+  const messages = { ...editor.messages, ...marks.messages, ...look.messages, ...ai.messages, ...status.messages, ...computers.messages, ...require("./run")(context).messages, ...access.messages, ...require("./voice")(send).messages, ...require("./moved")(send, log).messages };
   // the Command Palette's way to what the page does
   for (const name of ["welcome", "look", "close"]) context.subscriptions.push(vscode.commands.registerCommand(`kuralBridge.do.${name}`, () => send("do", { name })));
   link = connect({
