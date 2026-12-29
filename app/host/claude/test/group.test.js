@@ -46,3 +46,6 @@ test("on the page of one who speaks: its Stop pauses the conversation, a file go
 test("one that works by itself when the conversation is stopped comes to an end too, and Go on works", async (t) => {
   const m = await talk(t); m.lines("Sam", "wait 3000;;say late"); await m.begin(); await m.n(1); const a = m.ctx.areas.claude.chat(m.id("Maya")); a.byItself(); assert.ok(a.busy); await m.k.do("stop"); await until(() => !a.busy, () => "it hangs"); const n = m.g().turns; await m.do("go"); await until(() => m.g().turns > n); await m.do("stop"); await m.k.idle();
 });
+test("Go on in the moment the pause ends the answer: they go on", async (t) => {
+  const m = await talk(t), ch = m.ctx.areas.changes, was = ch.turnEnd.bind(ch); ch.turnEnd = async (x) => { await wait(200); return was(x); }; await m.begin({ until_stopped: true }); await m.n(2); await m.do("pause"); const c = m.ctx.areas.claude.chat(m.k.id); await until(() => c.turn?.ended, "the pause ends it"); await m.do("go"); const n = m.g().turns; await until(() => m.g().turns > n + 1, "they go on"); assert.equal(m.g().state, "run"); await m.do("stop"); await m.k.idle();
+});

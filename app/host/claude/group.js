@@ -106,6 +106,7 @@ class Group {
   /** After a pause or a stop, or for some more turns. turns: how many. */
   go(id, turns = 0) {
     const k = this.k, i = this.need(id), c = this.cur(), no = (why, t) => { throw this.ctx.no(why, t); }; if (i.work) no("gone", "Nobody talks here any more."); if (i.state === "run") return; if (k.halting || this.halting) no("busy", "Kural is stopping. Try again in a moment."); if (c && c.id !== id) no("busy", "Another conversation runs in this chat. Stop it first."); if (i.who.filter((w) => this.chatOf(w)).length < 2) no("gone", "Those who talked here are gone. Ask for a new conversation.");
+    if (k.turn?.ended) return void k.do(() => { if (k.c && k.item(id)?.state === i.state && !k.halting) try { this.go(id, turns); } catch (e) { this.ctx.log(`talk: ${e.message}`); } });      // (the pause is just ending the answer: then a new one is opened)
     if (i.state !== "pause") this.fresh(); this.quiet.clear(); const each = turns || i.each || TURNS, most = i.most && (turns || i.turns >= i.most) ? i.turns + each : i.most; this.tries.clear(); if (!k.turn) { k.byItself(true); k.turn.live = false; k.turn.parked = true; }
     this.put(i, { state: "run", why: "", most, cut: false, told: false, t0: i.t0 || Date.now(), who: i.who.map(({ out, held, ...w }) => (this.chatOf(w) ? w : { ...w, out: "not there any more" })) }); k.sub("They go on"); this.step();
   }

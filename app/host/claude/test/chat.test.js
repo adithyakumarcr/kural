@@ -267,3 +267,10 @@ test("what he began on the commit page stays with its chat over a restart; what 
   const w = place(t); let m = await make(t, { w }); await m.k.do("set", { set: { commit: { msg: { a: "fix: mine\n\nBecause.", b: 7 }, branch: "fix/mine", x: 1 } } }); assert.deepEqual(m.k.c().commit, { msg: { a: "fix: mine\n\nBecause." }, branch: "fix/mine" });
   await m.h.close(); m = await make(t, { w }); assert.deepEqual(m.k.c().commit, { msg: { a: "fix: mine\n\nBecause." }, branch: "fix/mine" }); await m.k.do("set", { set: { commit: {} } }); assert.equal(m.k.c().commit, null);
 });
+test("Stop also takes back a message that waits behind something Claude began by itself", async (t) => {
+  const m = await make(t), { k } = m; fs.mkdirSync(m.w.fake, { recursive: true }); m.flag("goes-on"); await k.do("set", { set: { mode: "auto" } }); await k.say("bg sleep 0.3"); await until(() => m.log().some((l) => l.self), "it goes on by itself");
+  await k.send("write stopped.txt MADE-AFTER-STOP"); await until(() => k.c().status === "run", "sent"); await wait(100); await k.do("stop"); await k.idle(); assert.equal(k.last("stop")?.why, "user"); await wait(600); assert.ok(!fs.existsSync(path.join(m.w.a, "stopped.txt"))); assert.equal(k.c().status, "idle"); assert.ok(!m.got().some((x) => /MADE-AFTER-STOP/.test(x)));
+});
+test("a command in the background that ends at once is over, while Kural still looks at what it changed too", async (t) => {
+  const { k } = await make(t, { real: true }); await k.do("set", { set: { mode: "auto" } }); await k.say("bg true"); await until(() => k.last("term").state === "ok", "over"); assert.ok(!k.c().behind);
+});

@@ -44,7 +44,7 @@ test("a repository that is away as a write ends: the chat did not delete the fil
 });
 test("it stays away longer than the answer: Undo says so and not that all is done, and once it is back the write is known, with its line in the chat", async (x) => {
   const { w, chat, step, rec, go, back, look, until } = await gone(x); await w.C.before(step); w.write("one/a.txt", T("1", "K")); await go(); await w.C.after(step); assert.deepEqual((await w.C.turnEnd({ chat, turn: "t1" })).files, []); assert.equal(rec().st, "wait"); const no = await why(w.undo(chat)); assert.deepEqual([no.why, no.t], ["away", "one isn’t where it was."]); assert.equal(rec().st, "wait");
-  back(); await look(); await until(() => rec().st === "open"); assert.equal(rec().u, "cut", "he may have written there meanwhile"); const i = await until(() => w.h.ctx.chats.get(chat).items.find((y) => y.k === "files")); assert.deepEqual([i.turn, i.f], ["t1", [["one/a.txt", 1, 1]]]);
+  back(); await look(); await until(() => rec().st === "open" || void look() /* one that began before it was back says nothing; Kural looks every few seconds */); assert.equal(rec().u, "cut", "he may have written there meanwhile"); const i = await until(() => w.h.ctx.chats.get(chat).items.find((y) => y.k === "files")); assert.deepEqual([i.turn, i.f], ["t1", [["one/a.txt", 1, 1]]]);
   assert.equal((await why(w.undo(chat, { item: i.id }))).why, "ask"); assert.deepEqual((await w.undo(chat, { item: i.id, force: true })).files, ["one/a.txt"]); assert.equal(w.read("one/a.txt"), T("1", "2"));
 });
 test("it is back when he clicks on Undo, before anybody looked; after a new start too; and what else the chat did is undone meanwhile", async (x) => {
