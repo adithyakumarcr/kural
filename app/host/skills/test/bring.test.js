@@ -70,3 +70,9 @@ test("what would make a program of a skill stays out: a plugin's sheet, its hook
 test("a skill at the top of a repository with others: an update is about this one alone", async (t) => {
   const w = world(t); w.hub("a/top", (d) => { put(path.join(d, "SKILL.md"), md("top", "Top")); put(path.join(d, "sub/aa/SKILL.md"), md("aa", "Other")); }); const { call } = await start(t, w), r = await call("fetch", { at: "a/top" }); await call("add", { got: r.got, pick: [""] }); const id = (await call("list")).list.find((s) => s.name === "top").id; assert.deepEqual((await call("fetch", { id })).list.map((x) => x.name), ["top"]);
 });
+test("an update that is cut off while it writes leaves the skill where it is, with what he put in", async (t) => {
+  const w = world(t), f = "skills/seam/SKILL.md"; w.hub("a/b", (d) => put(path.join(d, f), md("seam", "Checks a seam", "One.\n"))); const { call } = await start(t, w), r = await call("fetch", { at: "a/b" }), id = (await call("add", { got: r.got, pick: ["skills/seam"] })).ids[0], own = put(path.join(path.dirname(id), "mine.txt"), "mine");
+  w.hub("a/b", (d) => put(path.join(d, f), md("seam", "Checks a seam", "Two.\n"))); const real = Date.now; Date.now = () => real() + 700000; const u = await call("fetch", { id }).finally(() => { Date.now = real; });
+  const was = R.put; let at; const writing = new Promise((ok) => (at = ok)); R.put = () => { at(); return new Promise(() => {}); }; call("add", { got: u.got, pick: ["skills/seam"], id }).catch(() => {}); await writing; R.put = was; assert.match(fs.readFileSync(id, "utf8"), /One\./); assert.ok(fs.existsSync(own));
+  const { undo } = await call("add", { got: u.got, pick: ["skills/seam"], id }); assert.match(fs.readFileSync(id, "utf8"), /Two\./); await call("undo", { id: undo }); assert.match(fs.readFileSync(id, "utf8"), /One\./); assert.equal(fs.readFileSync(own, "utf8"), "mine");
+});

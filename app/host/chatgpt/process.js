@@ -33,7 +33,8 @@ class ChatGPT {
   // ---------- what he says
   /** Read at the next step while it works. Until then takeBack() gets it out again. */
   send(content, uuid = crypto.randomUUID()) { this.wait.push({ uuid, content: typeof content === "string" ? [{ type: "text", text: content }] : content }); if (!this.busy) this.next(); return uuid; }
-  async takeBack(uuid) { const i = this.wait.findIndex((x) => x.uuid === uuid); if (i >= 0) { this.wait.splice(i, 1); return true; } return false; }
+  async takeBack(uuid) { if (this.going?.l.some((x) => x.uuid === uuid)) await Promise.race([this.going.end, new Promise((r) => setTimeout(r, 1500))]);      // (on its way: it has arrived, or it waits again)
+    const i = this.wait.findIndex((x) => x.uuid === uuid); if (i >= 0) { this.wait.splice(i, 1); return true; } return false; }
   input(l) { const notes = this.notes.splice(0); return [...(notes.length ? [`<kural_note>\n${notes.join("\n")}\n</kural_note>`] : []).map((text) => ({ type: "text", text, text_elements: [] })), ...l.flatMap((x) => x.content).map((b) => (b.type === "image" ? { type: "image", url: `data:${b.source.media_type};base64,${b.source.data}` } : { type: "text", text: b.text, text_elements: [] }))]; }
   heard(l) { for (const x of l) { this.read.add(x.uuid); this.tell({ type: "user", isReplay: true, uuid: x.uuid }); } }
   async next() {
@@ -41,7 +42,7 @@ class ChatGPT {
     try { if (compact) await this.s.ask("thread/compact/start", { threadId: this.thread }, 60000); else { const r = await this.s.ask("turn/start", { threadId: this.thread, model: this.o.model, input: this.input(l), ...(this.o.effort ? { effort: this.o.effort } : {}), summary: "auto", environments: [], clientUserMessageId: l[0].uuid }, 60000); if (this.busy && this.nth === n) { this.turn ||= r.turn?.id || ""; if (this.halt) this.interrupt(); } } } catch (e) { if (this.busy && this.nth === n) this.finish({ status: "failed", error: { message: e.raw || e.message } }); }
   }
   /** What he wrote meanwhile goes along before the next step. */
-  async steer() { if (!this.wait.length || !this.turn || this.stopper.signal.aborted) return; const l = this.wait.splice(0); try { await this.s.ask("turn/steer", { threadId: this.thread, expectedTurnId: this.turn, input: this.input(l), clientUserMessageId: l[0].uuid }, 5000); this.heard(l); } catch (e) { this.h.log?.(`chatgpt steer: ${e.message}`); this.wait.unshift(...l); } }
+  async steer() { if (!this.wait.length || !this.turn || this.stopper.signal.aborted) return; const l = this.wait.splice(0); let over; const going = (this.going = { l, end: new Promise((r) => (over = r)) }); try { await this.s.ask("turn/steer", { threadId: this.thread, expectedTurnId: this.turn, input: this.input(l), clientUserMessageId: l[0].uuid }, 5000); this.heard(l); } catch (e) { this.h.log?.(`chatgpt steer: ${e.message}`); this.wait.unshift(...l); } finally { if (this.going === going) this.going = null; over(); } }
   async interrupt() { this.stopper.abort(); this.halt = true; if (this.turn && this.busy) await this.s.ask("turn/interrupt", { threadId: this.thread, turnId: this.turn }, 3000).catch(() => {}); return {}; }
   async model(m) { this.o.model = String(m).replace(/^codex:/, ""); return {}; }
   /** The questions chat.js asks Claude's program while it runs. */

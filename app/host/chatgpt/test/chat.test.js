@@ -92,3 +92,7 @@ test("a chat that came over from 1.x with ChatGPT reads the old talk first", asy
   const m = await start(t), c = m.ctx.chats.create({ project: m.project, model: MODEL, from: "1.x", claude: { turn: 0 }, items: [{ id: "i-1", at: 1, k: "me", t: "Which robot?", chips: [] }, { id: "i-2", at: 2, k: "ans", t: "The small one." }] }); const k = m.chat(c.id);
   assert.equal((await k.say("say Go on")).t, "Go on"); assert.match(m.got()[0], /<kural_conversation>[^]*USER: Which robot\?[^]*YOU: The small one\./);
 });
+test("a message on its way at the moment of Stop, which then doesn't arrive, goes along with the next one", async (t) => {
+  const m = await start(t, { mode: "auto" }); m.f.flag("latesteer"); await m.k.send("run touch q; sleep 1;;say x"); await until(() => m.k.last("term"), "the command"); await m.k.send("say my second message"); await until(() => m.tells().some((l) => l.steerAsked), "on its way"); await m.k.do("stop"); await m.k.idle();
+  await m.k.say("say next"); assert.match(JSON.stringify(m.got().at(-1)), /my second message[\s\S]*say next/);
+});

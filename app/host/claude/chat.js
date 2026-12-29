@@ -29,7 +29,7 @@ function worked(ctx, c, until) {
 /** What "Always" on a card would hold for, or null: what is dangerous or leaves the computer is asked each time. */
 const kindOf = (tool, v) => (v.allow || v.main || v.risky || v.access || v.private || v.secret ? null : allowKind(tool));
 class Chat {
-  constructor(E, id) { this.E = E; this.ctx = E.ctx; this.id = id; this.p = null; this.turn = null; this.sent = new Map(); this.asks = new Map(); this.running = new Map(); this.wrote = new Map(); this.passed = new Map(); this.back = new Map(); this.early = new Map(); this.known = new Map(); this.suites = new Map(); this.later = new Map(); this.senders = new Map(); this.disarmed = new Set(); this.tale = new Map() /* what the AI hears after a call (Plan) */; this.helps = new InChat(this); this.rules = this.ctx.areas.rules?.chat(this) || null; /* what always holds for the project: ../rules */ this.team = new Team(this); this.web = new Browse(this); this.q = Promise.resolve(); this.halting = false; }
+  constructor(E, id) { this.E = E; this.ctx = E.ctx; this.id = id; this.p = null; this.turn = null; this.sent = new Map(); this.asks = new Map(); this.running = new Map(); this.wrote = new Map(); this.passed = new Map(); this.back = new Map(); this.early = new Map(); this.knew = new Map(); this.known = new Map(); this.suites = new Map(); this.later = new Map(); this.senders = new Map(); this.disarmed = new Set(); this.tale = new Map() /* what the AI hears after a call (Plan) */; this.helps = new InChat(this); this.rules = this.ctx.areas.rules?.chat(this) || null; /* what always holds for the project: ../rules */ this.team = new Team(this); this.web = new Browse(this); this.q = Promise.resolve(); this.halting = false; }
   get c() { return this.ctx.chats.get(this.id); }
   /** Which AI it runs on: the one that works on the answer now, else the one of its model. acc: what may stop it (account.js of each). N: its name. */
   get ai() { return this.turn?.ai || aiOf(this.c?.model); }
@@ -153,7 +153,7 @@ class Chat {
     if ((this.p === p || !p) && this.c && (now || or)) this.set({ context: (now && (p.knows || anew ? now : usage.steady(now, this.c.context))) || or });
   }
   /** While it works the message goes to Claude at once: it reads it at its next step. The echo says when. */
-  pass(item) { const t = this.turn, up = t?.live && this.p && !this.p.gone; if (this.halting) return; if (t?.parked && !up) return this.team.wake(t, [item]); if (!up) return; t.parked = false; this.sent.set(this.p.send(this.content([item])), item.id); this.team.heard(); }
+  pass(item) { const t = this.turn, up = t?.live && this.p && !this.p.gone; if (this.halting) return; if (t?.parked && !up) return this.team.wake(t, [item]); if (!up) return; t.parked = false; const was = this.c.claude, u = this.p.send(this.content([item])); this.knew.set(u, was); this.sent.set(u, item.id); this.team.heard(); }
   /** What Claude gets: his text, what he added, and what changed since it last heard from Kural. */
   content(items, { say = "", handover = "" } = {}) {
     items = items.map((i) => (i.from ? { ...i, t: P.heard(i, this.c.title) } : i));      // what another agent said
@@ -206,7 +206,7 @@ class Chat {
   /** Sends what the turn starts with. */
   async go(t) {
     const told = await this.launch(t); if (told === null || t.ended) return; if (t.compact) { if (this.halting || !this.p || this.p.gone) return; if (told) { this.free(); return this.compacted(t, `${this.N} could not open this conversation again.`); } t.uuid = this.p.send([{ type: "text", text: "/compact" }]); return; } const items = t.first.ids.map((id) => this.item(id)).filter(Boolean); if (this.halting) return;
-    if (!this.p || this.p.gone) return; t.live = true; if (this.p.ai === "codex") this.p.o.effort = this.effort || (this.p.o.effort ? "medium" : ""); const more = { ...t.first.more, handover: told }; { const news = this.team.news(); if (news) more.say = [more.say, news].filter(Boolean).join("\n\n"); } if (!items.length && !more.say) more.say = "Go on."; t.uuid = this.p.send(this.content(items, more)); for (const i of this.waiting()) if (![...this.sent.values()].includes(i.id)) this.pass(i);
+    if (!this.p || this.p.gone) return; t.live = true; if (this.p.ai === "codex") this.p.o.effort = this.effort || (this.p.o.effort ? "medium" : ""); const more = { ...t.first.more, handover: told }; const news = this.team.news(); if (news) more.say = [more.say, news].filter(Boolean).join("\n\n"); if (!items.length && !more.say) more.say = "Go on."; const was = this.c.claude; t.uuid = this.p.send(this.content(items, more)); this.knew.clear(); this.knew.set(t.uuid, news ? { ...was, put: [...(was?.put || []), news] } : was); t.handed = !!told; for (const i of this.waiting()) if (![...this.sent.values()].includes(i.id)) this.pass(i);
   }
   /** Commands in the background end with Claude's process. The chat says so, and Claude hears it with the next message, or it would count on a server that is gone. */
   lose(why, t = "") {
@@ -252,7 +252,7 @@ class Chat {
   }
   /** An answer nobody asked for: a command in the background ended, and Claude goes on by itself. */
   byItself(next) { if (this.turn) return; clearTimeout(this.idle); if (this.agent) this.before = (this.before || 0) + (this.c.spent || 0); const n = ((this.c.claude || {}).turn || 0) + 1, t = (this.turn = this.fresh(n, this.p?.ai || "claude")); t.live = true; t.first = { ids: [], more: {} }; this.over(); this.set({ claude: { ...this.c.claude, turn: n }, status: "run", closed: false, sub: `Waiting for ${this.N}`, writing: "", tail: "", sign: "", cut: false, spent: next ? 0 : sofar(this.c), t0: t.t0, at: t.t0 }); }
-  echo(uuid) { const id = this.sent.get(uuid); if (!id) return; this.sent.delete(uuid); if (!this.turn) this.byItself(); clearTimeout(this.lost); this.took(id, this.turn.any); }
+  echo(uuid) { const id = this.sent.get(uuid); if (!id) return; this.sent.delete(uuid); this.knew.delete(uuid); if (!this.turn) this.byItself(); clearTimeout(this.lost); this.took(id, this.turn.any); }
   /** What it thinks, as the program tells it: an item between the steps, so that it can be read later. THOUGHT letters an answer. */
   muse(s) { const t = this.turn; if (!s) return; if (s.trim()) this.noTail(); t.any = true; t.idea += s; t.musing ||= setTimeout(() => this.mused(), FLUSH); }
   mused(end) {
@@ -476,7 +476,7 @@ class Chat {
   // ---------- the end of an answer
   async done(t, m) {
     // A session whose background command was cut off begins with an empty turn of Claude Code's own: that is not the end of his answer.
-    if (t.life === "queued" && !m.is_error && !this.halting) return;
+    if (t.life === "queued" && !this.halting && (!m.is_error || (this.trails && m.subtype === "error_during_execution"))) { this.trails = false; return; }      // (trails: what he stopped before this message ends only now)
     const text = [t.bad, ...(m.errors || []), m.is_error ? m.result : ""].filter(Boolean).join("\n"); if (this.halting) { t.over = true; return this.halted?.(); } if (t.compact) return this.compacted(t, m.is_error ? text || m.subtype : ""); if (m.is_error && !t.any && /No conversation found/i.test(text)) return this.anew(t, text);
     const s = this.c.claude; this.set({ claude: { ...s, id: this.p?.session || s.id, ok: true } }); const w = Math.max(0, ...Object.values(m.modelUsage || {}).map((x) => x.contextWindow || 0)); if (t.used) { if (this.p) this.p.knows = true; const or = { used: t.used, window: w || this.c.context?.window || 200000 }; if (!this.c.context?.parts) this.set({ context: or }); this.context(or); }
     if (t.nocopy) { this.closeAns(); this.closeStep(); return this.end(t, this.noRoom(t.nocopy, t.nocopy) || { why: "error", t: t.nocopy }); } if (m.is_error) return this.end(t, this.noRoom(text) || this.acc.failed(text || m.subtype)); this.fulls = 0; this.acc.ok(); if (!t.ans && !t.buf && !t.last && (t.bad || m.result)) { this.text(t.bad || m.result); } this.closeAns(); this.closeStep(); if (!this.agent && this.team.park(t)) return;
@@ -527,13 +527,19 @@ class Chat {
     // (looked for before Claude ends its shell, too: afterwards nobody knows whose child was whose, and a Mac shows the environment of its own programs, bash among them, to nobody)
     const seen = sure && front.length ? await ofCmds(front, { claude: p.pid }).catch(() => []) : [];
     if (sure) { // what still waits comes back first, or Claude would go on with it
-      await Promise.all([...this.sent].map(async ([u, id]) => { const out = await p.takeBack(u); if (out === false) this.took(id, true); else if (out === null) sure = false; })); this.sent.clear();
+      const back = []; await Promise.all([...this.sent].map(async ([u, id]) => { const out = await p.takeBack(u); if (out === false) return this.took(id, true); back.push(u); if (out === null) sure = false; })); this.sent.clear();
       let taken = false; // the message of this answer itself may wait behind something Claude began on its own: it would be carried out after the stop
-      if (t.uuid && p.ai !== "codex" && !t.any && t.life !== "started" && !p.gone) { const out = await p.takeBack(t.uuid); if (out === null) sure = false; taken = !!out; }
-      const end = new Promise((r) => (this.halted = r)); if (!still && !t.ended && !t.over && !p.gone) { const said = p.interrupt(), after = (ms, f) => new Promise((r) => setTimeout(() => { f(); r(); }, ms)); await Promise.race([end, taken ? said.then((yes) => after(400, () => { if (!yes) sure = false; })) : after(this.E.opt.patience || 3000, () => { sure = false; })]); } this.halted = null;      // (taken back: only something of its own can still end, and that says so at once. What runs in the background goes on)
+      if (t.uuid && p.ai !== "codex" && (t.life === "queued" || (!t.any && t.life !== "started")) && !p.gone) { const out = await p.takeBack(t.uuid); if (out !== false) back.push(t.uuid); if (out === null) sure = false; taken = !!out && !t.any; if (out && t.handed) sure = false; /* (it told a new Claude what was said before: that one starts again) */ }
+      this.unsaid(back);
+      const end = new Promise((r) => (this.halted = r)); if (!still && !t.ended && !t.over && !p.gone) { const said = p.interrupt(), after = (ms, f) => new Promise((r) => setTimeout(() => { f(); r(); }, ms)); await Promise.race([end, taken ? said.then((yes) => after(400, () => { if (!yes) sure = false; else this.trails = true; })) : after(this.E.opt.patience || 3000, () => { sure = false; })]); } this.halted = null;      // (taken back: only something of its own can still end, and that says so at once. What runs in the background goes on)
     }
     if (sure && front.length) this.ends(front.map((c) => c.id), async () => end([...seen, ...await ofCmds(front, { claude: p.pid })]));      // (what the command in front had started and what didn't listen goes too: nobody says that it runs on)
     if (!sure) this.free(); else this.set({ claude: { ...this.c.claude, ok: true } }); await crew; await quiet; await this.do(() => this.end(t, { why: "user" })); this.halting = false;
+  }
+  /** A message that came back before Claude read it took Kural's notes with it (another mode, a role, what ended): they go along with the next one. */
+  unsaid(uuids) {
+    const u = [...this.knew.keys()].find((x) => uuids.includes(x)), was = this.knew.get(u); this.knew.clear(); if (!was || !this.c) return; const now = this.c.claude || {};
+    this.set({ claude: { ...now, told: was.told, face: was.face, put: [...(was.put || []), ...(now.put || [])], ended: [...(was.ended || []), ...(now.ended || [])] } });
   }
   /** Forget Claude's session: the conversation was changed. */
   reset() { this.free(); this.set({ claude: { turn: (this.c.claude || {}).turn || 0, face: this.c.claude?.face || null }, context: null }); }

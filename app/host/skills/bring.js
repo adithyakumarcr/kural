@@ -32,16 +32,16 @@ module.exports = (ctx, dir, m) => {
     return { name: s.name, say: s.say, text: F.parse(s.text).body.trim().slice(0, 60000), files: s.files.map((f) => ({ n: f.n, size: f.size, script: f.script, news: news(f) })).sort((a, b) => b.script - a.script || a.n.localeCompare(b.n)), out: s.out, drops: s.drops, cmds: s.cmds, why: s.why };
   }
   /** Written beside its place and then moved there, so that half a skill never counts. */
-  async function write(r, s, to, root) {
+  async function write(r, s, to, root, old) {
     const tmp = path.join(path.dirname(to), `.kural-${process.pid}-${++n}`); fs.mkdirSync(path.dirname(to), { recursive: true }); if (root && !within(to, [root])) throw ctx.no("trust", "This folder leads out of the project.");
-    try { const is = await R.put(r, s, tmp); if (fs.existsSync(to)) throw ctx.no("name", `There is a skill called ${s.name} already.`); m.move(tmp, to); return is; } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    try { const is = await R.put(r, s, tmp); old?.(); /* only now, and nothing in between: a Kural that dies while it writes leaves the old one where it is */ if (fs.existsSync(to)) throw ctx.no("name", `There is a skill called ${s.name} already.`); m.move(tmp, to); return is; } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
   const note = async (x, r, s, is) => ({ url: x.a.url, ref: x.a.ref, t: x.a.t, dir: s.dir, commit: r.commit, tree: await R.treeOf(r, s.dir), is, seen: Date.now() });
   async function add({ project, repo, got: g, pick, id }) {
     m.mayWrite(); const x = held(g), r = await x.job, l = pick.map((d) => one(x, String(d))); if (!l.length) throw ctx.no("empty", "Tick the ones you want."); for (const s of l) if (s.why) throw ctx.no("skill", `${s.name}: ${s.why}`);
     if (id) {
-      const { x: old, f } = known(project, id), s = l[0], k = `${Date.now()}-${++n}`, kept = path.join(m.bin, k, path.basename(old.dir)); if (s.dir !== f.dir || x.a.url !== f.url) throw ctx.no("gone", "This is another skill."); m.move(old.dir, kept);
-      try { from()[id] = await note(x, r, s, await write(r, s, old.dir)); } catch (e) { if (!fs.existsSync(old.dir)) m.move(kept, old.dir); fail(e); } m.gone.set(k, { from: old.dir, to: kept, project, file: id, src: f, swap: true }); m.save(); m.wrote(project, id); return { undo: k };
+      const { x: old, f } = known(project, id), s = l[0], k = `${Date.now()}-${++n}`, kept = path.join(m.bin, k, path.basename(old.dir)); if (s.dir !== f.dir || x.a.url !== f.url) throw ctx.no("gone", "This is another skill.");
+      try { const now = await note(x, r, s); now.is = await write(r, s, old.dir, undefined, () => m.move(old.dir, kept)); from()[id] = now; } catch (e) { if (!fs.existsSync(old.dir) && fs.existsSync(kept)) m.move(kept, old.dir); fail(e); } m.gone.set(k, { from: old.dir, to: kept, project, file: id, src: f, swap: true }); m.save(); m.wrote(project, id); return { undo: k };
     }
     const at = m.folder(project, repo), root = repo && m.place(project).repos.find((y) => y.id === repo)?.dir, there = new Set(m.list(project).filter((s) => s.from === (repo ? "project" : "own")).map((s) => s.name)), done = [];
     if (new Set(l.map((s) => s.name)).size < l.length) throw ctx.no("name", "Two of them have the same name. Add one of them."); for (const s of l) if (there.has(s.name) || fs.existsSync(path.join(at, s.name))) throw ctx.no("name", `There is a skill called ${s.name} already.`);
