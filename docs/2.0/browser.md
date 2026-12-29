@@ -75,10 +75,11 @@ Kural finds out **before** the call what it would do: the host asks the frame fo
 
 | Call | Project's app | Website | In the network |
 |---|---|---|---|
-| open, look, scroll, back | free | once per site and chat, all modes | section 6 |
+| open, look, scroll, back | free | once per site and chat; Auto: free | section 6 |
 | fill, choose, a plain click | Agent, Auto: free. Plan: refused | the same, after the site's yes | section 6 |
-| submit, discard, leave with unsaved text | free | each time, Auto too | each time |
-| pay, delete, accept terms, sign out | each time, Auto too | each time, Auto too | each time |
+| submit, discard | free | each time, Auto too | each time |
+| leave with unsaved text | free | each time; Auto: free | each time |
+| pay, delete, accept terms, sign out | each time; Auto: free | each time, Auto too | each time |
 | publish, post, share, send | refused | refused | refused |
 | a file from this computer | in the project or attached: free | each time, with name and site; never a secret file | each time |
 | password, code, card number | refused: the person types | the same | the same |

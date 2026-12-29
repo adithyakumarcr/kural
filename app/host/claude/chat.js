@@ -340,7 +340,7 @@ class Chat {
     // for a machine got old, or when something it was made from changed ("again").
     for (;;) {
       if (v.deny) { this.shut(v.closed); return no(v.message); } if (v.allow && !asks) { const r = await sure(); if (r) return r; continue; } asks = false;      // he said "always" on another card meanwhile
-      const shown = v.repos ? { ...v, repos: v.repos.map((r) => this.named(r)) } : v, kind = kindOf(tool, v), repo = this.named(this.where(tool === "Bash" ? S.command(input.command, cwd).cwd : cwd, cwd)), auto = !!v.connector, seen = now, item = S.card(tool, input, shown, { where: this.named(this.where(S.fileOf(input) || input.path, cwd)), repo, always: !!kind, auto, ...this.place(S.fileOf(input) || (S.LOOKS.has(tool) ? input.path : ""), cwd) });
+      const shown = v.repos ? { ...v, repos: v.repos.map((r) => this.named(r)) } : v, kind = kindOf(tool, v), repo = this.named(this.where(tool === "Bash" ? S.command(input.command, cwd).cwd : cwd, cwd)), seen = now, item = S.card(tool, input, shown, { where: this.named(this.where(S.fileOf(input) || input.path, cwd)), repo, always: !!kind, ...this.place(S.fileOf(input) || (S.LOOKS.has(tool) ? input.path : ""), cwd) });
       const same = () => { const d = B.differs(seen, this.look(tool, input, cwd)); return d ? this.changed(d, cwd, seen.when) : ""; }, a = await this.card({ ...item, s: [note, item.s].filter(Boolean).join(" "), what: v.remote ? "robot" : S.FILES.has(tool) ? "files" : "permission" }, signal, { tool, input, cwd, v, same });
       if (a?.key === "again" && this.turn && !this.halting) { note = a.note || ""; now = this.look(tool, input, cwd); v = now.v; if (v.planned) this.add({ k: "line", t: "Not done: this chat is on Plan now, and Plan leaves the project’s code as it is." }); continue; }
       if (a?.key === "gone") return no(a.note);
@@ -397,7 +397,7 @@ class Chat {
     const l = [...this.running.values()].filter((x) => x.tool === "Bash"), cmd = l.length === 1 ? l[0].input.command : ""; if (!cmd) return; const old = this.known.get(cmd) || {}, to = [old.to, why.to].filter(Boolean); this.known.set(cmd, { ...old, ...why, ...(to.length ? { to: { l: [...new Set(to.flatMap((x) => x.l))], open: to.some((x) => x.open) } } : {}) });
   }
   /** Something was allowed: cards that would not be asked now go away. */
-  again() { if (!this.agent) this.team.follow(); for (const [id, x] of this.asks) if (x.v && !x.v.private && !x.v.secret && !x.v.remote && !x.v.main) { const v = this.judge(x.tool, x.input, x.cwd); if (v.allow) this.settle(id, { key: "yes" }, "Allowed"); } }
+  again() { if (!this.agent) this.team.follow(); for (const [id, x] of this.asks) if (x.v && !x.v.remote && (this.as === "auto" || (!x.v.private && !x.v.secret && !x.v.main))) { const v = this.judge(x.tool, x.input, x.cwd); if (v.allow) this.settle(id, { key: "yes" }, "Allowed"); } }
   /** It runs now: the checkpoint first, then a line for it. Without a copy of the files nothing is changed: then it returns why, the tool doesn't run,
    *  and the answer ends, or Claude would try another way (review 23). */
   async run(tool, input, id, cwd) {

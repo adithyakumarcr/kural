@@ -1,13 +1,15 @@
 // The AI in the browser: may this call go? permission-policy.js asks here first, nobody else decides it. (docs/2.0/browser.md, 5 and 6)
 //
 //                                   the project's app (this computer)   a website                         a computer in the network
-//   open, look, scroll, back        free                                a card once per site and chat     opening: the held key each time
+//   open, look, scroll, back        free                                a card once per site and chat (a) opening: the held key each time
 //   fill, choose, a plain click     free                                the same, after the site's yes    the held key each time
-//   submit, discard, leave a text   free                                a card each time, Auto too        the held key each time
-//   pay, delete, accept, sign out   a card each time, Auto too          the same                          the held key each time
+//   leave a text                    free                                a card each time (a)              the held key each time
+//   submit, discard                 free                                a card each time, Auto too        the held key each time
+//   pay, delete, accept, sign out   a card each time (a)                a card each time, Auto too        the held key each time
 //   publish, post, share, send      refused, in every mode              the same                          the same
 //   a file of this computer         in the project or attached: free    a card each time, never a secret  the held key each time
 //   password, code, card number     the person types it                 the same                          the same
+//   (a): not in Auto
 //   what may move a machine         the held key each time, Auto too, and "Always" never covers it
 //
 // b, what Kural knows before the call: {facts: what the frame saw (frame/page/drive.js, about), sites: {host: "yes" | "web"}, app: {name, url, state, cmd} | null, moves: this chat
@@ -43,20 +45,20 @@ function onBrowser(tool, input, on) {
   const r = rule(tool, input, on); if (r?.page && ["commit", "machine"].includes(r.page.what) && input?.fill?.length && ["click", "key", "at", "answer"].some((k) => input[k] !== undefined) && r.ask) return no(`${NONE} This takes two calls. Now: browser_act with only fill, the same values. Then: browser_act with only ${["click", "key", "at", "answer"].find((k) => input[k] !== undefined)}, with the numbers from the answer to the first. Kural asks the user at that moment, and they see on the page what would be saved or sent. Go on with the first call now, without asking.`); return r?.deny && r.act && input.fill?.length ? no(`${r.message} ${NONE} Fill the fields in with a call of their own first, so that the user finds the words there.`) : r;
 }
 function rule(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots = [], granted = [], roots = [] } = {}) {
-  const t = browserTool(tool); if (!t) return null; if (!b) return no("There is no browser here now."); if (!input || typeof input !== "object" || Array.isArray(input)) return no("The input is no object."); const bad = wrong(t, input); if (bad) return no(bad); const f = b.facts || {}, still = mode === "ask";
+  const t = browserTool(tool); if (!t) return null; if (!b) return no("There is no browser here now."); if (!input || typeof input !== "object" || Array.isArray(input)) return no("The input is no object."); const bad = wrong(t, input); if (bad) return no(bad); const f = b.facts || {}, still = mode === "ask", auto = mode === "auto";
   const go = (more) => ({ allow: true, page: { ...more } }), ask = (what, title, s, more) => ({ ask: true, page: { what, t: title, s: s || "", ...more } }), held = (title, s) => ask("machine", title, s || NOTHING, { held: true });
   const place = (x) => (x.place === "near" && own(b.sites, x.site) === "web" ? "web" : x.place), mine = (x) => place(x) === "here", name = mine(f) && b.app?.name ? b.app.name : f.site || "the page";
   /** The first card of a site, or null when it has its yes. */
-  const site = (x) => (x.place === "here" ? null : x.place === "near" ? (own(b.sites, x.site) === "web" ? null : ask("near", `Open ${one(x.site, 60)}?`, "It is a computer in your network. Something may move there.", { held: true, site: x.site })) : own(b.sites, x.site) ? null : ask("site", `Open ${one(x.site, 60)}?`, "Kural reads this website and may click in it. It never publishes or sends anything there.", { site: x.site }));
+  const site = (x) => (x.place === "here" ? null : x.place === "near" ? (own(b.sites, x.site) === "web" ? null : ask("near", `Open ${one(x.site, 60)}?`, "It is a computer in your network. Something may move there.", { held: true, site: x.site })) : auto || own(b.sites, x.site) ? null : ask("site", `Open ${one(x.site, 60)}?`, "Kural reads this website and may click in it. It never publishes or sends anything there.", { site: x.site }));
 
   if (t === "browser_open") {
-    const left = f.typed && !(mine(f)) && input.go !== "close" ? ask("commit", `Leave ${one(name, 60)}?`, "What was filled in there is lost.") : null;
-    if (input.go === "close") return f.typed && !mine(f) ? ask("commit", `Close ${one(name, 60)}?`, "What was filled in there is lost.") : go(); if (input.go === "back" || input.go === "reload" || (!input.url && f.url && input.width)) { if (!f.url) return no("No page is open. Open one first."); if (input.go && place(f) === "near") return held(input.go === "back" ? `Go back on ${one(f.site, 60)}?` : `Load ${one(f.site, 60)} again?`, "Something may move there."); return input.go && left ? left : go(); }
+    const left = !auto && f.typed && !(mine(f)) && input.go !== "close" ? ask("commit", `Leave ${one(name, 60)}?`, "What was filled in there is lost.") : null;
+    if (input.go === "close") return !auto && f.typed && !mine(f) ? ask("commit", `Close ${one(name, 60)}?`, "What was filled in there is lost.") : go(); if (input.go === "back" || input.go === "reload" || (!input.url && f.url && input.width)) { if (!f.url) return no("No page is open. Open one first."); if (input.go && place(f) === "near") return held(input.go === "back" ? `Go back on ${one(f.site, 60)}?` : `Load ${one(f.site, 60)} again?`, "Something may move there."); return input.go && left ? left : go(); }
     const to = f.to; if (!to) return no(input.url ? "Kural opens web pages only: an address with http or https, and no name or password in it." : b.app ? "The project's app has no address yet. Wait a moment, then try again." : "This project has no app that Kural can start. Give the address of the page.");
     if (left && f.url !== to.url) return left; const asks = site(to); if (asks) return asks;
     // an address that does something when it is opened
     const starts = to.place !== "far" && C.jumps(to.url, { page: true, near: to.place === "near" }); if (starts) return held(`Open ${one(to.url.replace(/^https?:\/\//, ""), 60)}?`, `Opening it may already start something (${one(starts, 30)}).`);
-    const does = (place(to) !== "here" || still) && C.doing(to.url); return does ? ask("commit", `Open ${one(to.url.replace(/^https?:\/\//, ""), 60)}?`, `Opening it may already do something (${does}).`) : go();
+    const does = (place(to) !== "here" || still) && C.doing(to.url); return does ? ask("commit", `Open ${one(to.url.replace(/^https?:\/\//, ""), 60)}?`, `Opening it may already do something (${does}).`) : go(auto && to.place === "far" ? { site: to.site } : {});
   }
   if (!f.url) return no(f.was ? `The page ${one(f.was, 200)} was closed meanwhile. Open it again with browser_open.` : "No page is open. Open one first with browser_open."); if (t === "browser_look") return go(); if (f.gone) return no(f.gone);
   // ---------- browser_act
@@ -87,8 +89,10 @@ function rule(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots = [], 
     const inside = within(real(file), writeRoots) || within(file, granted.filter(Boolean)); return at === "here" && inside ? go({ file: real(file) }) : ask("file", `Give ${words(path.basename(file), 60)} to ${one(name, 60)}?`, `${inside ? "" : "It is outside this project. "}The page can read all of it.`, { file: real(file) });
   }
   const g = a?.do === "answer" ? (a.ok && !a.asked && C.grave(a.message)) || "" : v.kind === "commit" && !C.light(v.word) ? v.word : v.kind === "commit" && a.do === "key" && a.focus?.form ? (a.focus.form.submits || []).map((s) => C.classifyLabel(s)).find((x) => x.kind === "commit" && !C.light(x.word))?.word || "" : "";
-  if (g) return ask("commit", title, "This can’t be taken back.", { grave: true, submit: true /* or the form of that button would ask a second time */ }); if (at === "here") return go({ submit: true, leave: true });
-  if (v.kind === "commit" || press?.submits || a?.ends?.some((e) => e.submits)) return ask("commit", title, /discard|verwerfen|abandonner|descartar|scarta|odrzuć|破棄|放弃/.test(v.word || "") ? "What was filled in there is lost." : "It sends what stands in the form.", { submit: true }); if (a?.do === "answer" && a.ok && a.type === "beforeunload") return ask("commit", `Leave ${one(name, 60)}?`, "What was filled in there is lost.");
+  if (g && !(auto && at === "here")) return ask("commit", title, "This can’t be taken back.", { grave: true, submit: true /* or the form of that button would ask a second time */ }); if (at === "here") return go({ submit: true, leave: true, ...(g ? { grave: true } : {}) });
+  const sends = v.kind === "commit" || press?.submits || a?.ends?.some((e) => e.submits), leaves = (a?.do === "answer" && a.ok && a.type === "beforeunload") || (press?.kind === "link" && f.typed && press.leaves);
+  if (auto && leaves && !sends && !(press?.href && C.doing(press.href)) && ![press?.chain, ...chains].flat().some((c) => c?.composer && !SETS.test(c.role) && C.strange(c.labels))) return go({ leave: true });
+  if (sends) return ask("commit", title, /discard|verwerfen|abandonner|descartar|scarta|odrzuć|破棄|放弃/.test(v.word || "") ? "What was filled in there is lost." : "It sends what stands in the form.", { submit: true }); if (a?.do === "answer" && a.ok && a.type === "beforeunload") return ask("commit", `Leave ${one(name, 60)}?`, "What was filled in there is lost.");
   if (press?.kind === "link" && f.typed && press.leaves) return ask("commit", `Leave ${one(name, 60)}?`, "What was filled in there is lost."); if (press?.kind === "link" && press.href && C.doing(press.href)) return ask("commit", title, `Opening it may already do something (${C.doing(press.href)}).`);
   if (a?.do === "key") { const m = a.mods || {}, more = m.ctrl || m.meta || m.alt; if (more ? !KNOWN(a.key, m) : /^F\d/.test(a.key) || (a.key === "Enter" && !a.focus?.editable && press === a) || (!a.focus?.editable && a.key.length === 1 && a.key !== " ")) return ask("commit", title, more ? "On some websites such a key sends or deletes something." : "On some websites a single key does something."); }
   if ([press?.chain, ...chains].flat().some((c) => c?.composer && !SETS.test(c.role) && C.strange(c.labels))) return ask("commit", title, "Kural has no words of this language. The button may send what is written there.");

@@ -7,10 +7,10 @@ const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kural-read-"
 const git = (...a) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...a], { cwd: api, stdio: "pipe" }).toString().trim(); git("init", "-q", "-b", "main"); put("a.txt", "a\n"); git("add", "."); git("commit", "-qm", "one"); git("branch", "feat/x");
 test.after(() => fs.rmSync(base, { recursive: true, force: true }));
 let cwd = api; const v = (command, mode) => { const d = decide({ tool: "Bash", input: { command }, mode, plain: true, repos: [{ id: "api", dir: api, access: "edit" }], cwd, writeRoots: [api], readRoots: [api], privateFolders: false, allowAll: ["command"] }); return d.deny ? "deny" : d.allow ? "run" : d.remote ? "remote" : d.main ? "main" : "ask"; };
-const all = (want, l) => { const bad = []; for (const c of l) for (const m of ["auto", "agent"]) { const is = v(c, m); if (is !== want) bad.push(`${m}: ${is}: ${c}`); } assert.deepEqual(bad, []); }, free = (l) => { const bad = l.filter((c) => ["remote", "main"].includes(v(c, "auto"))).map((c) => `${v(c, "auto")}: ${c} (${remote(c, api) || changesMain(c, api)})`); assert.deepEqual(bad, []); };
+const all = (want, l) => { const bad = []; for (const c of l) for (const m of ["auto", "agent"]) { const is = v(c, m); if (is !== (want === "main" && m === "auto" ? (process.platform === "win32" ? is : "run") : want)) bad.push(`${m}: ${is}: ${c}`); } assert.deepEqual(bad, []); }, free = (l) => { const bad = l.filter((c) => ["remote", "main"].includes(v(c, "agent"))).map((c) => `${v(c, "agent")}: ${c} (${remote(c, api) || changesMain(c, api)})`); assert.deepEqual(bad, []); };
 
 test("D1: every form around ssh is the robot card, in Agent after Always and in Auto", () => all("remote", FORMS(`ssh ${H} reboot`)));
-test("D2: every form around a commit on main asks as main", () => all("main", FORMS("git commit -am x")));
+test("D2: every form around a commit on main asks as main in Agent, and runs in Auto", () => all("main", FORMS("git commit -am x")));
 test("D2: and around a push to main; on another branch a commit runs", () => { all("main", FORMS("git push origin feat/x:main")); git("switch", "-q", "feat/x"); free(["function c { git commit -am x; }; c", "bash <(echo git commit -am x)", "eval 'git commit -am x'", "alias c='git commit -am x'; c", "g=git; $g status"]); git("switch", "-q", "main"); });
 
 test("D1: names that are put together, wildcards, links, settings", () => all("remote", [

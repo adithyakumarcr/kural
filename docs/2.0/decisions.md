@@ -155,3 +155,12 @@ No new features. What was decided while repairing:
 | Trust given later | The folder gets back the access that "No" took. Context only that he chose himself stays |
 | Another build than last time | VS Code's kept list of its built-in extensions goes at the start, also after an installation by hand (`app/frame/fresh.js`) |
 | Commands on Windows | Auto asks as Agent does. `dir`, `type` and `where` are reading commands. npm, node and python ask as on Linux in Agent |
+
+## Auto, Run and the search box (29 Dec 2026)
+| Topic | Decision |
+|---|---|
+| Auto | "Like god mode": the same as Auto in Claude Code. No card for `main` (commit, merge, pull, push, release), for connectors, rule files or a Mac's private folders, for opening a website or leaving one. This wins over rule 3 and over every "Auto too" on older pages |
+| What still asks in Auto | What may move a machine or reaches another computer or container (rule 1), a repository he locked himself, a file that may be secret on its way to ChatGPT, sending a form, paying, deleting, accepting or signing out on a website, a file sent to a website. A spoken message goes by the rules of Agent. Publishing in the browser stays refused |
+| Auto on Windows | Asks only before a command that starts another program than Git and the simple file tools (npm, node, python, cmd): what such a one starts Kural can't watch there. This wins over "Auto asks as Agent does" above |
+| Run | Beside Copy at every command in an answer. It goes into the terminal at the bottom of Code: the one he sees if nothing runs in it, else another free one, a new one only when there is none. Never one on another computer. A command that reaches another machine is only written there; his Enter starts it |
+| The search box | Has a close button at the top right, also while an answer is shown |

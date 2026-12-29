@@ -94,6 +94,7 @@ export const ACTIONS = {
   // files of a project
   "files.find": { project: "s", q: "s", max: "n?" },        // -> {list: [path]}, for @ and Ctrl P
   "files.read": { project: "s", path: "s" },                // -> {text} | {binary, size}. A secret file is refused
+  "code.run": { project: "s", cmd: "s" },                    // Run beside a command in an answer: in the terminal at the bottom of its Code, a new one only when none is free -> {wait?: it reaches another machine, so it only stands there and his Enter starts it}
   "files.open": { project: "s", path: "s", line: "n?", to: "n?", col: "n?", len: "n?", words: "s?" },  // in Code (through the bridge). col, len: the words to select in that line. words: for the paths "kural:settings" (searched there) and "kural:commands"
 
   // voice. Off until he turns it on; sound stays on this computer and is never saved. What deletes, commits, runs or allows something needs a spoken yes. Nothing for a machine: that is a held key
@@ -346,7 +347,7 @@ export const BRIDGE_DOWN = {
   "tab": { on: "b", term: "b?", by: "auto|local|claude", engine: "local|claude", local: "s" },   // Tab completion: on in Kural's Settings, who is chosen, who answers, and how the model on this computer is (ready|nomodel|stopped|missing|""). term: in the terminal, too
   "look": { mode: "dark|light", colors: "o", ui: "s", code: "s", size: "n", tint: "o?" },      // tint: {dark, light}, the colour of the project; none when it has none
   "shell": { name: "s", file: "s", args: "a", env: "o?", moves: "b" },      // a terminal that runs this program and nothing else: ssh to a device. moves: amber, with the sentence that something can move
-  "terminal": { repo: "s", cmd: "s", run: "b" },
+  "terminal": { repo: "s", cmd: "s", run: "b" },            // into the terminal he has, or a new one in this repository when none is free. run: false = it only stands there
   "nav": { r: "n", what: "back|forward|lastEdit|nextError|prevError|down|up|top|end|closeTab|nextTab|prevTab|save|definition|references|sidebar|panel|terminal|explorer|scm|nextChange|prevChange|keep|undo|search|command", q: "s?" },   // by voice -> "done" {v: {t}}: the error in short. q: what to search for, or the command (bridge/voice.js says which it may run)
   "commands": { r: "n", q: "s" },                           // by voice -> "done" {v: [{id, t, yes}]}: the commands of the editor that fit these words; yes: he is asked first
   "names": { r: "n", q: "s?" },                             // by voice -> "done" {v: {path, list: [{t, path, line, to, kind}], lines}}: the names in the open file, with q in the whole project
