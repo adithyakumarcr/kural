@@ -128,8 +128,8 @@ Each step ends with something that can be started and looked at.
 
 1. **Robots.** Nothing is sent to a machine without a key held by a person, on its card or in its terminal. Not by voice, not in Auto, not by agents, not by a page inside Kural. No agent that builds Kural connects to a real robot or controller; use stand-ins. Kural is not a safety system and must never look like one.
 2. **Nobody loses work.** None of the faults in `audit-core.md`, section 5, moves over. A chat undoes and commits only what it changed itself. A file somebody edited meanwhile is merged, never overwritten.
-3. **`main` is never committed to without a question**, neither by Kural nor by you. Work only on `feat/2.0` and `feat/2.0-*`. Don't push, open pull requests, tag or release unless Adithya asks for it.
-4. **Permissions decide in one place.** `permission-policy.js` moves over with its tests. New chats start in Agent, never in Auto. Reading on a device asks too. One function decides what a secret file is, for every way text or files leave the computer.
+3. **`main` is never committed to without a question**, neither by Kural nor by you. The one exception is a chat in Auto, which asks nothing about it (Adithya, 29 Dec 2026). Work only on `feat/2.0` and `feat/2.0-*`. Don't push, open pull requests, tag or release unless Adithya asks for it.
+4. **Permissions decide in one place.** `permission-policy.js` moves over with its tests. A new chat starts in Agent until he has chosen Auto himself; from then on in the one of the two he chose last (Adithya, 29 Dec 2026). Reading on a device asks too. One function decides what a secret file is, for every way text or files leave the computer.
 5. **Logins belong to Claude Code and Codex.** Kural starts the user's own installed program and never reads, copies or stores its login.
 6. **The user's data of 1.x is only read.** 2.0 writes to its own folder. Never run `install.sh --fresh`, `--from-scratch-install` or `scripts/from-scratch.sh` to test something.
 7. **No keys or passwords in the repository**, and no release key on the machine that builds this.

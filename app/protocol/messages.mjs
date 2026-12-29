@@ -94,6 +94,7 @@ export const ACTIONS = {
   // files of a project
   "files.find": { project: "s", q: "s", max: "n?" },        // -> {list: [path]}, for @ and Ctrl P
   "files.read": { project: "s", path: "s" },                // -> {text} | {binary, size}. A secret file is refused
+  "code.run": { project: "s", cmd: "s" },                    // Run beside a command in an answer: in the terminal at the bottom of its Code, a new one only when none is free -> {wait?: it reaches another machine, so it only stands there and his Enter starts it}
   "files.open": { project: "s", path: "s", line: "n?", to: "n?", col: "n?", len: "n?", words: "s?" },  // in Code (through the bridge). col, len: the words to select in that line. words: for the paths "kural:settings" (searched there) and "kural:commands"
 
   // voice. Off until he turns it on; sound stays on this computer and is never saved. What deletes, commits, runs or allows something needs a spoken yes. Nothing for a machine: that is a held key
@@ -346,7 +347,7 @@ export const BRIDGE_DOWN = {
   "tab": { on: "b", term: "b?", by: "auto|local|claude", engine: "local|claude", local: "s" },   // Tab completion: on in Kural's Settings, who is chosen, who answers, and how the model on this computer is (ready|nomodel|stopped|missing|""). term: in the terminal, too
   "look": { mode: "dark|light", colors: "o", ui: "s", code: "s", size: "n", tint: "o?" },      // tint: {dark, light}, the colour of the project; none when it has none
   "shell": { name: "s", file: "s", args: "a", env: "o?", moves: "b" },      // a terminal that runs this program and nothing else: ssh to a device. moves: amber, with the sentence that something can move
-  "terminal": { repo: "s", cmd: "s", run: "b" },
+  "terminal": { repo: "s", cmd: "s", run: "b" },            // into the terminal he has, or a new one in this repository when none is free. run: false = it only stands there
   "nav": { r: "n", what: "back|forward|lastEdit|nextError|prevError|down|up|top|end|closeTab|nextTab|prevTab|save|definition|references|sidebar|panel|terminal|explorer|scm|nextChange|prevChange|keep|undo|search|command", q: "s?" },   // by voice -> "done" {v: {t}}: the error in short. q: what to search for, or the command (bridge/voice.js says which it may run)
   "commands": { r: "n", q: "s" },                           // by voice -> "done" {v: [{id, t, yes}]}: the commands of the editor that fit these words; yes: he is asked first
   "names": { r: "n", q: "s?" },                             // by voice -> "done" {v: {path, list: [{t, path, line, to, kind}], lines}}: the names in the open file, with q in the whole project
@@ -372,7 +373,7 @@ export const STATE = () => ({
   update: null,     // {state: ""|look|none|new|load|pass|close|bad, version: the new one, url: its page, can: Kural can install it itself, checked: when it last asked, t: a sentence (why not, what is new about it), got, total: bytes, say?: {n, t}: shown once, wherever he is}
                     // none: this is the newest. new: "Kural <version> is ready". pass: Ubuntu asks for the password. close: Kural closes now
   clone: null,      // {url, state: run|bad, pct, t}
-  prefs: { notify: "always", tab: true, updates: true },                   // notify: always (a chat he is not looking at) | away (only when the window is not in front) | off. tab: Tab completion; tabBy: auto|local|claude. tabTerm: false = not in the terminal. updates: Kural looks once a day whether there is a new version
+  prefs: { mode: "agent" /* agent | auto: how a new chat starts, as he chose it last */, notify: "always", tab: true, updates: true },                   // notify: always (a chat he is not looking at) | away (only when the window is not in front) | off. tab: Tab completion; tabBy: auto|local|claude. tabTerm: false = not in the terminal. updates: Kural looks once a day whether there is a new version
   tab: null,        // {engine: local|claude, local: ready|nomodel|stopped|missing|"", model, ask: the card is up, n: counts the offers he asked for, tried: the model last fetched, big: room for the larger model, job: null | {model, percent}, error, done: n}
   place: { projectId: "", chatId: "", page: "chat", right: null, wide: false },
   claude: { state: "look", version: "", who: "", plan: "", models: [], more: [], t: "", had: false },     // models, more (older ones, "More models"): {id, name, s, efforts, usual} (efforts.mjs). state: look | ok | missing | old | out. had: it was signed in here before, and he didn’t sign out himself

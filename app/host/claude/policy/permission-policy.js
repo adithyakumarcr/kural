@@ -7,7 +7,7 @@ const fs = require("fs"), path = require("path"), { within, runsLater, expand, f
 const { dangerous } = require("./danger");
 const WIN = process.platform === "win32";
 const { isAtlassianRead } = require("./atlassian");
-const { plainRead, touches, secretAt } = require("./plain");
+const { plainRead, touches, secretAt } = require("./plain"), { starts, base } = require("./shell");
 const { lasting, into, boxNames, remote, machine, machines, where, BOX } = require("./far");
 const { beyond, lookOutside, privateNames, targets, temp } = require("./beyond");
 const { changesMain, repo } = require("./main");
@@ -96,14 +96,17 @@ const allowedKinds = (allowAll) => Array.isArray(allowAll) ? allowAll : allowAll
 //   unknown tool, or one whose file couldn't be found): refused in Ask/Plan, asks in Agent, runs in Auto. guard(file): files
 //   that keep an approval gate working (agy's hooks, Kural's launcher): writing one asks, even in Auto. Auto runs everything else.
 //   privateFolders: check the AI's looks into Desktop, Documents, Downloads, Music, Pictures… (on a Mac, where macOS asks).
-function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders, repos = [], plain = false, strange = [], known = null, watched = false, computer = null, agent = false, browser = null }) {
+function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders, repos = [], plain = false, strange = [], known = null, watched = false, computer = null, agent = false, browser = null, made = "" }) {
+  if (made && !writeRoots.includes(made)) writeRoots = [...writeRoots, made];      // the chat's own folder for pictures it makes: written without a question, no part of the project
   const call = arguments[0]; if (plain && mode === "plan") return inPlan(call); if (input.cwd) input = { ...input, cwd: expand(input.cwd) };
   // (Kural reads bash. Claude Code has this one on Windows only, and Kural doesn't offer it: it never runs unread.)
   if (plain && tool === "PowerShell") return { deny: true, message: "Kural doesn’t run PowerShell. Use Bash: it is Git Bash here." };
-  // On Windows only Git Bash meets the guard in front of git and ssh: what cmd, node or Python start doesn't. So Auto asks there as Agent does.
-  if (plain && WIN && mode === "auto") mode = "agent";
+  // Auto asks for nothing that happens on this computer or in its repositories (Adithya, 29 Dec 2026: "god mode"): main, a merge, a release, a connector, a
+  // rule, a private folder. What is left: what may move a machine, the locks he set himself, what guards both, and a few things on websites (./browser.js).
+  // On Windows only Git Bash meets the guard in front of ssh: what cmd, node or Python start doesn't. So a command that starts such a one asks there as in Agent.
+  if (plain && WIN && mode === "auto" && tool === "Bash" && !simple(input.command, input.cwd || cwd)) mode = "agent";
   // (Where macOS doesn't ask by itself: in every mode but Auto. "Always" for commands is no yes to look through his Downloads.)
-  const mac = privateFolders ?? process.platform === "darwin"; privateFolders ??= mac || (plain && mode !== "auto");
+  const mac = privateFolders ?? process.platform === "darwin"; privateFolders = plain && mode === "auto" ? false : privateFolders ?? (mac || plain);
   // The other computer this chat works on: a rule of its own, before any other could say yes. (computer: see ./computer.js)
   if (plain) { const there = onComputer(tool, input, mode, computer); if (there) return there; }
   // Kural's own tool that asks another AI (ChatGPT, Gemini): at once, in every mode; a card for a secret file or one from outside (./other.js)
@@ -119,7 +122,7 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
     return { deny: true, message: `${mode} mode cannot run commands or change files.` };
   if (tool === "Browser") return { ask: true, risky: { why: "This is Gemini's own browser, not Kural's: Kural can't see what it clicks, so it can't keep it from publishing, posting or sending something." } };
   // Your private folders: on a Mac the AI looking there makes macOS ask about Kural ("…would like to access files in your
-  // Downloads folder", Apple Music, Photos), so Kural asks first, in every mode (Auto too: Adithya, 18 Oct 2026), and
+  // Downloads folder", Apple Music, Photos), so Kural asks first, in every mode but Auto, and
   // "Allow all" doesn't cover it. Not for what you attached.
   if (privateFolders) {
     const why = privateWhy(tool, input, cwd, [...granted, ...readRoots, ...writeRoots], mac, writeRoots);
@@ -146,13 +149,11 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
     const seen = watched && !/\b(sudo|doas|pkexec)\b/.test(input.command || "");      // (the barrier doesn't reach what runs as root; what goes to another program: far.js, away)
     const far = tool === "Bash" ? remote(input.command, input.cwd || cwd, { watched: seen, alone: !watched }) || known?.far || "" : tool === "WebFetch" && near(input.url) ? "It opens a page of a computer in your network." : changes && machine(tool) ? `${c.server.replace(/^claude_ai_/, "").replace(/[_-]+/g, " ")} may move something.` : "";
     if (far) { const box = tool === "Bash" && far.includes(BOX), y = tool === "Bash" ? over() : {}, keep = box && !known?.far && !main && !danger && lasting(input.command, input.cwd || cwd), rest = box && !!remote(input.command, input.cwd || cwd, { watched: seen, boxes: false }), to = tool === "Bash" ? machines(input.command, input.cwd || cwd, known?.to, seen) : null; if (box) to.l = keep ? [] : [...new Set([...to.l, ...boxNames(input.command, input.cwd || cwd)])]; return { ask: true, remote: true, main: !!main, ...(tool === "Bash" ? { to, ...(keep && !y.outside && !y.secret ? { suite: true } : {}), ...(box ? { box: true, ...(rest ? { rest } : { into: into(input.command, input.cwd || cwd) }) } : {}) } : {}), risky: { why: all(far, main, danger, y.outside, y.secret) } }; }
-    // Main is never changed without a question (rule 3): in every mode, and "Always" doesn't cover it.
-    if (main) { const y = mode === "auto" || tool !== "Bash" ? {} : over(); return { ask: true, main: true, risky: { why: all(main, danger, y.outside, y.secret) } }; }
-    // A connector that may change something: also in Auto once in a chat.
-    if (mode === "auto" && changes && !allowedKinds(allowAll).includes(allowKind(tool))) return { ask: true, connector: true };
+    // Main is never changed without a question (rule 3): in every mode but Auto, and "Always" doesn't cover it.
+    if (main && mode !== "auto") { const y = tool !== "Bash" ? {} : over(); return { ask: true, main: true, risky: { why: all(main, danger, y.outside, y.secret) } }; }
   }
-  // A rule of a project (../../rules): every chat follows it from the next message. So the AI writes one only with a yes, also in Auto, and "Always" never covers it.
-  if (plain && EDIT_TOOLS.has(tool)) { const f = input.file_path || input.notebook_path; if (f && isRule(path.resolve(cwd, expand(f)))) return { ask: true, risky: { why: "It is a rule: every chat of this project follows it from the next message on." } }; }
+  // A rule of a project (../../rules): every chat follows it from the next message. So the AI writes one only with a yes (not in Auto), and "Always" never covers it.
+  if (plain && mode !== "auto" && EDIT_TOOLS.has(tool)) { const f = input.file_path || input.notebook_path; if (f && isRule(path.resolve(cwd, expand(f)))) return { ask: true, risky: { why: "It is a rule: every chat of this project follows it from the next message on." } }; }
   // Auto is unrestricted (Adithya, 14 Oct 2026): nothing asks, not a dangerous command, not a file outside the project,
   // not a tool Kural can't classify. The chat reports what was done instead (PROMPTS.auto). Two things stay: a question
   // the AI asks you (AskUserQuestion), and a write to the files that keep Gemini's approval gate working (otherwise one
@@ -224,14 +225,18 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
  *  putBack). Everything else goes by the rules of Agent, only a plain command needs no card. What "Always" never covers asks here, too: machines, main, passwords,
  *  what can't be undone, files outside. A file in the folder for temporary files is nobody's work: it is written without a question. */
 function inPlan(o) {
-  const { tool, input = {}, cwd = "/", writeRoots = [], readRoots = [], granted = [], strange = [], repos = [], allowAll = false } = o, agent = { ...o, mode: "agent" }, dirs = [...new Set([...writeRoots, ...repos.map((r) => r.dir)])];
+  const { tool, input = {}, cwd = "/", writeRoots = [], readRoots = [], granted = [], strange = [], repos = [], allowAll = false } = o, agent = { ...o, mode: "agent" }, dirs = [...new Set([...writeRoots, ...repos.map((r) => r.dir)])], free = (f) => temp(f, dirs) || (!!o.made && within(f, [o.made]));
   const no = changesCode(tool, input.cwd ? { ...input, cwd: expand(input.cwd) } : input, { cwd, roots: dirs, strange, targets }); if (no) return { deny: true, planned: true, message: no };
   const c = connectorTool(tool); if (c && mainThere(tool, input, repos, true) === true) return { deny: true, planned: true, message: `Plan changes no code, on the server neither (${tool}). Write it as a step of your plan.` };
   const v = decide(agent); if (!v.ask) return v; const file = input.file_path || input.notebook_path;
-  if (EDIT_TOOLS.has(tool) && file && !v.private) { const f = path.resolve(cwd, expand(file)); if (temp(f, dirs) && !runsLater(f) && !isRule(f) && !o.guard?.(f)) return { allow: true }; }
-  if (tool !== "Bash" || (!allowedKinds(allowAll).includes("command") && (v.reads || sends(String(input.command || ""), input.cwd || cwd) || goesOut(String(input.command || ""), input.cwd || cwd, [...dirs, ...readRoots, ...granted.filter(Boolean)], (f) => temp(f, dirs) || temp(path.join(f, "x"), dirs))))) return v;      // (something outside the project, or it sends something: as in Agent)
+  if (EDIT_TOOLS.has(tool) && file && !v.private) { const f = path.resolve(cwd, expand(file)); if (free(f) && !runsLater(f) && !isRule(f) && !o.guard?.(f)) return { allow: true }; }
+  if (tool !== "Bash" || (!allowedKinds(allowAll).includes("command") && (v.reads || sends(String(input.command || ""), input.cwd || cwd) || goesOut(String(input.command || ""), input.cwd || cwd, [...dirs, ...readRoots, ...granted.filter(Boolean)], (f) => free(f) || temp(path.join(f, "x"), dirs))))) return v;      // (something outside the project, or it sends something: as in Agent)
   return decide({ ...agent, allowAll: [...new Set([...allowedKinds(allowAll), "command"])] });
 }
+
+// Programs that start no other one with words of their own (Windows, Auto). git's hooks run in Git Bash, where the guard is.
+const SIMPLE = /^(git|gh|glab|cd|pushd|popd|pwd|echo|printf|true|false|test|\[|export|set|unset|sleep|date|which|type|where|ls|dir|cat|head|tail|less|more|wc|sort|uniq|cut|tr|tee|grep|egrep|fgrep|rg|sed|diff|cmp|stat|file|du|df|tree|basename|dirname|realpath|readlink|touch|mkdir|rmdir|rm|mv|cp|ln|chmod|tar|zip|unzip|gzip|gunzip|sha256sum|md5sum|jq|whoami|hostname|uname)$/;
+const simple = (cmd, cwd) => { for (const y of starts(String(cmd || ""), cwd)) if (y.code !== undefined || y.opaque || y.bad || (y.w.length && (y.w[0].raw || !SIMPLE.test(base(y.w[0].t))))) return false; return true; };
 
 /** A page of another computer in his network: opening it can start something there. */
 const near = (u) => { try { return where(new URL(/^[a-z]+:\/\//i.test(u) ? u : `http://${u}`).hostname) === "near"; } catch { return true; } };

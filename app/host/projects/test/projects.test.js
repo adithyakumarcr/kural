@@ -144,6 +144,12 @@ test("a page served as it is: a file it had that changes is told once, a file it
   try { for (const f of ["", "a.js"]) await (await fetch(s.url + f)).text(); await wait(120); assert.equal(n, 0); put(dir, "b.js", "22"); await wait(120); assert.equal(n, 0); put(dir, "a.js", "22"); await wait(150); assert.equal(n, 1); fs.rmSync(path.join(dir, "a.js")); await wait(100); assert.equal(n, 1, "taken away for a moment"); put(dir, "a.js", "333"); await wait(150); assert.equal(n, 2); } finally { s.close(); }
 });
 
+test("Run beside a command: to the terminal of its Code, also when that only starts now; for another machine it only stands there", async () => {
+  const top = tmp(), r = path.join(top, "r"); repo(r, { "a.py": "1" }); const t = await start(), { id } = await t.call("project.add", { folders: [r] }), B = t.P.bridge, run = (cmd) => t.call("code.run", { project: id, cmd }).then((x) => x || {}, (e) => ({ why: e.why || e.message }));
+  assert.ok(!(await run("git switch x\r\ngit stash pop\n")).wait); assert.ok(t.events.some(([n]) => n === "code.open")); const br = fakeBridge(t.data, id), got = () => br.got.filter((m) => m.name === "terminal").map((m) => m.args); await until(() => got().length === 1); assert.deepEqual(got()[0], { repo: "r", cmd: "git switch x\ngit stash pop", run: true });
+  await run("npm test"); await until(() => got().length === 2); assert.equal((await run("ssh cell-robot.invalid reboot")).wait, true); await until(() => got().length === 3); assert.equal(got()[2].run, false);
+  for (const c of ["ls\nssh cell-robot.invalid x", "ls\u001b[A", "  "]) assert.ok((await run(c)).why, c); await new Promise((r) => setTimeout(r, 50)); assert.equal(got().length, 3); br.end();
+});
 test("the bridge: token, dirty and save, drafts, a lost one comes back", async () => {
   const top = tmp(), r = path.join(top, "r"); repo(r, { "a.py": "1", ".env": "K" });
   const t = await start(), { id } = await t.call("project.add", { folders: [r] }), B = t.P.bridge, fired = [];

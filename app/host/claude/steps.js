@@ -61,8 +61,8 @@ function there(what, i, v) {
   if (what === "run_command" || what === "write_file") return { t: what === "write_file" ? `Write \`${p}\` on ${n}?` : `Run this on ${n}?`, s: why, ...code, buttons: [[what === "write_file" ? "Write" : "Run", "yes"], ["Skip", "no"]] };
   return { t: v.once ? `Read files on ${n}?` : what === "list_dir" ? `Look at \`${p}\` on ${n}?` : `Read \`${p}\` on ${n}?`, s: v.once ? `It begins with ${p}. Your yes counts for reading in this chat.` : why, buttons: [v.once ? ["Allow in this chat", "always"] : ["Read", "yes"], ["Skip", "no"]] };
 }
-/** The card for a call that must be asked for. v: the policy's verdict. where: "repo/path", or the short absolute one. repo: where a command runs. always: may "Always in this chat" be offered. auto: in Auto he is asked once in a chat. later: the file makes the computer run something later. env: a file with settings like .env ("secret": as a rule with passwords). beside: it lies in the project's folder, next to its repositories */
-function card(tool, i, v, { where, repo, always, auto, later, env, beside, out }) {
+/** The card for a call that must be asked for. v: the policy's verdict. where: "repo/path", or the short absolute one. repo: where a command runs. always: may "Always in this chat" be offered. later: the file makes the computer run something later. env: a file with settings like .env ("secret": as a rule with passwords). beside: it lies in the project's folder, next to its repositories */
+function card(tool, i, v, { where, repo, always, later, env, beside, out }) {
   if (v.computer) return there(THERE.exec(tool)[1], i, v);
   const more = (yes) => [[yes, "yes"], ...(always ? [[every(tool), "always"]] : []), ["Skip", "no"]], why = v.risky?.why || "", code = FILES.has(tool) ? { code: lines(tool, i, where) } : {};
   if (v.remote) {
@@ -79,7 +79,7 @@ function card(tool, i, v, { where, repo, always, auto, later, env, beside, out }
   if (tool === "Read") return { t: `Read ${where}?`, s: why || out || "It is outside this project.", buttons: more("Read") }; if (LOOKS.has(tool)) return { t: `Search in ${where || repo}?`, s: why || out || "It is outside this project.", buttons: more("Search") };
   if (FILES.has(tool)) return { t: `Change ${where}?`, s: why || out || (!later && beside ? "It is in the project’s folder, but in none of its repositories." : !later && (path.isAbsolute(where) || where.startsWith("~")) ? "It is outside this project." : env ? `The project’s programs read their settings here${env === "secret" ? ", often passwords and keys too" : ""}.` : "This file can make the computer run something later."), ...code, buttons: more("Change it") };
   if (tool === "WebFetch") return { t: `Read ${site(i.url)}?`, s: short(i.url, 200), buttons: more("Allow") }; if (tool === "WebSearch") return { t: `Search the web for “${short(i.query, 120)}”?`, s: "", buttons: more("Allow") };
-  const m = server(tool); return { t: m ? `Use ${m.who}: ${m.what.replace(/[_-]+/g, " ")}?` : `Use ${tool}?`, s: why, code: JSON.stringify(i, null, 1), buttons: auto && !v.main ? [["Allow in this chat", "always"], ["Skip", "no"]] : more("Allow") };
+  const m = server(tool); return { t: m ? `Use ${m.who}: ${m.what.replace(/[_-]+/g, " ")}?` : `Use ${tool}?`, s: why, code: JSON.stringify(i, null, 1), buttons: more("Allow") };
 }
 /** The card of the barrier at the connection (barrier.c): the real address, and which program wants to go there. */
 function reach(r, prog, cmd, repo) {

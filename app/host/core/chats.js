@@ -61,8 +61,10 @@ module.exports = (ctx) => {
     try { files.write(path.join(bin, id, GONE), String(Date.now())); } catch (e) { ctx.log(`deleted ${id}: ${e.message}`); /* it counts from the next start then */ } ctx.emit("chat.gone", { id });
   }
   /** A deleted chat goes from the disk 30 days later, with its pictures. The copies of its files go with the next look at all copies (changes/store.js). */
+  /** A copy of a chat, made before Kural gave copies their own pictures, still shows them from here. */
+  const shown = (id) => [dir, bin].some((d) => fs.readdirSync(d).some((c) => { if (c === id) return false; try { return new RegExp(`[\\\\/]ai[\\\\/]+${id}[\\\\/]`).test(fs.readFileSync(path.join(d, c, "events.jsonl"), "utf8")); } catch (e) { return !["ENOENT", "ENOTDIR"].includes(e.code); } }));
   const GONE = "deleted-at", DAYS = 30; function empty() {
-    let l = []; try { l = fs.readdirSync(bin); } catch { return; } for (const id of l) if (okId(id) && !S.chats[id]) try { const f = path.join(bin, id, GONE); let at = 0; try { at = +fs.readFileSync(f, "utf8"); } catch (e) { if (e.code !== "ENOENT") throw e; } if (!(at > 0) || at > Date.now()) files.write(f, String(Date.now())); else if (Date.now() - at > DAYS * 864e5) fs.rmSync(path.join(bin, id), { recursive: true, force: true }); } catch (e) { ctx.log(`deleted ${id}: ${e.message}`); }
+    let l = []; try { l = fs.readdirSync(bin); } catch { return; } for (const id of l) if (okId(id) && !S.chats[id]) try { const f = path.join(bin, id, GONE); let at = 0; try { at = +fs.readFileSync(f, "utf8"); } catch (e) { if (e.code !== "ENOENT") throw e; } if (!(at > 0) || at > Date.now()) files.write(f, String(Date.now())); else if (Date.now() - at > DAYS * 864e5) { fs.rmSync(path.join(bin, id), { recursive: true, force: true }); const a = path.join(ctx.data, "ai", id); if (fs.existsSync(a) && !shown(id)) fs.rmSync(a, { recursive: true, force: true }); /* what ChatGPT and Gemini made for it */ } } catch (e) { ctx.log(`deleted ${id}: ${e.message}`); }
   }
   function restore(id) { if (!okId(id) || !fs.existsSync(path.join(bin, id))) throw ctx.no("gone", "This chat is not there any more."); files.again(() => fs.renameSync(path.join(bin, id), path.join(dir, id))); fs.rmSync(path.join(dir, id, GONE), { force: true }); meta(load(id)); }
   // the list is only a copy, written a moment later than the chats: a chat that is missing in it or newer than it (a crash) is read from its own file. Read only: a chat
@@ -70,7 +72,7 @@ module.exports = (ctx) => {
   { let when = 0; for (const f of [list, `${list}.old`]) if (!old) try { when = time(f); old = JSON.parse(files.again(() => fs.readFileSync(f, "utf8"))); } catch (e) { old = null; if (e.code !== "ENOENT") ctx.log(`${path.basename(f)}: ${e.message}. The chats are read from their own files`); } old ||= {};
     for (const id of fs.readdirSync(dir)) if (okId(id)) { if (old[id] && time(file(id)) <= when - 50) S.chats[id] = { ...META(), ...old[id] }; else { let x = null; try { x = load(id); } catch { if (old[id]) S.chats[id] = { ...META(), ...old[id] }; } if (x) { S.chats[id] = metaOf(x.chat); if (x.chat.status === "idle" && x.h === null && !x.wait.length) open.delete(id); } } } saveList(); }
   empty(); setInterval(empty, 216e5).unref();
-  return {
+  return { empty,
     get gen() { return gen; }, broken, get unwritten() { return [...open.values()].some((x) => x.wait.length > 0); }, uid, get, need, ev, add, create, told, remove, restore, all: () => Object.values(S.chats), set: (c, set, many) => ev(c, { k: "chat", set }, false, many),
     /** Kural closes. (Windows replaces no file that is still open.) */
     flush() { for (const [id, x] of open) try { flushOne(id, x); if (x.h !== null) { fs.closeSync(x.h); x.h = null; } } catch (e) { ctx.log(`chat ${id}: ${e.message}`); } if (stale) saveList(); try { saveList.now(); } catch (e) { ctx.log(`chats: ${e.message}`); /* the next start makes it again */ } },

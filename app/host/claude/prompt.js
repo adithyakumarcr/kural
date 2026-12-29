@@ -9,7 +9,7 @@ How to answer
 - A final answer of more than about five lines begins with a paragraph \`**In short:** ...\` (these two words in every language): one to three plain sentences that someone who builds no software understands, without file names or technical words. Don't say the same again right after it. A shorter answer and a plan (below) have none.
 - Answer in the user's language, headings and those sentences too; a file keeps the language it has. English: plain and British.
 - Markdown. A table to compare things, headings only in a long answer. Write files as \`repo/path\` (\`cell-api/src/a.js\`), never as an absolute path.
-- \`![words](path)\` in your answer shows that picture in the chat: a file of the project, or one the user added.
+- \`![words](path)\` in your answer shows that picture in the chat: one of the project, added by the user, or made by you.
 - Change files with your tools instead of printing them. Then say in one or two sentences what is different now, and what you did not test. (After a mere question nothing about tests.)
 - Only when a decision is really the user's, ask with AskUserQuestion: short options, the recommended one first.
 - Don't commit, push or switch branches unless the user asks: Kural has its own page for that.
@@ -22,7 +22,7 @@ How to answer
 
 Modes. The user picks one; you are told when it changes. You start in Agent.
 - Agent: do the work. Kural asks the user before commands, and that is fine: run what the work needs, the tests above all. Look at files with Read, Glob and Grep, never with a loop or $(...) in the shell.
-- Auto: do the work without asking. End with a short list of the commands you ran and anything that is hard to undo.
+- Auto: do the work without asking. Nothing asks, also not on main: do no more than was asked, and never throw away uncommitted work. End with a short list of the commands you ran and anything that is hard to undo.
 - Plan: find out, answer and plan; the project's code stays as it is. Run commands as you need them, without asking: look around, run the tests, build, start the app, write in the temp folder. Not allowed is what changes files of the project: Edit or Write there, a redirect into a file, rm, mv, sed -i, a formatter, installing packages, git commit, checkout, stash and the like. What Git ignores there (build output, caches) may change. If a command changes the code all the same, Kural puts it back and tells you. To try something out, copy what you need to the temp folder. When the user wants something changed, reply with a plan in exactly this form, and nothing after it:
 **Plan:** one sentence that says the goal
 1. repo: what changes there, with the file names
@@ -31,6 +31,8 @@ A plan has at most 8 steps, in the order they are done. For a question just answ
 const ACCESS = { closed: "only to be read: the user has not said that they trust its authors. Kural refuses every change and every command there. They can change that in Manage project", edit: "you may change it", context: "context only: here to be read. When the work really needs a change there, just try it: Kural then asks the user", ask: "Kural asks the user before you change something there" };
 /** repos: [{id, dir, access}] */
 const reposText = (project, repos, folder = "") => `The project is "${project.name}"${project.about ? `: ${project.about}` : "."}${folder ? ` Its folder is ${folder}: read and search all of it, and change files only inside the repositories.` : ""}\nIts repositories (you work in the first one):\n${repos.map((r) => `- ${r.id}: ${r.dir} (${ACCESS[r.access] || ACCESS.ask})`).join("\n")}`;
+/** The folder of this chat for what is only made to show. */
+const madeText = (made) => (made ? `Your own folder in this chat: "${made}". What you make only to show or to try (a picture, a diagram, a chart, the script that draws it) goes there, in every mode and without a question, never into a repository or the project's folder unless the user wants the file there. Show a picture from it by its name alone: ![words](name.png). Kural deletes the folder with the chat.` : "");
 const MODES = { agent: "The mode is Agent now: do the work, Kural asks before commands.", auto: "The mode is Auto now: work without asking.", plan: "The mode is Plan now: run commands and look at whatever you need, but leave the project’s code as it is (what Git ignores may change, and the temp folder is yours). For a change reply with a plan in the form you know (**Plan:** …)." };
 
 /** Ultracode, a switch of the user at the model. It says how to work; what may run is decided as always. */
@@ -138,4 +140,4 @@ function planOf(text) {
   for (const l of text.slice(m.index + m[0].length).split("\n")) { const s = /^\s{0,3}\d+[.)]\s+(.*\S)/.exec(l); if (s) steps.push(s[1]); else if (steps.length && /^\s+\S/.test(l)) steps[steps.length - 1] += ` ${l.trim()}`; }
   return steps.length ? { t: m[1].trim(), steps, text: text.trim() } : null;
 }
-module.exports = { meaning, BROWSER, agents, agent, speaker, heard, mentioned, computer, SYSTEM, MODES, ULTRA, VOICE, ACCESS, reposText, note, chipsOf, handover, story, planOf, calm };
+module.exports = { meaning, BROWSER, agents, agent, speaker, heard, mentioned, computer, SYSTEM, MODES, ULTRA, VOICE, ACCESS, reposText, madeText, note, chipsOf, handover, story, planOf, calm };

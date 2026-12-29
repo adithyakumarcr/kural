@@ -35,7 +35,9 @@ async function identity(pid, { win = WIN, run = execFile } = {}) {
   if (win) return new Promise((done) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Get-CimInstance Win32_Process -Filter 'ProcessId=${+pid}' | ForEach-Object { $_.CreationDate.ToUniversalTime().ToString('o'); $_.CommandLine }`], { windowsHide: true, timeout: 15000 }, (e, out) => { const [started, ...command] = String(out || "").trim().split(/\r?\n/); done(e || !command.length ? null : { started, command: command.join("\n") }); }));
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8"), boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-    return { started: `${boot} ${stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]}`, command: fs.readFileSync(`/proc/${pid}/cmdline`, "utf8") };
+    // (for a moment after its start Linux has no command for it yet: noted like that, nobody would know it again)
+    let command = ""; for (let i = 0; i < 10 && !(command = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8")); i++) await new Promise((r) => setTimeout(r, 10));
+    return { started: `${boot} ${stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]}`, command };
   } catch { if (process.platform === "linux") return null; }
   return new Promise((done) => execFile("/bin/ps", ["-o", "lstart=", "-o", "command=", "-p", String(pid)], (e, out) => { const m = String(out || "").trim().match(/^(.{24})\s+(.*)$/); done(e || !m ? null : { started: m[1], command: m[2] }); }));
 }

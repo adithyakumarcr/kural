@@ -1,7 +1,7 @@
 // What the host asks of the editor (open, diff, save, problems, terminal, Git) and what the editor tells it (where he is,
 // unsaved files, saved files).
 const vscode = require("vscode"), nodePath = require("path");
-const { uriOf, pathOf, folderOf, docOf } = require("./paths"), { infoFile } = require("./link");
+const { uriOf, pathOf, docOf } = require("./paths"), { infoFile } = require("./link");
 
 const MAX_TEXT = 8000, JUST = 500, BEFORE = "kural-before";
 const range = (line, to) => { const a = Math.max(0, (line || 1) - 1); return new vscode.Range(a, 0, Math.max(a, (to || line || 1) - 1), to ? 1e9 : 0); };
@@ -69,13 +69,6 @@ module.exports = (context, send, changed) => {
         for (const d of list) if (d.severity <= vscode.DiagnosticSeverity.Warning && v.length < 200) v.push({ path, line: d.range.start.line + 1, severity: d.severity === 0 ? "error" : "warning", message: d.message.slice(0, 2000), source: d.source || "" });
       }
       send("done", { r, ok: true, v });
-    },
-    terminal({ repo, cmd, run }) {
-      // one line and nothing else: a line break or an escape would be an Enter he did not press
-      const text = String(cmd); if (/[\x00-\x1f\x7f\u2028\u2029]/.test(text)) return;
-      const f = folderOf(repo); if (!f) return;
-      const t = vscode.window.createTerminal({ name: f.name, cwd: f.uri });
-      t.show(); if (text) t.sendText(text, run === true);
     },
     async git() {
       const x = vscode.extensions.getExtension("vscode.git"); if (!x) return;
