@@ -5,6 +5,9 @@ const READY = process.env.KURAL_VOICE_PYTHON && fs.existsSync(process.env.KURAL_
 test("one word again and again is Whisper caught in a loop, not somebody who repeats himself", { skip }, () => {
   const py = "import json,sys; sys.path.insert(0, sys.argv[1]); from kural_voice.stt import again_and_again as a; print(json.dumps([a(t) for t in json.loads(sys.argv[2])]))", ask = (l) => JSON.parse(require("child_process").execFileSync(process.env.KURAL_VOICE_PYTHON, ["-c", py, path.join(__dirname, "../helper"), JSON.stringify(l)], { encoding: "utf8" }));
   assert.deepEqual(ask(["go go go go go go go", "Show changes. Show changes. Show changes. Show changes. Show changes.", "no no no, stop", "Go back.", "one two three four five six", ""]), [true, true, false, false, false, false]);
+  // caught also after its longest look: 56 times "Open preflow" went to Claude, and no file was opened
+  const once = py.replace("again_and_again as a", "once as a"), said = (l) => JSON.parse(require("child_process").execFileSync(process.env.KURAL_VOICE_PYTHON, ["-c", once, path.join(__dirname, "../helper"), JSON.stringify(l)], { encoding: "utf8" }));
+  assert.deepEqual(said([`${"Open preflow, ".repeat(55)}Open pre`, "no no no, stop", "Go back."]), ["Open preflow", "no no no, stop", "Go back."]);
 });
 
 const plain = (t) => t.toLowerCase().replace(/[^a-z ]/g, "").trim(), get = (f) => wav(path.join(FIX, f)).pcm;

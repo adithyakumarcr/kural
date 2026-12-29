@@ -36,6 +36,14 @@ function real(p, depth = 0) {
   return path.resolve(expand(p));
 }
 
+// The file a program opens for this path (a `cd` of the shell goes by the text instead). It follows a link before it goes up: with docs -> /elsewhere/docs,
+// "docs/../x" is /elsewhere/x and no file of the project. A repository can bring such a link, so what is said about a file is said about this one.
+function follow(at, p) {
+  const text = path.resolve(at, p); if (process.platform === "win32" || !/(^|\/)\.\.(\/|$)/.test(p)) return text;
+  let cur = path.isAbsolute(p) ? "/" : at; for (const x of p.split("/")) cur = x === ".." ? path.dirname(real(cur)) : path.join(cur, x);
+  return real(cur) === real(text) ? text : cur;
+}
+
 // Is `file` inside one of `roots` (or one of them itself)?
 function within(file, roots) {
   if (!file) return false;
@@ -127,19 +135,19 @@ const RUNS_LATER = [
   /(^|[\\/])\.git([\\/]|$)/, /(^|[\\/])\.vscode[\\/](tasks|launch|settings)\.json$/,
   /(^|[\\/])\.claude([\\/]|$)/, /(^|[\\/])\.codex[\\/]/, /(^|[\\/])\.gemini[\\/]/,
   /(^|[\\/])\.agents[\\/]/, /(^|[\\/])\.kural[\\/]/, /(^|[\\/])\.husky[\\/]/, /(^|[\\/])\.envrc$/, /(^|[\\/])\.env(\..*)?$/,
-  /(^|[\\/])package\.json$/, /(^|[\\/])(Makefile|justfile|Taskfile\.ya?ml)$/,
-  /(^|[\\/])\.github[\\/]workflows[\\/]/, /(^|[\\/])\.gitlab-ci\.ya?ml$/, /(^|[\\/])\.pre-commit-config\.yaml$/,
+  /(^|[\\/])package\.json$/, /(^|[\\/])((GNU)?makefile|justfile|Taskfile\.ya?ml)$/,
+  /(^|[\\/])\.github[\\/](workflows|actions)[\\/]/, /(^|[\\/])\.gitlab-ci\.ya?ml$/, /(^|[\\/])(\.circleci[\\/]|Jenkinsfile$|(azure|bitbucket)-pipelines\.ya?ml$)/, /(^|[\\/])\.?lefthook(-local)?\.(ya?ml|toml|json)$/, /(^|[\\/])\.pre-commit-config\.yaml$/,
   /(^|[\\/])(Dockerfile|docker-compose\.ya?ml|compose\.ya?ml)$/,
   /(^|[\\/])\.(bashrc|zshrc|profile|bash_profile|bash_login|zshenv|zprofile|zlogin)$/, /(^|[\\/])\.config[\\/]fish[\\/]/,
   // Git settings that run programs (filters, diff drivers, submodule commands), editor/container settings that start
   // tasks or install extensions, AI instructions and MCP servers the next session obeys or starts.
   /(^|[\\/])\.git(attributes|modules)$/, /(^|[\\/])\.vscode[\\/]/, /(^|[\\/])\.devcontainer([\\/]|\.json$)/, /\.code-workspace$/,
-  /(^|[\\/])\.mcp\.json$/, /(^|[\\/])\.cursor[\\/]rules[\\/]/, /(^|[\\/])(CLAUDE|CLAUDE\.local|AGENTS|GEMINI)\.md$/,
+  /(^|[\\/])\.mcp\.json$/, /(^|[\\/])\.cursor[\\/]rules[\\/]/, /(^|[\\/])(\.cursorrules|\.windsurfrules|\.github[\\/]copilot-instructions\.md)$/, /(^|[\\/])(CLAUDE|CLAUDE\.local|AGENTS|GEMINI)\.md$/,
   // Build and test files that run code when you build, install or test: npm/yarn/pnpm, Python, Ruby, Gradle/Maven, Rust,
   // tool version managers.
   /(^|[\\/])\.(npmrc|yarnrc(\.ya?ml)?|pnpmfile\.c?js)$/, /(^|[\\/])(pyproject\.toml|setup\.py|setup\.cfg|conftest\.py|tox\.ini|noxfile\.py)$/,
   /(^|[\\/])(Gemfile|Rakefile)$/, /(^|[\\/])(build|settings)\.gradle(\.kts)?$/, /(^|[\\/])(gradlew(\.bat)?|pom\.xml)$/,
-  /(^|[\\/])(build\.rs|Cargo\.toml)$/, /(^|[\\/])\.cargo[\\/]config(\.toml)?$/, /(^|[\\/])\.(tool-versions|mise\.toml)$/,
+  /(^|[\\/])(build\.rs|Cargo\.toml)$/, /(^|[\\/])\.cargo[\\/]config(\.toml)?$/, /(^|[\\/])(\.tool-versions|\.?mise(\.local)?\.toml|\.?mise[\\/]config\.toml)$/,
 ];
 // A path as Windows (and a Mac, for the case) reads it: letters in any case, a name's trailing dots and spaces dropped
 // (".git." is ".git"), an NTFS stream suffix dropped (".git::$INDEX_ALLOCATION", "package.json::$DATA"). Checked on
@@ -171,4 +179,4 @@ function privateTmp(sub) {
   return d;
 }
 
-module.exports = { runsLater, privateTmp, real, within, isProtected, isHomeOrAbove, hasControl, expand, unix, same, HOME_PROTECTED, PRIVATE, privateFolder, privateUse, privateWords };
+module.exports = { runsLater, privateTmp, real, follow, within, isProtected, isHomeOrAbove, hasControl, expand, unix, same, HOME_PROTECTED, PRIVATE, privateFolder, privateUse, privateWords };

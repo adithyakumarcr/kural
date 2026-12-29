@@ -65,6 +65,9 @@ test("the host as main.js starts it: Ctrl+K and Tab find claude, and a claude th
   await until(() => /quick: claude ended.*broken on purpose/s.test(fs.readFileSync(path.join(data, "host.log"), "utf8")));
 });
 
+test("Ctrl+K in German on an English file: the words in the code stay English", () => {
+  assert.match(require("../prompts").EDIT_SYSTEM, /stay in the language the file has, also when the instruction is in another one/);      // Claude wrote a German error message into it
+});
 test("lines around the region that the reply repeats are taken off", () => {
   const { trimEcho } = require("../prompts"), before = 'def gaps(p):\n    """Nothing seen."""', after = "\nprint(gaps([]))";
   assert.equal(trimEcho('def gaps(p):\n    """Nothing seen."""\n    return 2', "    return 1", before, after), "    return 2");

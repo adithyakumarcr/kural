@@ -112,6 +112,7 @@ test("an app starts, shows its address, stops with its whole group; a broken one
   await t.call("app.start", { project: id, app: "page" }); await until(() => app("page").state === "run"); const at = app("page").url; assert.match(at, /^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.equal(await (await fetch(at)).text(), "<h1>One</h1>"); for (const bad of [".env", ".git/config", "..%2fweb/server.js", "%2e%2e/web/server.js"]) assert.equal((await fetch(at + bad)).status, 404, bad);
   await t.call("app.set", { project: id, app: "web", set: { cmd: "no-such-program-x" } }); await t.call("app.start", { project: id, app: "web" }); await until(() => app("web").state === "crash"); assert.match(app("web").note, /wasn't found/);
+  await t.call("app.set", { project: id, app: "web", set: { cmd: `node -e "console.log(process.env.PYTHONUNBUFFERED + ' for Python')"` } }); await t.call("app.start", { project: id, app: "web" }); await until(() => app("web").out.includes("1 for Python") && app("web").state === "crash");      // a Python server says its address at once
   assert.equal((await t.call("app.set", { project: id, app: "web", set: { url: "http://example.com" } })).why, "url");
   // the host ends: nothing is left running
   await t.call("app.set", { project: id, app: "web", set: { cmd: WIN ? "node server.js" : `node -e '${SERVER.replace(/\\\\u001b\[\d*m/g, "")}' & wait` } }); await t.call("app.start", { project: id, app: "web" }); await until(() => app("web").state === "run", 20000); const last = app("web").url;

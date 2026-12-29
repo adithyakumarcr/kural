@@ -7,7 +7,7 @@ import { go, back, openChat, openProject, settingsPage, setLook, theme, stop, re
 import { chatAs, roleOf } from "../core/roles.js"; import { toRules } from "../core/rules.js"; import { used } from "../core/mentions.js"; import { withTyped, open as openPlace } from "../core/shortcuts.js";
 import { tabs } from "../core/panes.js";
 import { run } from "../core/keys.js";
-import { openFileOf } from "../core/here.js";
+import { openFileOf } from "../core/here.js"; import { inWin } from "../core/native.js";
 import { MENUS } from "../kit/menus.js";
 
 const PAGES = ["Look", "AI", "Roles", "Skills", "Shortcuts", "Connectors", "Plugins", "Voice", "General"], MOST = 400;
@@ -54,7 +54,7 @@ const MORE = {
     if (r.left?.length) return { no: leftOf(r) }; if (!r.files?.length) return { no: "Nothing is changed in this chat any more." }; const t = `${r.files.length} ${r.files.length === 1 ? "file is" : "files are"} as before.`; toast(t, () => redoFiles(c, {})); return { t: "The changes are undone." };
   },
   /** Is the card that waits on the screen, the only one, all of it? Scrolled away it lies behind the box or the tabs, and still inside the window. */
-  sees() { const l = [...document.querySelectorAll(".asks")].filter(seen), r = l[0]?.getBoundingClientRect(); return l.length === 1 && inChat() && !floats(S.page) && !S.menu && chat.value?.status === "ask" && r.top >= 0 && r.bottom <= innerHeight && uncovered(l[0], r) ? { t: "yes" } : { no: "" }; },
+  sees() { const l = [...document.querySelectorAll(".asks")].filter(seen), r = l[0] && inWin(l[0]); return l.length === 1 && inChat() && !floats(S.page) && !S.menu && chat.value?.status === "ask" && r.top >= 0 && r.bottom <= innerHeight && uncovered(l[0], r) ? { t: "yes" } : { no: "" }; },
 };
 export const DOES = {
   chat: ({ id }) => { id && S.chats[id] ? openChat(id, "chat") : go("chat"); },

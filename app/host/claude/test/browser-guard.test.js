@@ -137,3 +137,9 @@ check("what the AI is told", () => {
   assert.ok(/\\n/.test(g.refusal({ kind: "publish", why: "enter-sends", label: "Write a caption…" })));
 });
 check("paying is grave also in the person's own app, whatever stands beside the word", () => { for (const l of ["Pay 40 EUR", "Confirm and pay", "Buy 2 items", "Yes, delete it"]) { const v = g.classifyLabel(l); assert.equal(v.kind, "commit", l); assert.equal(g.light(v.word), false, l); } assert.equal(g.grave("Really pay 40 EUR?"), "pay"); });
+check("languages that say the verb last publish, too", () => {
+  for (const l of ["Beitrag veröffentlichen", "Nachricht senden", "Kommentar absenden", "Einladung verschicken", "Entwurf veröffentlichen", "Diesen Beitrag jetzt teilen", "Reactie plaatsen", "Mesaj gönder", "संदेश भेजें", "செய்தி அனுப்பு"]) assert.equal(g.classifyLabel(l).kind, "publish", l);
+  for (const l of ["Nicht senden", "Wie kann ich Beiträge teilen", "Zum Teilen", "Neuer Beitrag", "Nachricht löschen"]) assert.notEqual(g.classifyLabel(l).kind, "publish", l); for (const l of ["Als Entwurf senden", "Entwurf teilen", "Entwurf speichern"]) assert.equal(g.classifyLabel(l).kind, "draft", l);
+  assert.equal(g.classifyLabel("Bewertung abgeben", { composer: true }).kind, "publish"); assert.equal(g.classifyLabel("Formular absenden").kind, "commit"); assert.ok(g.light("formular absenden")); assert.ok(!g.light(g.classifyLabel("Bestellung absenden").word));
+  for (const l of ["Konto löschen", "Mein Konto endgültig löschen", "Vertrag kündigen", "Account verwijderen", "Hesabı sil", "खाता हटाएं"]) { const v = g.classifyLabel(l); assert.equal(v.kind, "commit", l); assert.ok(!g.light(v.word), l); } assert.equal(g.classifyLabel("Nicht löschen").kind, "normal");
+});

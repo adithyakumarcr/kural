@@ -7,7 +7,7 @@ const vscode = {
 };
 const load = Module._load; Module._load = function (n, ...a) { return n === "vscode" ? vscode : load.call(this, n, ...a); };
 const tab = (f, input = {}, more = {}) => ({ input: { uri: uri(f), ...input }, isActive: false, isDirty: false, isPreview: false, ...more }), M = require("../moved");
-const names = (g) => g.tabs.map((t) => `${t.input.uri ? t.input.uri.fsPath.slice(base.length + 1) : "-"}${t.isActive ? "*" : ""}`); let base = "";
+const names = (g) => g.tabs.map((t) => `${t.input.uri ? t.input.uri.fsPath.slice(base.length + 1).split(path.sep).join("/") : "-"}${t.isActive ? "*" : ""}`); let base = "";
 test.beforeEach(() => { base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "kural-moved-")); fs.mkdirSync(path.join(base, "new/src"), { recursive: true }); for (const f of ["a.py", "src/b.py", "c.png", "d.py"]) fs.writeFileSync(path.join(base, "new", f), "1"); }); test.afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
 const at = (f) => path.join(base, f), list = () => [{ from: at("old"), to: at("mid") }, { from: at("mid"), to: at("new") }];
 

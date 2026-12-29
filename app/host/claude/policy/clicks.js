@@ -80,6 +80,7 @@ const PUBLISH_IN_COMPOSER = [
 ];
 // Asks first in Agent mode: hard to undo, or it sends a form somewhere.
 const COMMIT = [
+  "formular absenden", "formular senden", "formular abschicken", "kündigen", "überweisen", "stornieren", "opzeggen", "sil", "öde", "satın al", "bestellung absenden", "bestellung abschicken", "antrag absenden", "anmeldung absenden",
   "submit", "submit form", "submit answers", "submit quiz", "confirm", "pay", "pay now", "buy", "buy now", "purchase", "order", "place order",
   "place your order", "complete purchase", "complete your purchase", "complete order", "complete your order", "complete payment", "complete booking", "make payment", "make a payment", "submit payment", "withdraw", "cancel order", "close account", "erase",
   "checkout", "check out", "donate", "subscribe", "unsubscribe", "delete", "delete account", "remove", "discard", "sign out", "log out",
@@ -158,8 +159,14 @@ function commits(label) {
   const w = label.replace(MONEY, " ").replace(/\s+/g, " ").trim().split(" "); let first = null;
   for (let i = 0; i < w.length && i <= 5; i++) { if (i && !UPTO.has(w[i - 1])) break; const rest = w.slice(i).join(" "), v = LISTS.commit.find((p) => startsWith(rest, p) || (BRIEF.includes(p) && rest.startsWith(`${p} `))); if (v && !light(v)) return v; first ||= v; } return first;
 }
+// Languages that say the verb last: "Nachricht senden", "Entwurf veröffentlichen", "Reactie plaatsen", "Mesaj gönder", "संदेश भेजें". A question or a no before it is something else ("Wie kann ich das teilen", "Nicht senden").
+const LAST = new Set("veröffentlichen senden absenden abschicken versenden verschicken teilen posten publizieren twittern tweeten delen publiceren verzenden versturen plaatsen paylaş yayınla gönder göndər küldése elküldése közzététele megosztása".split(" ").map(norm)), LATE = LISTS.publish.filter((p) => /[\p{Script=Devanagari}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}]|بھیجیں|شیئر کریں/u.test(p));
+const NOT_LAST = new Set("nicht nie nichts kein keine ohne vor beim zum wie warum wann was wer als niet geen nooit zonder hoe waarom wat om nasıl neden कैसे न मत எப்படி".split(" ").map(norm)), ADDS = /^(?:\p{L}+ )?(?:kommentar|beitrag|antwort|nachricht|bewertung|rezension) (?:abgeben|hinzufügen|erstellen|schreiben|hinterlassen|speichern)$/u;
+const LAST_COMMIT = new Set("löschen entfernen bezahlen kaufen bestellen buchen kündigen überweisen stornieren verwijderen betalen kopen opzeggen sil öde".split(" ").map(norm)), LATE_COMMIT = LISTS.commit.filter((p) => /\p{Script=Devanagari}|\p{Script=Tamil}|satın al/u.test(p));
+const ends = (label) => { const w = label.split(" "), v = w.at(-1); if (LISTS.commit.includes(label) || w.length < 2 || w.length > 5 || w.some((x) => NOT_LAST.has(x))) return ""; return LAST.has(v) ? v : LATE.find((p) => label.endsWith(` ${p}`)) || ""; };
+const endsCommit = (label) => { const w = label.split(" "), v = w.at(-1); return w.length < 2 || w.length > 5 || w.some((x) => NOT_LAST.has(x)) ? "" : LAST_COMMIT.has(v) ? v : LATE_COMMIT.find((p) => label.endsWith(` ${p}`)) || ""; };
 /** "Publish draft" publishes one, "Publish as draft" doesn't. ("Share draft" is one of 1.x's drafts.) */
-const outOfDraft = (label) => { const p = match(label, LISTS.publish), rest = p && label.slice(p.length).trim().replace(new RegExp(`^${RIGHT}`, "u"), ""); return !!p && ((p !== "share" && LISTS.draft.some((d) => startsWith(rest, d) || rest === `${d}s`)) || (CJK.test(p) && LISTS.draft.some((d) => rest === d))) ? p : later(label, false); };
+const outOfDraft = (label) => { const p = match(label, LISTS.publish), rest = p && label.slice(p.length).trim().replace(new RegExp(`^${RIGHT}`, "u"), ""); return !!p && ((p !== "share" && LISTS.draft.some((d) => startsWith(rest, d) || rest === `${d}s`)) || (CJK.test(p) && LISTS.draft.some((d) => rest === d))) ? p : later(label, false) || (/ (?:teilen|delen)$/.test(label) ? "" : ends(label)); };
 /** A sign alone that sends, or that likes something. */
 const SENDS = /^[\s➤➜➔➙➡→⇒⮕▶►▷›»✈↑⬆⇧⇪⏎↵⮐🚀📤📨📩📧✉🕊\uFE0E\uFE0F]+$/u, LIKES = /^[👍👎❤♥♡🤍🧡💛💚💙💜🖤🔁🔃⭐🌟🔥👏🎉]+$/u, ICON = /^(?:send|arrow(?: (?:up|upward|forward|right|circle|circle up|circle right))+|paper ?plane|plane|near me|north|telegram)$/;
 /** Does a label say nothing about what the button does, but looks like sending? A cross or a plus is no such sign. */
@@ -180,16 +187,16 @@ function classifyLabel(text, { composer = false } = {}) {
   if (full.length > 60) return { kind: "normal" };
   let w = match(label, LISTS.publish);
   if (w) return { kind: "publish", word: w };
-  w = later(label, composer);
+  w = later(label, composer) || ends(full);
   if (w) return { kind: "publish", word: w };
-  w = composer && CREATES.exec(label)?.[0];
+  w = composer && (CREATES.exec(label) || ADDS.exec(full))?.[0];
   if (w) return { kind: "publish", word: w, react: true };      // ("Add comment": in their own app a button like any other)
   const count = label.replace(/\b\d[\d ]*[km]?\b/g, "").replace(/ (?:this|the|post|comment|reply|reel|video|photo|page|us|me|back)(?= |$)/g, "").trim();
   w = LISTS.react.find((p) => p === count);
   if (w) return { kind: "publish", word: w, react: true };
   w = match(label, LISTS.composer);
   if (w) return composer ? { kind: "publish", word: w } : { kind: "normal", word: w, ifComposer: true };
-  w = commits(label);
+  w = commits(label) || endsCommit(full);
   if (w) return { kind: "commit", word: w };
   return { kind: "normal" };
 }
@@ -299,7 +306,7 @@ function refusal(v, site) {
 const isSearchLabel = (text) => hasWord(text, WORDS.search), isMessageLabel = (text) => hasWord(text, WORDS.message);
 
 // ---------- which of the "commit" words only send a form or throw a text away. All others (pay, delete, accept, sign out) are asked about in the person's own app, too
-const LIGHT = new Set(["submit", "submit form", "submit answers", "submit quiz", "confirm", "discard", "sign up", "register", "enroll", "enter", "leave", "einreichen", "bestätigen", "verwerfen", "registrieren", "soumettre", "valider", "confirmer", "abandonner", "confirmar", "descartar", "conferma", "scarta", "indienen", "bevestigen",
+const LIGHT = new Set(["submit", "submit form", "submit answers", "submit quiz", "confirm", "discard", "sign up", "register", "enroll", "enter", "leave", "einreichen", "formular absenden", "formular senden", "formular abschicken", "antrag absenden", "anmeldung absenden", "bestätigen", "verwerfen", "registrieren", "soumettre", "valider", "confirmer", "abandonner", "confirmar", "descartar", "conferma", "scarta", "indienen", "bevestigen",
   "prześlij", "potwierdź", "odrzuć", "подтвердить", "提出", "破棄", "提交", "确认", "放弃", "제출", "जमा करें", "सबमिट करें", "पुष्टि करें", "சமர்ப்பி", "உறுதிப்படுத்து", "konfirmasi", "تأكيد"].map(norm)), light = (word) => LIGHT.has(norm(word)), GRAVE = LISTS.commit.filter((w) => !LIGHT.has(w) && (w.length > 3 || BRIEF.includes(w) || CJK.test(w)));
 /** A word of paying, deleting, accepting or signing out anywhere in a sentence (a page's own question), or "". */
 const grave = (text) => { const t = norm(text); return GRAVE.find((w) => contains(t, w)) || ""; };

@@ -1,16 +1,16 @@
 <script setup>
 // @: the project's files and chats, over a textarea. The chat box and the box of a message he edits use this one.
 // box(): the textarea. It emits the message's chips when a pick adds a name; the name itself is typed into the textarea.
-import { computed, nextTick, ref, watch } from "vue"; import { S, repoName, when } from "./store.js"; import * as A from "./actions.js"; import { useFloat } from "./native.js"; import { side } from "../kit/room.js";
+import { computed, nextTick, ref, watch } from "vue"; import { S, repoName, when } from "./store.js"; import * as A from "./actions.js"; import { useFloat, inWin } from "./native.js"; import { side } from "../kit/room.js";
 import { chatName, fits, nameFor, used } from "./mentions.js";
 const p = defineProps({ c: { type: Object, required: true }, text: { type: String, default: "" }, chips: { type: Array, default: () => [] }, box: { type: Function, required: true }, names: { type: Object, required: true }, down: { type: Boolean, default: undefined } }), emit = defineEmits(["chips"]);
 const list = ref(null), found = ref([]), alike = ref([]), sel = ref(0), shut = ref(-1), below = ref(false), max = ref(""), menu = ref(null); let asked = 0;   // list: {from, to, q}
 function look() {
   const b = p.box(), at = b?.selectionStart ?? 0, t = (b?.value || "").slice(0, at), m = b && at === b.selectionEnd && document.activeElement === b && t.match(/(?:^|\s)@([^@\n]{0,40})$/); let l = null;
-  if (m) { const from = at - m[1].length - 1; if (from !== shut.value && !/^\s|\s\s$/.test(m[1]) && !p.names.list.value.some((s) => s.from === from)) l = { from, to: at, q: m[1] }; } else shut.value = -1;
+  if (m) { const from = at - m[1].length - 1; if (from !== shut.value) shut.value = -1; if (shut.value < 0 && !/^\s|\s\s$/.test(m[1]) && !p.names.list.value.some((s) => s.from === from)) l = { from, to: at, q: m[1] }; } else shut.value = -1;
   if (l && list.value?.from === l.from && list.value.q === l.q) return;
   // no place said: to the side of the box that has more room
-  if (l && !list.value) { const s = side(b, p.down ?? b.getBoundingClientRect().top < innerHeight / 2, 320); below.value = s.below; max.value = s.max; }
+  if (l && !list.value) { const s = side(b, p.down ?? inWin(b).top < innerHeight / 2, 320); below.value = s.below; max.value = s.max; }
   list.value = l; sel.value = 0; find(l);
 }
 const rules = ref([]);      // those that hold only when he names them

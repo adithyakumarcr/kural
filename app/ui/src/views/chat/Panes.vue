@@ -1,7 +1,7 @@
 <script setup>
 // The open chats of the project: one to four panes, the lines between them, and dragging a chat to another place in its row, into
 // another row, or onto half of a pane to split it. The rules are in core/panes.js; here is the mouse.
-import { computed, onMounted, onUnmounted, ref } from "vue"; import { S, stateOf } from "../../core/store.js"; import * as A from "../../core/actions.js"; import * as P from "../../core/panes.js"; import { useFloat } from "../../core/native.js"; import ChatPane from "./ChatPane.vue"; import { carried } from "./carried.js";
+import { computed, onMounted, onUnmounted, ref } from "vue"; import { S, stateOf } from "../../core/store.js"; import * as A from "../../core/actions.js"; import * as P from "../../core/panes.js"; import { useFloat, inWin } from "../../core/native.js"; import ChatPane from "./ChatPane.vue"; import { carried } from "./carried.js";
 const p = defineProps({ side: Boolean, slim: Boolean, room: Number /* the width all panes may get when a split needs it; none: what they have */ });
 const root = ref(null), W = ref(800), H = ref(600), rows = computed(() => A.rowsOf(S.projectId)), HEAD = 40; let ro;
 const measure = () => { const e = root.value; if (e?.offsetWidth) { W.value = e.offsetWidth; H.value = e.offsetHeight; } }; onMounted(() => { measure(); ro = new ResizeObserver(measure); ro.observe(root.value); }); onUnmounted(() => { ro.disconnect(); stop?.(); });
@@ -10,7 +10,7 @@ const spots = computed(() => P.place(rows.value, W.value, H.value)), many = comp
 const drawn = computed(() => [...spots.value.panes].sort((a, b) => (a.pane.id < b.pane.id ? -1 : 1))), edge = computed(() => spots.value.panes.reduce((a, b) => (b.y < a.y || (b.y === a.y && b.x > a.x) ? b : a)).pane.id), lead = computed(() => spots.value.panes.find((r) => !r.x && !r.y)?.pane.id);
 const px = (r) => ({ left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px", "--ph": r.h + "px" });
 /** The mouse in the pixels of place(): the page may be zoomed. */
-const at = (e) => { const q = root.value.getBoundingClientRect(), z = q.width / root.value.offsetWidth || 1; return { x: (e.clientX - q.left) / z, y: (e.clientY - q.top) / z, z }; };
+const at = (e) => { const q = inWin(root.value), z = q.width / root.value.offsetWidth || 1; return { x: (e.clientX - q.left) / z, y: (e.clientY - q.top) / z, z }; };
 
 // ---------- the lines between the panes
 const pulls = ref(null);
@@ -27,7 +27,7 @@ const tabsOf = (id) => [...root.value.querySelectorAll(`[data-pane="${id}"] .ct`
 /** Where it would land, and what shows that: a line in the row, or the part of the pane. Nothing where nothing would change. */
 function look(e, id) {
   const m = at(e), r = spots.value.panes.find((q) => m.x >= q.x && m.x < q.x + q.w && m.y >= q.y && m.y < q.y + q.h); if (!r) return {};
-  const q = root.value.getBoundingClientRect(), X = (v) => (v - q.left) / m.z, l = tabsOf(r.pane.id).map((t) => t.getBoundingClientRect()), row = rowOf(r.pane.id)?.getBoundingClientRect(), to = P.landing(rows.value, r, m.x, m.y, id, { head: row ? HEAD : 0, mids: l.map((t) => X(t.left + t.width / 2)), room: Math.max(W.value, p.room || 0) }); if (!to) return {};
+  const q = inWin(root.value), X = (v) => (v - q.left) / m.z, l = tabsOf(r.pane.id).map(inWin), bar = rowOf(r.pane.id), row = bar && inWin(bar), to = P.landing(rows.value, r, m.x, m.y, id, { head: row ? HEAD : 0, mids: l.map((t) => X(t.left + t.width / 2)), room: Math.max(W.value, p.room || 0) }); if (!to) return {};
   if (to.side) { const w = r.w / 2, half = { left: [r.x, r.y, w, r.h], right: [r.x + w, r.y, w, r.h], down: [r.x, r.y + r.h / 2, r.w, r.h / 2] }[to.side]; return { to, show: { x: half[0], y: half[1], w: half[2], h: half[3] } }; }
   if (to.i === undefined) return { to, show: r };
   const own = r.pane.tabs.indexOf(id); if (own >= 0 && (to.i === own || to.i === own + 1)) return {};
@@ -36,7 +36,7 @@ function look(e, id) {
 function grab(e, chat) {
   stop?.(); const from = { x: e.clientX, y: e.clientY }, el = root.value; let last = e, tick = 0;
   // a long row scrolls while he waits at its end
-  const roll = () => { const b = document.elementsFromPoint(last.clientX, last.clientY).find((n) => n.classList?.contains("cts")); if (!b || !D.value) return; const q = b.getBoundingClientRect(), d = last.clientX < q.left + 28 ? -9 : last.clientX > q.right - 28 ? 9 : 0; if (d) { b.scrollLeft += d; Object.assign(D.value, { to: null, show: null }, look(last, chat.id)); } };
+  const roll = () => { const b = document.elementsFromPoint(last.clientX, last.clientY).find((n) => n.classList?.contains("cts")); if (!b || !D.value) return; const q = inWin(b), d = last.clientX < q.left + 28 ? -9 : last.clientX > q.right - 28 ? 9 : 0; if (d) { b.scrollLeft += d; Object.assign(D.value, { to: null, show: null }, look(last, chat.id)); } };
   const go = (x) => {
     if (!(x.buttons & 1)) return stop();                                              // let go where nobody told the page
     last = x; if (!D.value) { if (Math.hypot(x.clientX - from.x, x.clientY - from.y) < 6) return; D.value = { id: chat.id, t: chat.title, k: stateOf(chat) }; try { el.setPointerCapture(x.pointerId); } catch { /* it ended this moment */ } tick = setInterval(roll, 30); }

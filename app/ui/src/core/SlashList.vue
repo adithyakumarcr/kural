@@ -1,13 +1,13 @@
 <script setup>
 // "/": his shortcuts and the skills, over a textarea, at its start and after a space. The name itself is typed into the text; the host puts it where Claude Code wants it.
 // box(): the textarea. picked: a row whose name stands in the text now.
-import { computed, nextTick, ref, watch } from "vue"; import { S } from "./store.js"; import * as A from "./actions.js"; import { useFloat } from "./native.js"; import { side } from "../kit/room.js"; import { K, SLASH, offered, onGpt, makes, newSkill } from "./skills.js";
+import { computed, nextTick, ref, watch } from "vue"; import { S } from "./store.js"; import * as A from "./actions.js"; import { useFloat, inWin } from "./native.js"; import { side } from "../kit/room.js"; import { K, SLASH, offered, onGpt, makes, newSkill } from "./skills.js";
 const p = defineProps({ c: { type: Object, required: true }, text: { type: String, default: "" }, box: { type: Function, required: true }, down: { type: Boolean, default: undefined } }), emit = defineEmits(["picked"]);
 const list = ref(null), all = ref(null), sel = ref(0), shut = ref(-1), below = ref(false), max = ref(""), menu = ref(null); let asked = -1, of = null;      // list: {from, to, q}
 function look() {
   const b = p.box(), at = b?.selectionStart ?? 0, m = b && at === b.selectionEnd && document.activeElement === b && !b.readOnly && b.value.slice(0, at).match(/(?:^|\s)\/([\w:.-]{0,60})$/), l = m && !/^\S/.test(b.value.slice(at)) ? { from: at - m[1].length - 1, to: at, q: m[1] } : null;
   if (!m) shut.value = -1; else if (l && l.from === shut.value) return void (list.value = null);
-  if (l && list.value?.from === l.from && list.value.q === l.q) return; if (l && !list.value) { const s = side(b, p.down ?? b.getBoundingClientRect().top < innerHeight / 2, 340); below.value = s.below; max.value = s.max; load(); } list.value = l; sel.value = 0;
+  if (l && list.value?.from === l.from && list.value.q === l.q) return; if (l && !list.value) { const s = side(b, p.down ?? inWin(b).top < innerHeight / 2, 340); below.value = s.below; max.value = s.max; load(); } list.value = l; sel.value = 0;
 }
 /** Asked when the list opens: a skill he just made is there. What was known before stands there meanwhile. */
 async function load() { const n = (asked = K.n), project = p.c.project || undefined; if (of !== project) all.value = null; const r = await A.call("skills.list", project ? { project } : {}); if (r.ok && n === asked) { all.value = r; of = project; } }

@@ -3,13 +3,13 @@
 // New in 2.0 (../test/policy2.test.js): `repos` (each repository of a project is edit, ask or context), `plain` (commands that
 // only read run without a card, also in Plan), secret files, and commands that work on another computer.
 
-const fs = require("fs"), path = require("path"), { within, runsLater, expand, isHomeOrAbove, privateFolder, privateUse, privateWords } = require("./paths");
+const fs = require("fs"), path = require("path"), { within, runsLater, expand, follow, isHomeOrAbove, privateFolder, privateUse, privateWords } = require("./paths");
 const { dangerous } = require("./danger");
 const WIN = process.platform === "win32";
 const { isAtlassianRead } = require("./atlassian");
 const { plainRead, touches, secretAt } = require("./plain");
 const { lasting, into, boxNames, remote, machine, machines, where, BOX } = require("./far");
-const { beyond, lookOutside } = require("./beyond");
+const { beyond, lookOutside, privateNames } = require("./beyond");
 const { changesMain, repo } = require("./main");
 const { onComputer } = require("./computer");
 const { isRule } = require("../../rules/core");
@@ -179,7 +179,7 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   // Reading inside your project: no asking. Elsewhere (your Documents, Desktop…) it asks, like a command: on a Mac
   // reading there also makes macOS ask about Kural.
   if (READ_TOOLS.includes(tool)) {
-    const where = input.file_path || input.path;
+    const where = input.file_path || globs(tool, input, cwd) || input.path;
     // (A file that may hold a password or a key leaves the computer when the AI reads it: he decides. Attached or not.)
     if (plain && where && tool !== "Glob" && secretAt(where, readRoots)) return { ask: true, secret: true, risky: { why: "This file may hold a password." } };
     if (!where || within(where, readRoots) || within(where, granted.filter(Boolean))) return { allow: true };
@@ -237,6 +237,12 @@ function lockedBy(tool, input, cwd, repos) {
   return { access: hit.some((r) => r.access === "context") ? "context" : "ask", repos: hit.map((r) => r.id) };
 }
 
+/** Glob's pattern can carry the folder itself ("~/Downloads/*.pdf", "../../*"): the folder it looks in then, or "". */
+function globs(tool, input, cwd) {
+  const t = String(input.pattern || ""); if (tool !== "Glob" || !/^([~/\\]|[a-z]:)|(^|[\\/])\.\.([\\/]|$)/i.test(t)) return "";
+  return follow(path.resolve(cwd, expand(input.path || ".")), expand(t.split(/[*?[{]/)[0].replace(/[^\\/]*$/, "") || "."));
+}
+
 // Why this call would look in your private folders (a card's "Asks first: …"), or null. ok: what you attached and the
 // project folders (a project in ~/Documents is already allowed there: you opened it).
 function privateWhy(tool, input, cwd, ok, mac) {
@@ -246,15 +252,13 @@ function privateWhy(tool, input, cwd, ok, mac) {
   let found = null;
   if (tool === "Bash") {
     const runIn = input.cwd ? at(input.cwd) : cwd;
-    found = privateUse(input.command, runIn);
+    const more = privateNames(input.command, runIn); found = privateUse(input.command, runIn) || (more.length ? more : null);
     if (found && found.every((f) => f.path && attached(f.path))) found = null;
     // (A command started inside one of them reads it, whatever it says: Gemini's run_command has its own folder.)
     const inside = privateFolder(runIn);
     if (inside && !attached(runIn)) found = [...(found || []), { folder: inside }];
   } else if (READ_TOOLS.includes(tool) || EDIT_TOOLS.has(tool) || tool === "BrowserUpload") {
-    // (Glob's pattern can carry the folder itself: "~/Downloads/*.pdf".)
-    const pat = tool === "Glob" && /^[~/]/.test(String(input.pattern || "")) ? String(input.pattern).split(/[*?[{]/)[0] : null;
-    const where = input.file_path || input.notebook_path || input.path || pat;
+    const where = input.file_path || input.notebook_path || globs(tool, input, cwd) || input.path;
     const walks = tool === "Grep" || tool === "Glob";
     const abs = where ? at(where) : cwd;
     const folder = where ? privateFolder(abs) : null;

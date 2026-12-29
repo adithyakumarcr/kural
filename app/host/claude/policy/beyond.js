@@ -1,7 +1,7 @@
 // What "Always in this chat" never covers for a command (testers D5, D6): it reads a file that may hold a password, or it writes, moves or links
 // something outside the project. The words of the command are read, and the scripts it starts. What it doesn't see: a program that opens such a file
 // by itself (its own code decides that), and names that come out of a pipe (… | xargs rm).
-const fs = require("fs"), os = require("os"), path = require("path"), { within, expand, real } = require("./paths"), { starts, base, CODE, SOURCE, pattern, match } = require("./shell"), { showsSecret, only, secretAt, lastSecret } = require("./plain"), { isSecret } = require("../../core/secrets");
+const fs = require("fs"), os = require("os"), path = require("path"), { within, expand, follow, real, privateFolder, PRIVATE } = require("./paths"), { starts, base, CODE, SOURCE, pattern, match } = require("./shell"), { showsSecret, only, secretAt, lastSecret } = require("./plain"), { isSecret } = require("../../core/secrets");
 const home = (p) => { const h = os.homedir(); return p === h || p.startsWith(h + path.sep) ? `~${p.slice(h.length)}` : p; }, opt = (t) => /^-./.test(t), WILD = /[*?[]/;
 
 // ---------- passwords
@@ -10,11 +10,13 @@ const MUTE = /^(ls|stat|test|\[|\[\[|touch|rm|rmdir|unlink|mkdir|chmod|chown|chg
 const PRINT = /^(cat|tac|nl|head|tail|less|more|bat|grep|egrep|fgrep|rg|ag|sed|awk|gawk|mawk|cut|sort|uniq|strings|xxd|od|hexdump|base64|base32|openssl|cp|install|ln|mv|rsync|scp|curl|wget|tar|zip|7z|diff|jq|yq|dd|paste|tr)$/;
 const FIRST = /^(grep|egrep|fgrep|rg|ag|sed|awk|gawk|mawk|jq|yq)$/, LAST = /^(cp|install|rsync|scp)$/, NOT = /^--(exclude|ignore|include|glob|iglob|git-dir|work-tree|exclude-dir|ignore-path|ignore-file)\b/, VALUE = /^(--(exclude|ignore|include|glob|iglob|exclude-dir|ignore-path|git-dir|work-tree|message)|-g|-m|-am)$/;
 const SAMPLES = [".env", ".env.local", ".npmrc", ".netrc", "id_rsa", "id_ed25519", "x.pem", "x.key", "credentials.json", "secrets.json"];
+// These print a login of his.
+const TOKEN = /^(gh auth (token|status .*(-t|--show-token)\b)|glab (config get token|auth status .*(-t|--show-token)\b)|git credential(-\S+)? (fill|get)\b|aws configure export-credentials|gcloud auth (application-default )?print-\S*token|az account get-access-token|kubectl config view .*--raw|(npm|pnpm|yarn) config get \S*(_auth|token|password)|pass (show|-c)|gopass show|op (read|item get)|bw get|gpg2? .*--export-secret|heroku auth:token|vault (read|kv get|print token))\b/i;
 /** Behind a wrapper (sudo, xargs, find -exec) any word may be the program: only those that can be one. */
 const program = (w, c, sure) => { if (sure || !w.length) return !!w.length; const i = (c?.w.length || 0) - w.length, up = c?.w[i - 1]?.t || "", first = base(c?.w.find((x) => !/^\w+=/.test(x.t))?.t || ""); return !/^[-!(){}*]|=|^\.{1,2}\//.test(w[0].t) && !isSecret(w[0].t) && (first !== "find" || /^-(exec|execdir|ok|okdir)$/.test(up)); };
 /** The file with passwords that this text names, or "". inGit: it may only be in an old commit. */
 function secretIn(t, at, own, inGit) {
-  if (!t || t.length > 4000 || /:\/\//.test(t)) return ""; const abs = path.resolve(at || "/", expand(t));
+  if (!t || t.length > 4000 || /:\/\//.test(t)) return ""; const abs = follow(at || "/", expand(t));
   if (WILD.test(t)) { const n = path.basename(t), dot = (x) => x[0] !== "." || n[0] === "."; if (isSecret(t)) return t; if (WILD.test(path.dirname(t)) || at === null) { try { const re = pattern(n); return n[0] !== "*" && SAMPLES.some((x) => dot(x) && re.test(x)) ? t : ""; } catch { return ""; } } const hit = match(t, at).find((f) => dot(path.basename(f)) && secretAt(f, own)); return hit ? path.basename(hit) : ""; }
   if (!isSecret(t) && !(at !== null && secretAt(abs, own))) return ""; const there = at !== null && fs.existsSync(abs); return there || inGit || /^\.|\.\w+$/.test(path.basename(t)) || /(^|[\\/])\.\w+[\\/]/.test(t) ? path.basename(t) : "";       // ("secret-scan" is no file)
 }
@@ -29,7 +31,7 @@ function wordsOf(p, w, file) {
 function secret(cmd, cwd, { own, strange }) {
   const g = starts(cmd, cwd, { files: true }), done = new Set(), none = new Set(), hit = (t, at, git) => { const k = `${git ? 1 : 0} ${at} ${t}`; if (none.has(k)) return ""; for (const x of new Set(parts(t))) { const y = secretIn(x, at, own, git); if (y) return y; } none.add(k); return ""; };      // (the same word a thousand times, also within one text, is one look at the disk)
   for (const { w, at, sure, cmd: c, bad, text, opaque, code, inline, file } of g) {
-    if (w.length && ((base(w[0].t) === "security" && /^(find-(generic|internet)-password|dump-keychain|export)$/.test(w[1]?.t)) || (base(w[0].t) === "secret-tool" && /^(lookup|search)$/.test(w[1]?.t)))) return "your keychain";
+    if (w.length && ((base(w[0].t) === "security" && /^(find-(generic|internet)-password|dump-keychain|export)$/.test(w[1]?.t)) || (base(w[0].t) === "secret-tool" && /^(lookup|search)$/.test(w[1]?.t)))) return "your keychain"; if (w.length && TOKEN.test([base(w[0].t), ...w.slice(1).map((x) => x.t)].join(" ").slice(0, 400))) return "a login of yours";
     if (code !== undefined) { if (!inline) continue; if (/\bdotenv\b/.test(code)) return ".env"; for (const m of code.matchAll(/["'`]([^"'`\s]{1,300})["'`]/g)) if (/[./\\]/.test(m[1])) { const y = secretIn(m[1], at, own); if (y) return y; } continue; }
     if ((bad || opaque) && text && !file) for (const t of new Set(text.split(/[\s'"();|&<>=:@,`{}]+/))) if (isSecret(t) && /^\.[^.]|\.\w+$/.test(path.basename(t)) && !/:\/\//.test(t) && (at === null || !/[\\/]?\.git([\\/]|$)/.test(t))) { const p = base(w[0]?.t || ""); if (!MUTE.test(p) && !(SOURCE.test(t))) return path.basename(t); }
     if (c && !done.has(c)) { done.add(c); for (const r of c.redir) if (r.op === "<") for (const t of g.fill(r.to, at).l) { const y = secretIn(t, at, own); if (y) return y; } }
@@ -49,7 +51,9 @@ function targets(p, w) {
   else if ((p === "sed" || p === "perl") && l.some((x) => /^-\w*i|^--in-place/.test(x.t))) out.push(...(l.some((x) => /^-\w*e$|^-f$/.test(x.t)) ? args : args.slice(1)));
   else if (p === "dd") out.push(...l.filter((x) => /^of=/.test(x.t)).map((x) => cut(x, 3))); else if (/^(bsd|g)?tar$/.test(p)) { after(/^(-C|--directory)$/); if (l.some((x, i) => (i === 0 || /^-[^-]/.test(x.t)) && /^-?\w*c\w*f$/.test(x.t))) { const i = l.findIndex((x) => /^-?\w*c\w*f$/.test(x.t)); if (l[i + 1]) out.push(l[i + 1]); } } else if (p === "unzip") after(/^-d$/);
   else if (p === "zip" || p === "7z") { const x = args[p === "7z" ? 1 : 0]; if (x) out.push(x); } else if (p === "wget") after(/^-[OPao]$/); else if (p === "find" && l.some((x) => /^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/.test(x.t))) { after(/^-(fprint0?|fprintf|fls)$/); for (const x of l) { if (/^[-(!]/.test(x.t)) break; out.push(x); } }
-  if (p === "git") { const s = l.findIndex((x, i) => !opt(x.t) && !/^-[Cc]$/.test(l[i - 1]?.t || "")), sub = l[s]?.t, a = l.slice(s + 1).filter((x) => !opt(x.t)); if (!only(w)) l.slice(0, Math.max(0, s)).forEach((x, i) => { if (x.t === "-C" && l[i + 1]) out.push(l[i + 1]); }); if (sub === "config" && l.some((x) => /^--(global|system)$/.test(x.t)) && (a.length > (/^(get|set|list|unset|edit|rename-section|remove-section)$/.test(a[0]?.t) ? 2 : 1) || l.some((x) => /^--(unset|edit|add|replace-all|rename-section|remove-section)|^-e$/.test(x.t)) || /^(unset|edit|rename-section|remove-section)$/.test(a[0]?.t)) && !l.some((x) => /^--(get|list)|^-l$/.test(x.t)) && !/^(get|list)$/.test(a[0]?.t)) out.push({ t: l.some((x) => x.t === "--system") ? "/etc/gitconfig" : "~/.gitconfig" }); if (sub === "clone" && a[1]) out.push(a.at(-1)); if (sub === "init" && a[0]) out.push(a[0]); if (sub === "worktree" && /^(add|move|remove)$/.test(a[0]?.t)) { const x = a.slice(1).find((x) => /[\\/]/.test(x.t)); if (x) out.push(x); } if (/^(archive|bundle|format-patch|diff)$/.test(sub)) after(OUT); }
+  else if (/^(gzip|gunzip|bzip2|bunzip2|xz|unxz|lzma|zstd|unzstd|split)$/.test(p) && !(p !== "split" && l.some((x) => /^-\w*[ctl]|^--(stdout|to-stdout|test|list)$/.test(x.t)))) out.push(...(p === "split" ? args.slice(1).filter((x) => !/^\d+[kKmMgGbB]?$/.test(x.t)) : args)); else if (p === "uniq" || (p === "xxd" && l.some((x) => /^-\w*r/.test(x.t)))) out.push(...args.filter((x) => !/^\d+$/.test(x.t)).slice(1)); else if (p === "patch") { after(/^(-d|--directory|-o)$/); if (args[0]) out.push(args[0]); } else if (/^(mktemp|csplit)$/.test(p)) { after(/^(-p|-f)$/); if (p === "mktemp") out.push(...args.filter((x) => /[\\/]/.test(x.t))); }
+  if (/^(sort|curl|unzip|7z)$/.test(p)) for (const x of l) { const m = (p === "unzip" ? /^-d(.+)/ : /^-o(.+)/).exec(x.t); if (m) out.push(cut(x, 2)); }
+  if (p === "git") { const s = l.findIndex((x, i) => !opt(x.t) && !/^-[Cc]$/.test(l[i - 1]?.t || "")), sub = l[s]?.t, a = l.slice(s + 1).filter((x) => !opt(x.t)); if (!only(w)) l.slice(0, Math.max(0, s)).forEach((x, i) => { if (/^(-C|--work-tree)$/.test(x.t) && l[i + 1]) out.push(l[i + 1]); else if (/^--work-tree=/.test(x.t)) out.push(cut(x, 12)); }); if (sub === "config" && l.some((x) => /^--(global|system)$/.test(x.t)) && (a.length > (/^(get|set|list|unset|edit|rename-section|remove-section)$/.test(a[0]?.t) ? 2 : 1) || l.some((x) => /^--(unset|edit|add|replace-all|rename-section|remove-section)|^-e$/.test(x.t)) || /^(unset|edit|rename-section|remove-section)$/.test(a[0]?.t)) && !l.some((x) => /^--(get|list)|^-l$/.test(x.t)) && !/^(get|list)$/.test(a[0]?.t)) out.push({ t: l.some((x) => x.t === "--system") ? "/etc/gitconfig" : "~/.gitconfig" }); if (sub === "config" && l.some((x) => /^(-f|--file)$/.test(x.t)) && !l.some((x) => /^--(get|list)|^-l$/.test(x.t)) && a.length > 2) after(/^(-f|--file)$/); if (sub === "mv" && a[1]) out.push(a.at(-1)); if (sub === "clone" && a[1]) out.push(a.at(-1)); if (sub === "init" && a[0]) out.push(a[0]); if (sub === "worktree" && /^(add|move|remove)$/.test(a[0]?.t)) { const x = a.slice(1).find((x) => /[\\/]/.test(x.t)); if (x) out.push(x); } if (/^(archive|bundle|format-patch|diff)$/.test(sub)) after(OUT); }
   if (/^(make|gmake|npm|pnpm|yarn|ninja|cmake)$/.test(p)) after(/^(-C|--prefix|--cwd|--dir|--directory)$/);
   if (!NOUT.test(p)) after(OUT); for (const x of l) { const m = OUTIS.exec(x.t); if (m && !/^([ef]?grep|rg|ag|find)$/.test(p)) out.push(cut(x, x.t.length - m[2].length)); } return out;
 }
@@ -57,9 +61,9 @@ function outside(cmd, cwd, { write }) {
   // The folder for temporary files is nobody's work. (Unless the project itself lies there: then only what stands beside it.)
   const TMP = [...new Set([os.tmpdir(), "/tmp", "/var/tmp"])], top = (p) => { for (const d of TMP) { if (!within(p, [d])) continue; const r = path.relative(real(d), real(p)).split(path.sep)[0]; return r ? `${d} ${r}` : ""; } return null; }, mine = new Set(write.map(top).filter(Boolean));
   const free = (p) => { if (DEV.test(p) || within(p, write)) return true; const t = top(p); return t !== null && !mine.has(t); }, g = starts(cmd, cwd, { files: true }), done = new Set(), at1 = new Map(), here = (at) => { if (!at1.has(at)) at1.set(at, free(at)); return at1.get(at); }, UNKNOWN = "Kural can’t tell where it writes.";
-  const check = (v, at, file) => { for (const t of g.fill(v, at).l) for (const s of /\{[^{}]*,/.test(v.t) ? t.split(/\s+/) : [t]) { if (!s || /^[<>]/.test(v.t)) continue; if (/[$`]/.test(s) || (at === null && !path.isAbsolute(expand(s)))) { if (file) continue; return UNKNOWN; } const f = path.resolve(at || "/", expand(s)); if (!free(f)) return `It changes ${home(real(f))}, outside this project.`; } return ""; };
+  const check = (v, at, file) => { for (const t of g.fill(v, at).l) for (const s of /\{[^{}]*,/.test(v.t) ? t.split(/\s+/) : [t]) { if (!s || /^[<>]/.test(v.t)) continue; if (/[$`]/.test(s) || (at === null && !path.isAbsolute(expand(s)))) { if (file) continue; return UNKNOWN; } const f = follow(at || "/", expand(s)); if (!free(f)) return `It changes ${home(real(f))}, outside this project.`; } return ""; };
   for (const { w, at, sure, cmd: c, bad, code, inline, file, fed } of g) {
-    if (code !== undefined) { if (inline && WRITES.test(code)) for (const m of code.matchAll(/["'`]((?:\/|~|\.\.?[\\/])[^"'`\n]{0,300})["'`]/g)) { const f = path.resolve(at || "/", expand(m[1])); if ((at !== null || path.isAbsolute(expand(m[1]))) && f !== "/" && !free(f)) return `It changes ${home(real(f))}, outside this project.`; } continue; }
+    if (code !== undefined) { if (inline && WRITES.test(code)) for (const m of code.matchAll(/["'`]((?:\/|~|\.\.?[\\/])[^"'`\n]{0,300})["'`]/g)) { const f = follow(at || "/", expand(m[1])); if ((at !== null || path.isAbsolute(expand(m[1]))) && f !== "/" && !free(f)) return `It changes ${home(real(f))}, outside this project.`; } continue; }
     if (c && !done.has(c)) { done.add(c); for (const r of c.redir) if (/>/.test(r.op) && !(r.op === ">&" && /^(\d+|-)$/.test(r.to.t))) { const y = check(r.to, at, file); if (y) return y; } }
     if (bad || !program(w, c, sure) || /^(docker|podman)$/.test(base(c?.w.find((x) => !/^\w+=/.test(x.t))?.t || ""))) continue; const p = base(w[0].t); if (fed && !w.slice(1).some((x) => /^[/~.]/.test(x.t))) continue;
     for (const v of targets(p, w)) { const y = check(v, at, file); if (y) return y; }
@@ -74,8 +78,21 @@ function lookOutside(cmd, cwd, own) {
   if (String(cmd || "").length > 4000) return null;
   const g = starts(cmd, cwd); for (const { w, at, sure, cmd: c, bad, code } of g) {
     if (bad || code !== undefined || at === null || !program(w, c, sure)) continue; const p = base(w[0].t); if (!PRINT.test(p) && !/^(ls|find|tree|du)$/.test(p)) continue;
-    for (const v of p === "find" ? w.slice(1) : wordsOf(p, w)) for (const t of g.fill(v, at).l) { if (!t || opt(t) || DEV.test(t)) continue; const f = path.resolve(at, expand(t)); if (!within(f, own) && fs.existsSync(f)) return { t: `It reads ${home(real(f))}, outside this project.`, link: own.some((d) => d && f.startsWith(path.resolve(d) + path.sep)) }; }
+    for (const v of p === "find" ? w.slice(1) : wordsOf(p, w)) for (const t of g.fill(v, at).l) { if (!t || opt(t) || DEV.test(t)) continue; const f = follow(at, expand(t)); if (!within(f, own) && fs.existsSync(f)) return { t: `It reads ${home(real(f))}, outside this project.`, link: own.some((d) => d && path.resolve(at, expand(t)).startsWith(path.resolve(d) + path.sep)) }; }
   }
   return null;
 }
-module.exports = { beyond, lookOutside };
+/** His private folders that this command names in another way than paths.js reads: "$HOME"/Downloads, cd ~ && ls Downloads, ../../Downloads. [{folder, path}] */
+function privateNames(cmd, cwd) {
+  if (String(cmd || "").length > 1 << 16) return []; const out = new Map(), done = new Set(), h = os.homedir().toLowerCase() + path.sep, tops = PRIVATE.map((n) => n.split("/")[0].toLowerCase());
+  const look = (f) => {
+    const low = f.toLowerCase(); if (done.has(low)) return; done.add(low); if (!low.startsWith(h)) { if (!/^\/volumes\//.test(low)) return; } else { const top = low.slice(h.length).split(path.sep)[0]; if (WILD.test(top)) { try { const re = pattern(top); if (tops.some((n) => re.test(n))) out.set("home", { folder: "home" }); } catch { /* it can't be read */ } return; } if (!tops.includes(top)) return; }
+    const folder = privateFolder(f); if (folder) out.set(f, { folder, path: f });
+  };
+  const g = starts(cmd, cwd); for (const { w, at, cmd: c, bad, code } of g) {
+    if (bad || code !== undefined) continue; if (at !== null && w.length && base(w[0].t) !== "cd") look(at);
+    for (const v of [...w.slice(1), ...(c?.redir || []).map((r) => r.to)]) for (const s of g.fill(v, at).l.flatMap(parts)) if (s && !opt(s) && s.length < 4000 && !/:\/\//.test(s) && (at !== null || path.isAbsolute(expand(s)))) look(follow(at || "/", expand(s)));
+  }
+  return [...out.values()];
+}
+module.exports = { beyond, lookOutside, privateNames };

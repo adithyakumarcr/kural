@@ -1,7 +1,7 @@
 <script setup>
 // The projects on top, like the tabs of a browser: every open one has a tab, in his order. A tab says what works
 // (a leaning slash) and one number, the most urgent. The arrow opens the list of all projects.
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue"; import { S, front, signs, chatsOf, stateOf, tabbed, hint, tells, wordOf, kept, busy, MOST, mod, alt } from "./store.js"; import * as A from "./actions.js"; import * as C from "../colors.js"; import { Ic } from "../parts/index.js"; import Signs from "../kit/Signs.vue"; import ProjectChats from "./ProjectChats.vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue"; import { S, front, signs, chatsOf, stateOf, tabbed, hint, tells, wordOf, kept, busy, MOST, mod, alt } from "./store.js"; import * as A from "./actions.js"; import { inWin } from "./native.js"; import * as C from "../colors.js"; import { Ic } from "../parts/index.js"; import Signs from "../kit/Signs.vue"; import ProjectChats from "./ProjectChats.vue";
 const q = ref(""), root = ref(null), arrow = ref(null), room = ref(9), drag = ref(""), at = ref(0), order = ref(null);
 // a project's own colour (tint 1-8, 0: none)
 const tints = computed(() => (S.look.mode, C.projectLines(A.theme()))), tint = (p) => tints.value[(p.tint || 0) - 1] || "";
@@ -37,7 +37,7 @@ const named = (p, e) => { if (names.value !== p.id) return; names.value = ""; co
 const box = ref(null); watch(() => S.menu === "project", async (o) => { if (!o) return; q.value = ""; at.value = arrow.value?.offsetLeft || 0; await nextTick(); (box.value?.querySelector("input") || box.value?.querySelector(".on .n") || box.value?.querySelector("button"))?.focus({ preventScroll: true }); });
 function keys(e) { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...e.currentTarget.querySelectorAll("input,.n,button.row,.dt")], i = l.indexOf(document.activeElement); l[(i + d + l.length) % l.length]?.focus(); }
 // a tab can be dragged to another place
-function over(p, e) { const l = [...ids.value], a = l.indexOf(drag.value), b = l.indexOf(p.id), r = e.currentTarget.getBoundingClientRect(), mid = r.left + r.width / 2; if (a >= 0 && b >= 0 && (a < b ? e.clientX > mid : a > b && e.clientX < mid)) { l.splice(b, 0, ...l.splice(a, 1)); order.value = l; } }
+function over(p, e) { const l = [...ids.value], a = l.indexOf(drag.value), b = l.indexOf(p.id), r = inWin(e.currentTarget), mid = r.left + r.width / 2; if (a >= 0 && b >= 0 && (a < b ? e.clientX > mid : a > b && e.clientX < mid)) { l.splice(b, 0, ...l.splice(a, 1)); order.value = l; } }
 async function dropped() { drag.value = ""; const l = order.value; if (l && l.join() !== tabbed.value.map((p) => p.id).join()) await A.setTabs(l); order.value = null; }
 // a folder from the file manager, dropped on a tab: into that project
 const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");

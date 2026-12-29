@@ -17,7 +17,8 @@ test("he types while the keyboard is on a button or on nothing: the words go int
 });
 test("Voice mode: a key he was typing doesn't start the download, and Escape leaves the keyboard to the page", async () => {
   const d = draw(Talk, {}); S.menu = "talk"; await nextTick(); await nextTick(); const on = d.el.all(".btn")[0]; assert.match(on.textContent, /Download/); on.focus();
-  assert.deepEqual([press(on, " "), press(on, "Enter")], [true, true]); await wait(320); assert.equal(press(on, " ", { repeat: true }), true, "held"); assert.equal(press(on, " "), false, "he means it"); press(on, "Escape"); assert.equal(S.menu, null); assert.equal(document.activeElement, on, "not put on the button: App.vue brings it into the chat box"); d.end();
+  assert.deepEqual([press(on, " "), press(on, "Enter")], [true, true]); await wait(320); assert.equal(press(on, " ", { repeat: true }), true, "held"); assert.equal(press(on, " "), false, "he means it"); press(on, "Escape"); assert.equal(S.menu, null); assert.equal(document.activeElement, on, "not put on the button: App.vue brings it into the chat box");
+  S.menu = "talk"; await nextTick(); await nextTick(); { const b = d.el.all(".btn")[0], box = d.el.all("[role=\"dialog\"]")[0] || b.parentNode, had = []; box.closest = () => ({ querySelector: () => ({ focus: () => had.push("box") }) }); press(b, "a", { ctrlKey: true }); assert.equal(S.menu, "talk"); assert.equal(press(b, "a"), false, "the letter is his"); assert.equal(S.menu, null); assert.deepEqual(had, ["box"], "and goes into the chat box"); } d.end();
 });
 test("a box that came while he typed: no button of it is pressed", async () => {
   const d = draw(Dialogs, {}); S.dialog = { name: "auto", chat: "c" }; await nextTick(); await nextTick(); const b = d.el.all("button")[0]; assert.deepEqual([press(b, " "), press(b, "Enter"), press(b, "x")], [true, true, false]); await wait(320); assert.equal(press(b, "Enter"), true, "his words still go on"); await wait(700); assert.equal(press(b, "Enter"), false); press(b, "Escape"); assert.equal(S.dialog, null); d.end();
@@ -49,7 +50,7 @@ test("a menu at the right edge of a narrow list is moved in when a few pixels ar
   const was = document.createElement("div").constructor.prototype, real = was.getBoundingClientRect; globalThis.innerHeight = 900; globalThis.getComputedStyle ||= () => ({ overflowY: "visible" });
   try {
     for (const [left, side, by] of [[-1, "right", -5], [20, "right", 0], [-90, "left", 0]]) {
-      const d = draw(Menu, { name: "dir", right: true, items: [{ t: "Rename" }] }), root = d.el.all(".mroot")[0], own = root.closest; root.closest = (q) => (q === ".win" ? { getBoundingClientRect: () => ({ left: 0, right: 1400, top: 0, bottom: 900 }) } : own.call(root, q));
+      const d = draw(Menu, { name: "dir", right: true, items: [{ t: "Rename" }] }), root = d.el.all(".mroot")[0], own = root.closest; root.closest = (q) => (q === ".z" ? { getBoundingClientRect: () => ({ left: 0, right: 1400, top: 0, bottom: 900 }) } : own.call(root, q));
       was.getBoundingClientRect = function () { return this.className.includes("menu") ? { left, right: left + 200, top: 100, bottom: 160, height: 60 } : { left: left + 180, right: left + 200, top: 80, bottom: 100, height: 20 }; };
       S.menu = "dir"; await nextTick(); await nextTick(); await nextTick(); const st = d.el.all(".menu")[0].style; assert.equal(parseInt(st[side]), by, side + " " + JSON.stringify(st)); S.menu = null; await nextTick(); d.end();
     }
@@ -69,6 +70,11 @@ test("a letter in a new chat doesn't make the list of all chats anew", async () 
 test("a chat of another project has its menu too, and its name stands behind it", async () => {
   const c = { id: "z", project: "q", title: "Weld", status: "idle", at: 1, new: true }; S.chats = { z: c }; S.projects = [{ id: "q", name: "Cell", repos: [], folders: [] }]; S.menu = null; const went = [], d = draw(ChatRow, { c, far: { c, k: "done", p: { name: "Cell" } }, onVisit: () => went.push(1) });
   assert.match(d.el.textContent, /Cell/); d.el.all(".n")[0].click(); assert.equal(went.length, 1); assert.equal(S.chatId === "z", false); press(d.el.all(".n")[0], "ContextMenu"); assert.equal(S.menu, "farz"); await nextTick(); assert.match(d.el.textContent, /Rename[\s\S]*Delete/); S.menu = null; d.end();
+});
+test("the voice button, clicked from the editor: what he types then goes into the chat box; a box that has the keyboard keeps it", async () => {
+  const was = S.menu, had = document.activeElement; S.menu = null; const d = draw(Talk, {}), b = d.el.all(".vm")[0]; try {
+    for (const [at, by] of [[document.body, 1], [b, 0]]) { S.talk.begins = true; await nextTick(); document.activeElement = at; const n = S.focusBox; b.click(); await wait(5); assert.equal(S.talk.begins, false); assert.equal(S.focusBox - n, by); }
+  } finally { d.end(); S.menu = was; document.activeElement = had; }
 });
 test("voice mode's box: when everything was fetched it says that it starts, it doesn't offer the download again", async () => {
   const was = [S.menu, { ...S.voice }]; Object.assign(S.voice, { on: false, have: false, state: "off", t: "", load: 0, got: 0, total: 7e8 }); S.menu = "talk"; const d = draw(Talk, {}), says = async (o) => { Object.assign(S.voice, o); await nextTick(); return d.el.textContent; };

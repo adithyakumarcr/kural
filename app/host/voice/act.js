@@ -149,7 +149,7 @@ module.exports = (can) => {
       case "shut": return (await shut()) || ((!a.bare || a.close) && (await shut("side"))) || (a.bare && a.close && project && can.page() === "code" ? nav(project, "closeTab") : bad(!a.bare ? "That is not open." : a.close ? "Nothing is open to close." : "There is nothing to cancel."));
       case "newChat": {
         if (!a.role) return show("new", undefined, "A new chat.");
-        const l = (can.roles?.(project) || []).map((r) => ({ t: r.name, id: r.id, from: r.from === "project" ? "From the project" : r.from === "mine" ? "Yours" : "" })), r = N.choose(N.rank(a.role, l)); return several("", r, (x) => show("new", { role: x.id }, `A new chat as ${x.t}.`), (x) => x.from) || bad(`I know no role called ${short(a.role, 40)}.`); }
+        const l = (can.roles?.(project) || []).map((r) => ({ t: r.name, id: r.id, from: r.from === "project" ? "From the project" : r.from === "mine" ? "Yours" : "" })), r = N.choose(N.rank(a.role, l)); return several("", r, (x) => show("new", { role: x.id }, `A new chat as ${x.t}.`), (x) => x.from) || (a.heard ? CHAT : bad(`I know no role called ${short(a.role, 40)}.`)); }
       // a file of that name goes first when he said only the name ("open plugins"), unless the settings are in front of him
       case "set": {
         const l = a.bare && project && can.page() !== "settings" ? entries(await can.files(project)).filter((x) => N.split(x.ext ? x.t.slice(0, -x.ext.length - 1) : x.t).join("") === N.split(a.bare).join("")) : [];

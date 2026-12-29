@@ -4,7 +4,7 @@
 // microphone is closed: it says "Paused", what it was asked is still answered, and it listens again when they are back.
 // Nothing here can move a machine: see does.js.
 import { computed, watch } from "vue";
-import { S, chat, near, project } from "../core/store.js";
+import { S, chat, floats, near, project } from "../core/store.js";
 import { call, frame, toast, settingsPage, toBox } from "../core/actions.js";
 import { doIt } from "./does.js"; import { inPlaces } from "../core/spot.js";
 import { createMic } from "./mic.js";
@@ -127,8 +127,8 @@ export function press(e) {
 }
 /** A list over the chat box: the files after an @. */
 const lists = () => !!globalThis.document?.querySelector?.('[data-box] [role="listbox"]');
-/** What lies over the page goes first, then the numbers, then the conversation. */
-export function esc() { if (S.menu || lists() || S.dialog || (S.quick && !S.quick.talk)) return false; if (T.list.length) { noList(true); shut(); return true; } if (T.begins) { T.begins = false; return true; } return end(); }
+/** What lies over the page goes first, also Settings and Manage project, then the numbers, then the conversation. */
+export function esc() { if (S.menu || lists() || S.dialog || (S.quick && !S.quick.talk)) return false; if (T.list.length) { noList(true); shut(); return true; } if (T.begins) { T.begins = false; return true; } return !floats(S.page) && end(); }
 
 // ---------- what the host says
 /** Between its first written words and their sound Kural still thinks: "Listening" would flash up there. */

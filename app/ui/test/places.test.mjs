@@ -23,6 +23,10 @@ test("a waiting message that Kural read while he was in another chat: his new wo
   const c = chat("e3", { status: "run", items: [{ id: "w1", at: 1, k: "me", t: "Then this", wait: true }] }); let x = draw(Items, { c }); button(x, "Edit").click(); await nextTick(); await type(x, "Then that"); x.end();
   delete c.items[0].wait; x = draw(Items, { c }); await nextTick(); assert.equal(x.el.all("textarea").length, 0); assert.equal(c.draft.text, "Then that"); assert.match(S.toast.text, /already read/); x.end(); x = draw(Items, { c }); assert.equal(c.draft.text, "Then that", "once"); x.end();
 });
+test("the key that closes the box of a waiting message is let go when the box is gone: no error", async () => {
+  const c = chat("e5", { status: "run", items: [{ id: "w1", at: 1, k: "me", t: "Then this", wait: true }] }), x = draw(Items, { c }), was = console.error, said = []; console.error = (e) => said.push(e); button(x, "Edit").click(); await nextTick(); const b = x.el.all("textarea")[0]; button(x, "Cancel").click(); await nextTick();
+  try { b.fire("keyup", { key: "Enter" }); } catch (e) { said.push(e); } console.error = was; assert.deepEqual(said, []); x.end();
+});
 test("a refused message is open again with his words", async () => {
   const c = chat("e4"), x = draw(Items, { c }); button(x, "Edit").click(); await nextTick(); await type(x, "First words, better"); x.el.all("form")[0].fire("submit"); await wait(20); assert.equal(x.el.all("textarea")[0]?.value, "First words, better"); x.end();
 });

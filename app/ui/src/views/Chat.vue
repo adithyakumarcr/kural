@@ -1,7 +1,7 @@
 <script setup>
 // The Chat form: the list of chats, the open ones as tabs in up to four panes (chat/Panes.vue), and on the right the preview or the changes when there is something to see.
 import { computed, ref, watch, nextTick } from "vue"; import { S, project, chat } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js";
-import ChatList from "./chat/ChatList.vue"; import Panes from "./chat/Panes.vue"; import Preview from "./chat/Preview.vue"; import Changes from "./changes/Changes.vue"; import { share } from "./chat/share.js"; import { useFloat } from "../core/native.js"; import Welcome from "./Welcome.vue"; import { pageHere } from "../core/browse.js";
+import ChatList from "./chat/ChatList.vue"; import Panes from "./chat/Panes.vue"; import Preview from "./chat/Preview.vue"; import Changes from "./changes/Changes.vue"; import { share } from "./chat/share.js"; import { useFloat, inWin } from "../core/native.js"; import Welcome from "./Welcome.vue"; import { pageHere } from "../core/browse.js";
 const c = chat, empty = computed(() => !c.value?.items.length), did = computed(() => c.value?.did || 0), apps = computed(() => (S.apps[S.projectId] || []).length > 0);
 const page = computed(() => (!empty.value && apps.value) || !!pageHere()), tabs = computed(() => [["preview", "Preview", page.value || S.right === "preview" || (apps.value && !!S.right)], ["changes", "Changes", did.value || S.right === "changes"]].filter((x) => x[2]));
 const folded = computed(() => S.narrow || (S.wide && !!S.right));   // the review needs the room, the chat list waits behind the menu button
@@ -11,7 +11,7 @@ watch(() => S.right, async (v, was) => { if (v || !was) return; await nextTick()
 // the line between the talk and the right side can be moved: 480 pixels to 60 %
 const side = ref(null), drags = ref(false); useFloat(() => drags.value);   // or the preview takes the pointer
 const size = (v) => { const w = side.value?.parentElement.offsetWidth || 1440; share.value = Math.min(60, Math.max(Math.min(60, 48000 / w), v)); };
-function drag(e) { const m = side.value.parentElement.getBoundingClientRect(); const go = (x) => { drags.value = true; size(((m.right - x.clientX) / m.width) * 100); }, end = () => { drags.value = false; removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); }; addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end); }
+function drag(e) { const m = inWin(side.value.parentElement); const go = (x) => { drags.value = true; size(((m.right - x.clientX) / m.width) * 100); }, end = () => { drags.value = false; removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); }; addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end); }
 </script>
 <template>
   <ChatList v-if="(!folded || S.list) && !project.none" :class="{ over: folded }" />
@@ -27,5 +27,5 @@ function drag(e) { const m = side.value.parentElement.getBoundingClientRect(); c
 </template>
 <style scoped>
 .over{position:absolute;left:0;top:0;bottom:0;z-index:15;box-shadow:16px 0 48px rgb(0 0 0/.3)}
-.talk.slim{flex:0 0 380px}.rgt{flex:0 0 46%;border-left:1px solid var(--line)}.rgt{position:relative}.rgt.wide,.narrow .rgt{flex:1}.grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;z-index:6;cursor:col-resize;touch-action:none}.grip::after{content:"";position:absolute;left:3px;top:0;bottom:0;width:1px}.grip:hover::after,.drags .grip::after{background:var(--line2)}.drags{user-select:none}.bg{margin:0 4px 0 8px}.bg.bare{position:absolute;left:0;top:6px;z-index:2}.rgt .head{padding-left:16px}.end{justify-content:flex-end}
+.talk{min-width:300px}.narrow .talk{min-width:0}.talk.slim{flex:0 0 380px}.rgt{flex:0 1 46%;border-left:1px solid var(--line)}.rgt{position:relative}.rgt.wide,.narrow .rgt{flex:1}.grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;z-index:6;cursor:col-resize;touch-action:none}.grip::after{content:"";position:absolute;left:3px;top:0;bottom:0;width:1px}.grip:hover::after,.drags .grip::after{background:var(--line2)}.drags{user-select:none}.bg{margin:0 4px 0 8px}.bg.bare{position:absolute;left:0;top:6px;z-index:2}.rgt .head{padding-left:16px}.end{justify-content:flex-end}
 </style>

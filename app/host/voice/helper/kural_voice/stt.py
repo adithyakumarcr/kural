@@ -111,12 +111,12 @@ class Transcriber:
         while wide < 2 and (again_and_again(" ".join(p[0] for p in parts)) or (not wide and twice(" ".join(p[0] for p in parts)))):
             wide += 1
             parts = self._parts(audio, wide)
-        return Heard(" ".join(p[0] for p in parts).strip(), round(min([p[1] for p in parts], default=0.0), 3)), round((time.monotonic() - t) * 1000, 1)
+        return Heard(once(" ".join(p[0] for p in parts).strip()), round(min([p[1] for p in parts], default=0.0), 3)), round((time.monotonic() - t) * 1000, 1)
 
     def _parts(self, audio, wide=1):
         self.model.how.wide = wide
         # nobody says more than eight words a second: Whisper caught in a loop is stopped soon
-        most = int(20 + 12 * len(audio) / RATE_WARM) if wide < 2 else None
+        most = int(20 + 12 * len(audio) / RATE_WARM)
         segments, _info = self.model.transcribe(
             np.asarray(audio, dtype=np.float32), language=self.language, beam_size=1, without_timestamps=True,
             condition_on_previous_text=False, temperature=0.0, vad_filter=False, hotwords=self.hotwords, max_new_tokens=most)
@@ -129,6 +129,12 @@ RATE_WARM = 16000
 def again_and_again(text):
     """One to three words more than four times in a row, or a whole sentence twice: nobody said that, Whisper got caught."""
     return bool(re.search(r"\b(\w+(?:\W+\w+){0,2}?)(?:\W+\1\b){4}|\b(\w+(?:\W+\w+){4,20}?)\W+\2\b", text.lower()))
+
+
+def once(text):
+    """Still caught after the longest look: what it said again and again is what he said, once ("Open preflow, Open pre…")."""
+    m = again_and_again(text) and re.match(r"\W*(\w+(?:\W+\w+){0,5}?)(?:\W+\1\b){4}", text, re.I)
+    return m.group(1) if m else text
 
 
 def twice(text):

@@ -1,5 +1,5 @@
 // What a textarea with names in it does: they are stepped over, taken whole and say their path when the pointer is on one.
-import { computed } from "vue"; import { spans, snap, cuts, spaced } from "./mentions.js";
+import { computed } from "vue"; import { zoomOf } from "./native.js"; import { spans, snap, cuts, spaced } from "./mentions.js";
 
 export const where = (c) => (c.k === "shortcut" ? `Stands for: ${String(c.data || "").slice(0, 600)}` : c.k === "skill" ? "A skill" : c.k === "chat" ? `The chat “${c.t}”` : c.k === "rule" ? "A rule of this project" : c.path);
 export function mentionBox({ box, layer, text, chips }) {
@@ -28,7 +28,7 @@ export function mentionBox({ box, layer, text, chips }) {
     },
     scroll() { const l = layer(); if (l) l.scrollTop = box().scrollTop; },
     /** The name under the pointer: its element. */
-    at(e) { return [...(layer()?.querySelectorAll("[data-at]") || [])].find((n) => [...n.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)); },
+    at(e) { const z = zoomOf(box()), x = e.clientX / z, y = e.clientY / z; return [...(layer()?.querySelectorAll("[data-at]") || [])].find((n) => [...n.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)); },
     hover(e) { const b = box(), at = this.at(e); b.title = at?.dataset.at || ""; b.style.cursor = at?.dataset.short ? "pointer" : ""; },
   };
 }

@@ -81,7 +81,8 @@ const MORE = [
   [/^(?:zoom in|bigger|larger|make (?:it|everything|(?:the )?text) (?:bigger|larger))$/, key("zoomIn")], [/^(?:zoom out|smaller|make (?:it|everything|(?:the )?text) smaller)$/, key("zoomOut")], [/^(?:reset (?:the )?zoom|normal size|zoom reset)$/, key("zoomReset")],
   [/^(?:go to |switch to )?(?:the )?next project$/, key("next")], [/^(?:go to |switch to )?(?:the )?(?:previous|last) project$/, key("prev")], [new RegExp(`^close ${THE}project$`), key("closeProject")], [/^(?:show|open|show me|list)(?: the| my| all)?(?: my)? projects$/, key("projects")],
   [/^(?:(?:start|open|make|create|begin) )?(?:a |another |the )?new (?:chat|conversation)$/, { do: "newChat" }],
-  [/^(?:(?:start|open|make|create|begin) )?(?:a |another |the )?new (?:chat|conversation) as (?:a |an |the |my )?(.+)$/, (m) => ({ do: "newChat", role: m[1] })],
+  // a spoken "as" is nearly always heard as "is": then it is this only when there is a role of that name
+  [/^(?:(?:start|open|make|create|begin) )?(?:a |another |the )?new (?:chat|conversation) (as|is|has) (?:a |an |the |my )?(.+)$/, (m) => (m[1] === "as" ? { do: "newChat", role: m[2] } : /^the /.test(m[0]) ? null : { do: "newChat", role: m[2], heard: true })],
   [new RegExp(`^(?:send|submit)(?: ${THE}(?:it|message|that|this|off))?$`), { do: "send" }], [new RegExp(`^(?:clear|delete|empty|remove|discard) ${THE}(?:message|box|draft|text)$|^start over$`), { do: "clear" }],
   [new RegExp(`^(?:commit(?: and push)?|push|merge)(?: ${THE}(?:it|this|that|changes?|work|files|everything|all of it))? (?:to|on|into|in) (?:the )?(?:main|master)(?: branch)?$`), { do: "commit", what: "main" }],
   [new RegExp(`^commit(?: ${THE}(?:it|this|that|changes?|work|files|everything|all of it))?$`), { do: "commit", what: "commit" }], [new RegExp(`^commit (?:${THE}(?:it|changes) )?(?:and )?push(?: it)?$|^push(?: ${THE}(?:it|changes|branch|commit))?$`), { do: "commit", what: "push" }],

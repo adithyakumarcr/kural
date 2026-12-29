@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), one = O.clip, SIZES
 const PARTS = { app: "persist:kural-preview", web: "kural-web" };                      // the project's app: the person is signed in there already. Websites: in memory, gone when Kural closes
 
 class Page {
-  /** x: {electron, frame, names, ui(state), say(event to the host), calm(), openUrl, keys(wc, ours: (key) => is it one Kural itself presses), guard(session), leave(wc): Design leaves this page, downloads(): folder} */
+  /** x: {electron, frame, names, ui(state), say(event to the host), calm(), openUrl, keys(wc, ours: (key) => is it one Kural itself presses), guard(session), leave(wc): Design leaves this page, downloads(): folder, held(): folder for what waits for an answer} */
   constructor(id, x) {
     this.id = id; this.x = x; this.view = null; this.kind = ""; this.width = "full"; this.rect = null; this.shown = false; this.hand = ""; this.used = this.typed = false; this.dialog = null; this.error = ""; this.errs = []; this.told = []; this.lines = null; this.at = { url: "", place: "far", site: "" }; this.sites = {}; this.run = 0; this.presses = []; this.keys = []; this.ours = false; this.boxes = []; this.was = ""; this.coming = 0;
     this.gate = new Gate({ names: x.names, page: () => ({ on: this.watched, asks: this.hand === "ai", url: this.at.url, place: this.at.place, web: this.has(this.at.site) === "web", machine: this.moves }), ask: (q) => x.say("held", { ...q, page: id }), told: (t) => this.tell(t) });
@@ -143,8 +143,13 @@ class Page {
   // ---------- a file the page gives
   download(item) {
     const name = path.basename(item.getFilename() || "file"), dir = this.x.downloads(); if (this.hand !== "ai") { if (this.watched || !this.shown) item.cancel(); return; }      // the person's own: the system asks them where
-    let file = path.join(dir, name); for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${path.parse(name).name} (${i})${path.extname(name)}`); item.setSavePath(file); item.pause(); const q = JSON.stringify(one(name, 80)); if ([...this.gate.waits.values()].some((w) => w.what.what === "download")) { item.cancel(); return this.tell(`${q} was not downloaded: one after the other.`); }
-    this.gate.hold({ what: "download", host: siteOf(item.getURL()) || this.at.site, name: one(name, 80), size: item.getTotalBytes() }).then((ok) => { if (!ok) { item.cancel(); return this.tell(`${q} was not downloaded: the user said no.`); } item.once("done", (_, how) => this.tell(how === "completed" ? `Downloaded to ${JSON.stringify(one(file, 400))}` : `${q} could not be downloaded (${how}).`)); item.resume(); });
+    // A small file is whole before anybody could answer, also a paused one: it waits in Kural's own folder and comes into Downloads after the yes
+    this.coming = 0; const q = JSON.stringify(one(name, 80)), held = path.join(this.x.held(), crypto.randomUUID()), gone = () => fs.rm(held, { force: true }, () => {}); fs.mkdirSync(path.dirname(held), { recursive: true, mode: 0o700 }); item.setSavePath(held); item.pause(); const end = new Promise((r) => item.once("done", (_, how) => r(how)));
+    if ([...this.gate.waits.values()].some((w) => w.what.what === "download")) { item.cancel(); end.then(gone); return this.tell(`${q} was not downloaded: one after the other.`); }
+    this.gate.hold({ what: "download", host: siteOf(item.getURL()) || this.at.site, name: one(name, 80), size: item.getTotalBytes() }).then(async (ok) => {
+      if (!ok) { item.cancel(); end.then(gone); return this.tell(`${q} was not downloaded: the user said no.`); } if (item.getState() === "progressing") item.resume(); const how = await end; if (how !== "completed") { gone(); return this.tell(`${q} could not be downloaded (${how}).`); }
+      try { let file = path.join(dir, name); for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${path.parse(name).name} (${i})${path.extname(name)}`); await fs.promises.mkdir(dir, { recursive: true }); await fs.promises.rename(held, file).catch(async (e) => { if (e.code !== "EXDEV") throw e; await fs.promises.copyFile(held, file, fs.constants.COPYFILE_EXCL); gone(); }); this.tell(`Downloaded to ${JSON.stringify(one(file, 400))}`); } catch (e) { gone(); this.tell(`${q} could not be put into Downloads (${e.code || "error"}).`); }
+    });
   }
 }
 module.exports = { Page, Stop, bodyOf };

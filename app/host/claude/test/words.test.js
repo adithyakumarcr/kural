@@ -10,3 +10,6 @@ test("no longer sentence stands there twice", () => {
 test("a role and a rule that say different things: who counts for what is said", () => {
   assert.match(S.text({ name: "Shop floor", instructions: "Always answer in German." }), /On how to answer \(language, length, tone, form\) it counts more than .* a rule of the user.*In everything else their rules count/);
 });
+test("a summary keeps the two words the page draws apart, and its sentences are in the user's language", () => {
+  const l = P.SYSTEM.split("\n"), at = l.findIndex((x) => x.includes("**In short:** ...")); assert.match(l[at], /these two words in every language/); assert.match(l[at + 1], /user's language, headings and those sentences too/);      // Claude wrote them in English in a German answer, or "Kurz gesagt:", which is no summary for the page
+});

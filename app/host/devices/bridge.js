@@ -29,7 +29,7 @@ module.exports = (ssh, { find, state = () => {}, log = () => {} }) => {
     const secs = Math.min(Math.max(Math.round(Number(a.timeout_seconds)) || 120, 1), 1800), file = String(a.path || "."), text = String(a.content ?? "");
     const y = tool === "run_command" ? await ssh.limited(dev, String(a.command), secs, o) : tool === "read_file" ? await ssh.read(dev, file, o) : tool === "write_file" ? await ssh.write(dev, file, text, o) : await ssh.list(dev, file, o);
     if (signal.aborted || y.stopped) return end({ ok: false, stopped: true }, "Stopped: the user stopped it, or the chat does not work on this computer any more."); if (y.code === 124) y.timedOut = true;      // `timeout` there ended it
-    const how = y.timedOut && y.code === 124 ? "" : broke(y); if (how === "never") { const e = explain(y); if (y.code === 255) state(s.device, e); return end({ ok: false, why: e.t }, `Nothing was reached: ${e.t}`); }
+    const how = y.timedOut && y.code === 124 ? "" : broke(y); if (how === "never") { const e = explain(y); if (y.code === 255) state(s.device, e); return end({ ok: false, why: e.t, never: true }, `Nothing was reached: ${e.t}`); }
     if (how === "lost") {      // (never "nothing was reached": a machine may have moved)
       const t = `The connection to ${dev.name} was lost.${tool === "run_command" ? " The command may have run there, wholly or in part. Look before it is sent again." : tool === "write_file" ? " The file may be there only in part." : ""}`; state(s.device, { state: "off", t: "The connection was lost." });
       return end({ ok: false, out: tool === "run_command" ? y.stdout : "", why: t }, `${t}${y.stdout ? `\nOutput until then:\n${y.stdout}` : ""}`);
@@ -40,7 +40,7 @@ module.exports = (ssh, { find, state = () => {}, log = () => {} }) => {
     return end({ ok: true }, tool === "write_file" ? `Wrote ${file} (${Buffer.byteLength(text)} bytes).` : (y.stdout || "(empty)") + (y.cut ? "\n(cut: there was more)" : ""));
   }
   return {
-    /** A chat works on this computer. may(tool, args, dev) -> what the chat keeps for this call when he allowed it, or null. done(that, {ok, out, why, stopped}). */
+    /** A chat works on this computer. may(tool, args, dev) -> what the chat keeps for this call when he allowed it, or null. done(that, {ok, out, why, stopped, never: nothing was sent}). */
     async open({ device, name, may, done }) {
       await start(); const token = crypto.randomBytes(32).toString("base64url"), ctl = new AbortController(); chats.set(token, { device, may, done, ctl });
       return { device, servers: { device: { command: process.execPath, args: [path.join(__dirname, "mcp.js")], env: { ELECTRON_RUN_AS_NODE: "1", KURAL_DEVICE_SOCKET: sock, KURAL_DEVICE_TOKEN: token, KURAL_DEVICE_NAME: name } } }, end() { chats.delete(token); ctl.abort(); } };

@@ -20,3 +20,11 @@ test("the width of the right side is there again after the next start; nonsense 
   const was = globalThis.localStorage, kept = { "kural.rightShare": "37.5" }; Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); } } });
   try { const a = (await import("../src/views/chat/share.js?1")).share; assert.equal(a.value, 37.5); a.value = 52; await new Promise((r) => setTimeout(r, 260)); assert.equal((await import("../src/views/chat/share.js?2")).share.value, 52); kept["kural.rightShare"] = "900"; assert.equal((await import("../src/views/chat/share.js?3")).share.value, 46); } finally { globalThis.localStorage = was; }
 });
+test("the app he chose of several is in front again after the next start; one that is gone isn't", async () => {
+  const was = globalThis.localStorage, kept = {}; Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } } });
+  const app = (id, cmd) => ({ id, repo: id, cmd, state: "off", out: [] }), api = app("web", "npm start"), panel = app("notes", "npm run dev"), says = async () => { const d = draw(Preview, {}); await nextTick(); const t = d.el.textContent; d.end(); return t; };
+  try {
+    begin([api, panel]); S.pv.app = {}; assert.match(await says(), /npm start/); S.menu = "pv-app"; const d = draw(Preview, {}); await nextTick(); d.el.all("button").find((b) => b.getAttribute("role") === "menuitem" && /notes/.test(b.textContent)).click(); await nextTick(); d.end();
+    S.pv.app = {}; /* a new start */ assert.match(await says(), /npm run dev/); await new Promise((r) => setTimeout(r, 400)); assert.deepEqual(JSON.parse(kept["kural.previewApp"]), { p: "notes" }); S.apps = { p: [api] }; assert.match(await says(), /npm start/);
+  } finally { globalThis.localStorage = was; S.menu = null; S.pv.app = {}; }
+});

@@ -1,6 +1,6 @@
 // Reads a shell command as text, for the permission policy. One reader for every rule: plain.js (does it only read?), far.js (does it
 // work on another computer?), main.js (does it change main?). It never guesses in silence: what it can't be sure of is marked.
-const fs = require("fs"), path = require("path"), { expand, unix } = require("./paths"), F = require("./scripts"), { tool, DECODES } = require("./inner");
+const fs = require("fs"), path = require("path"), { expand, follow, unix } = require("./paths"), F = require("./scripts"), { tool, DECODES } = require("./inner");
 
 /** Where a "(" that opens before i closes. Knows quotes, comments, here-documents (a commit message with "don't" in one) and the patterns of case. -1: nowhere. */
 function closes(s, i, deep = 0) {
@@ -105,7 +105,7 @@ const HIDES = /^(base64|base32|basenc|uudecode|xxd|od|hexdump|openssl|gpg|rev|ta
 function braces(t, n = 0) { const m = n < 5 && /^([^{]*)\{([^{}]*,[^{}]*)\}([\s\S]*)$/.exec(t); return m ? m[2].split(",").flatMap((x) => braces(m[1] + x + m[3], n + 1)).slice(0, 40) : [t]; }
 const pattern = (t) => { if (t.split("*").length > 9) throw new Error("too many"); return new RegExp(`^${t.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".")}$`); };
 /** Files a wildcard names, in its last part. */
-function match(t, at) { const f = path.resolve(at || "/", expand(t)), d = path.dirname(f); if (/[*?[]/.test(d)) return []; try { const re = pattern(path.basename(f)); return fs.readdirSync(d).filter((n) => re.test(n)).slice(0, 60).map((n) => path.join(d, n)); } catch { return []; } }
+function match(t, at) { const f = follow(at || "/", expand(t)), d = path.dirname(f); if (/[*?[]/.test(d)) return []; try { const re = pattern(path.basename(f)); return fs.readdirSync(d).filter((n) => re.test(n)).slice(0, 60).map((n) => path.join(d, n)); } catch { return []; } }
 
 /** One reading of one command. files: scripts it starts are read too. Knows what variables may hold, aliases, and files the command itself writes. */
 class Reader {
@@ -140,7 +140,7 @@ class Reader {
     if (p === "crontab" && a.some((v) => v.t === "-l")) return { ...no, own: true }; if (p === "pwd") return { l: at ? [unix(at)] : [], sure: !!at }; if (p === "dirname" && /^\$(0|\{BASH_SOURCE|\{0)/.test(a.at(-1)?.t || "")) return { l: this.here ? [this.here] : [], sure: !!this.here }; if (p === "dirname") return { l: this.fill(a.at(-1) || { t: "" }, at, deep + 1).l.map((t) => path.dirname(t)), sure: false };
     if (p === "git" && a.map((v) => v.t).join(" ") === "rev-parse --show-toplevel" && at) { for (let d = at; ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, ".git"))) return { l: [d], sure: true }; if (path.dirname(d) === d) return no; } }
     if (p === "mktemp" && a.every((v) => /^-[dqu]+$/.test(v.t))) return { l: [path.join(require("os").tmpdir(), "tmp.new")], sure: false }; if ((p === "which" || (p === "command" && /^-[vV]$/.test(a[0]?.t))) && a.length) return { l: [a.at(-1).t], sure: true };
-    if (PASS.test(p)) { const f = a.filter((v) => !/^-./.test(v.t)).flatMap((v) => this.fill(v, at, deep + 1).l).flatMap((t) => (/^(\/dev\/(stdin|fd\/\d+)|-)$/.test(t) ? [] : [this.get(path.resolve(at || "/", expand(t)))])).filter((t) => t != null), l = [...docs, ...(from?.l || []), ...f]; return { l, sure: !!l.length && p === "cat" && from?.sure !== false, hidden: was, own: !f.length && !!(from?.own || from?.sure) }; }
+    if (PASS.test(p)) { const f = a.filter((v) => !/^-./.test(v.t)).flatMap((v) => this.fill(v, at, deep + 1).l).flatMap((t) => (/^(\/dev\/(stdin|fd\/\d+)|-)$/.test(t) ? [] : [this.get(follow(at || "/", expand(t)))])).filter((t) => t != null), l = [...docs, ...(from?.l || []), ...f]; return { l, sure: !!l.length && p === "cat" && from?.sure !== false, hidden: was, own: !f.length && !!(from?.own || from?.sure) }; }
     if (HIDES.test(p)) return { l: [...docs, ...(from?.l || [])], sure: false, hidden: `${was || ""} ${p}` }; return { l: docs, sure: false, hidden: was };        // (hidden: the names of the programs that did it)
   }
   /** What a file holds: what this command wrote there, else what is on the disk. */
@@ -152,7 +152,7 @@ class Reader {
       for (const v of x.w.slice(0, n)) if (VAR.test(v.t)) set(v); if (OWN.has(p)) for (const v of x.w.slice(n + 1)) { if (p === "alias" && /^[^=\s]+=/.test(v.t)) this.alias.set(v.t.slice(0, v.t.indexOf("=")), v.t.slice(v.t.indexOf("=") + 1)); else if (VAR.test(v.t)) set(v); }
       if ((p === "for" || p === "select") && x.w[n + 2]?.t === "in") for (const v of x.w.slice(n + 3)) this.learn(x.w[n + 1].t, this.fill(v, at, deep + 1).l.flatMap((t) => t.split(/\s+/))); if (/^(read|mapfile|readarray|getopts|printf)$/.test(p)) for (const v of x.w.slice(n + 1)) if (/^[A-Za-z_]\w*$/.test(v.t) && (p !== "printf" || x.w[n + 1].t === "-v")) this.learn(v.t, p !== "read" || !x.redir.some((r) => r.op === "<<<") ? ["$"] : x.redir.filter((r) => r.op === "<<<").flatMap((r) => this.fill(r.to, at, deep + 1).l.flatMap((t) => [t, ...t.split(/\s+/)]))); }
   }
-  to(w, at, deep) { const v = w.slice(1).find((v) => !/^-[LPe]+$/.test(v.t) && v.t !== "--"); if (!v) return expand("~"); const f = this.fill(v, at, deep + 1); if (!f.sure || f.l.length !== 1 || f.l[0] === "-" || (at === null && !path.isAbsolute(expand(f.l[0])))) return null; return path.resolve(at || "/", expand(f.l[0])); }
+  to(w, at, deep) { const v = w.slice(1).find((v) => !/^-[LPe]+$/.test(v.t) && v.t !== "--"); if (!v) return expand("~"); const f = this.fill(v, at, deep + 1); if (!f.sure || f.l.length !== 1 || f.l[0] === "-" || (at === null && !path.isAbsolute(expand(f.l[0])))) return null; return (w.some((v) => /^-\w*P/.test(v.t)) ? follow : path.resolve)(at || "/", expand(f.l[0])); }
 
   *walk(cmd, at, deep, more = {}) {
     if (deep > 9 || ++this.n > 1500) { if (!this.over) { this.over = true; yield { w: [], at: null, sure: false, bad: true, text: `${cmd}\n${this.full}` }; } return; }
@@ -167,14 +167,14 @@ class Reader {
       if (w.length) yield* this.one(w, x, at, deep, inp, more, true);
       if (p === "cd" || p === "pushd") at = this.to(w, at, 0); else if (p === "popd") at = null; const o = x.w[0]?.t === "}" && sum.length ? all() : !x.w.length && from ? from : this.prints(x, w, p, at, from, 1);
       for (const r of x.redir) if (/>/.test(r.op) && r.op !== ">&") for (const t of this.fill(r.to, at).l) this.keep(t, at, o); if (p === "tee") for (const v of w.slice(1)) if (!/^-/.test(v.t)) for (const t of this.fill(v, at).l) this.keep(t, at, o);
-      if (/^(cp|mv|ln|install)$/.test(p) && this.files) { const l = w.slice(1).filter((v) => !/^-./.test(v.t)).map((v) => this.fill(v, at).l[0]); if (l.length > 1) { const a = this.get(path.resolve(at || "/", expand(l[0]))), b = path.resolve(at || "/", expand(l.at(-1))); if (a != null) for (const f of [b, path.join(b, path.basename(l[0]))]) this.wrote.set(f, [a]); } }
+      if (/^(cp|mv|ln|install)$/.test(p) && this.files) { const l = w.slice(1).filter((v) => !/^-./.test(v.t)).map((v) => this.fill(v, at).l[0]); if (l.length > 1) { const a = this.get(follow(at || "/", expand(l[0]))), b = follow(at || "/", expand(l.at(-1))); if (a != null) for (const f of [b, path.join(b, path.basename(l[0]))]) this.wrote.set(f, [a]); } }
       next(x.end[0] !== "|" && /^(true|:|cd|)$/.test(p) && x.w.length && x.w[0].t !== "}" ? null : o, x.end);
     }
     if (bad) yield { w: words, at: null, sure: false, bad, text: String(cmd), ...more };
   }
-  keep(t, at, o) { const f = path.resolve(at || "/", expand(t)); if (/^\/dev\//.test(f)) return; this.wrote.set(f, [...(this.wrote.get(f) || []), ...o.l]); if (o.hidden) (this.dark ||= new Map()).set(f, o.hidden); else if (!o.sure) (this.dim ||= new Set()).add(f); }
+  keep(t, at, o) { const f = follow(at || "/", expand(t)); if (/^\/dev\//.test(f)) return; this.wrote.set(f, [...(this.wrote.get(f) || []), ...o.l]); if (o.hidden) (this.dark ||= new Map()).set(f, o.hidden); else if (!o.sure) (this.dim ||= new Set()).add(f); }
   /** What stands in a <(…) or a file that a command reads as its input. */
-  input(v, at) { if (/^</.test(v.t) && v.subs.length) return v.subs.flatMap((s) => this.said(s, at, 1).l); return this.fill(v, at).l.flatMap((t) => { const g = this.get(path.resolve(at || "/", expand(t))); return g == null ? [] : [g]; }); }
+  input(v, at) { if (/^</.test(v.t) && v.subs.length) return v.subs.flatMap((s) => this.said(s, at, 1).l); return this.fill(v, at).l.flatMap((t) => { const g = this.get(follow(at || "/", expand(t))); return g == null ? [] : [g]; }); }
 
   /** Everything this one command starts. */
   *one(w, x, at, deep, inp, more, sure) {
@@ -242,7 +242,7 @@ class Reader {
     }
     if (RUNNER.test(p)) return void (yield* this.sources(p, a, at, deep, more));
     if (BUILD.test(p)) return void (yield* this.build(p, a, at, deep, more, inp));
-    if (this.files && /[\\/]/.test(w[0].t)) { const f = path.resolve(at || "/", expand(w[0].t)); let r = f; try { r = fs.realpathSync(f); } catch { /* not there (yet) */ } if (base(r) !== p) { const s = [{ t: r, raw: false, subs: [], at: [] }, ...a]; yield { w: s, at, sure, cmd: x, ...more }; if (SHELL.test(base(r)) || F.CODE.test(base(r)) || base(r) === "git") return void (yield* this.one(s, x, at, deep + 1, inp, more, sure)); } if (at !== null || path.isAbsolute(expand(w[0].t))) { if (!F.SYSTEM.test(r) || this.wrote.has(f)) yield* this.file(w[0], "", at, deep, more, inp); } }
+    if (this.files && /[\\/]/.test(w[0].t)) { const f = follow(at || "/", expand(w[0].t)); let r = f; try { r = fs.realpathSync(f); } catch { /* not there (yet) */ } if (base(r) !== p) { const s = [{ t: r, raw: false, subs: [], at: [] }, ...a]; yield { w: s, at, sure, cmd: x, ...more }; if (SHELL.test(base(r)) || F.CODE.test(base(r)) || base(r) === "git") return void (yield* this.one(s, x, at, deep + 1, inp, more, sure)); } if (at !== null || path.isAbsolute(expand(w[0].t))) { if (!F.SYSTEM.test(r) || this.wrote.has(f)) yield* this.file(w[0], "", at, deep, more, inp); } }
   }
   /** What a tool gives to the shell inside it (inner.js): by its words, its files and what comes in. */
   *inner(o, a, at, deep, more, inp) {
@@ -251,7 +251,7 @@ class Reader {
       const [k, rest = ""] = cut(t), c = o.opt?.exec(t); if (c) said.push(...(c[1] ?? c[2] ? [c[1] ?? c[2]] : a[i + 1] ? this.fill(a[i + 1], at).l.map((x) => x.replace(/^exec=/, "")) : [])); if (o.file && (o.file.test(a[i - 1]?.t) || o.file.test(k))) files.push(o.file.test(k) ? rest : t); if (o.sh) said.push(o.sh(t), o.sh(rest));
     }
     const s = said.filter(Boolean).join("\n"); if (s) yield* this.walk(s, at, deep + 1, more); if (!o.sh) return;
-    let fed = !!o.fed?.(a.map((v) => v.t)); for (const t of files) { fed ||= /^(-|\/dev\/(stdin|fd\/0))$/.test(t); const f = at === null && !path.isAbsolute(expand(t)) ? null : path.resolve(at || "/", expand(t)), x = f && o.sh(this.get(f) || "", path.dirname(f)); if (f && DECODES.test(this.dark?.get(f) || "")) yield dark(); if (x) yield* this.walk(x, at, deep + 1, { ...more, file: f }); }
+    let fed = !!o.fed?.(a.map((v) => v.t)); for (const t of files) { fed ||= /^(-|\/dev\/(stdin|fd\/0))$/.test(t); const f = at === null && !path.isAbsolute(expand(t)) ? null : follow(at || "/", expand(t)), x = f && o.sh(this.get(f) || "", path.dirname(f)); if (f && DECODES.test(this.dark?.get(f) || "")) yield dark(); if (x) yield* this.walk(x, at, deep + 1, { ...more, file: f }); }
     if (!fed) return; if (DECODES.test(inp.hidden || "")) yield dark(); for (const t of inp.l) { const x = o.sh(t); if (x) yield* this.walk(x, at, deep + 1, more); }
   }
   /** A table for cron: of every line the command behind its time (in his home, when a file it names lies there). Nothing of this chat goes with it. What can't be read is said (table). */
@@ -260,7 +260,7 @@ class Reader {
     const lost = () => ({ w: [], at, sure: false, table: true, text: this.full, ...more }); let l = inp.l;
     if (!f || f.t === "-") { if (inp.hidden || (!inp.own && (!inp.sure || !l.length))) yield lost(); }
     else if (/^</.test(f.t) && f.subs.length) { l = []; for (const s of f.subs) { const o = this.said(s, at, 1); l.push(...o.l); if (o.hidden || !o.sure) yield lost(); } }
-    else { const n = this.fill(f, at); l = []; if (!n.sure) yield lost(); else for (const t of n.l) { const g = at === null && !path.isAbsolute(expand(t)) ? null : path.resolve(at || "/", expand(t)), s = g && this.get(g); if (s == null || this.dark?.has(g) || this.dim?.has(g)) yield lost(); if (s) l.push(s); } }
+    else { const n = this.fill(f, at); l = []; if (!n.sure) yield lost(); else for (const t of n.l) { const g = at === null && !path.isAbsolute(expand(t)) ? null : follow(at || "/", expand(t)), s = g && this.get(g); if (s == null || this.dark?.has(g) || this.dim?.has(g)) yield lost(); if (s) l.push(s); } }
     for (const t of new Set(l.flatMap((t) => t.split("\n")))) if (/\S/.test(t) && !/^\s*(#|[A-Za-z_]\w*\s*=)/.test(t)) { const c = t.replace(/^\s*(?:@\w+|(?:\S+\s+){5})/, ""), h = expand("~"); yield* this.walk(c, c.split(/[\s"']+/).some((y) => /^\w[^:]*[./]|^\.\//.test(y) && this.get(path.join(h, y)) != null) ? h : at, deep + 1, more); }
   }
   /** systemctl start x: what a unit of his own, or of this computer's /etc, starts. (Those of the system's packages are the system's.) */
@@ -275,8 +275,8 @@ class Reader {
     if (/^</.test(v.t) && v.subs.length) { for (const s of v.subs) { const o = this.said(s, at, 1); if (o.hidden) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more }; else if (!o.sure) yield lost(this.full); for (const t of o.l) got.push([`<(${s})`, t]); } }
     else for (const t of this.fill(v, at).l.flatMap((t) => (/[*?[]/.test(t) ? (/[$`]/.test(v.t) ? [] : match(t, at)) : [t]))) {
       if (/^(-|\/dev\/(stdin|fd\/\d+))$/.test(t)) { for (const s of inp?.l || []) got.push(["-", s]); if (inp?.hidden) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more }; continue; } if (at === null && !path.isAbsolute(expand(t))) { yield lost(this.full); continue; }
-      const f = path.resolve(at || "/", expand(t)); if ((F.SYSTEM.test(f) || ((v.raw || v.made) && /(\.(md|ya?ml|json|lock|html|css|svg|xml|toml|patch)|[\\/]\.[\w-]+)$/i.test(f))) && !this.wrote.has(f)) continue; const s = this.get(f); if (this.dark?.has(f)) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more }; if (this.dim?.has(f)) yield lost(this.full); if (s != null) { got.push([f, s]); continue; }
-      const again = `gone ${!!more.file} ${!!more.unseen} ${!!more.away} ${f}`; if (this.seen.has(again)) continue; this.seen.add(again); yield lost(this.full); if (by === "sh" || !by) for (const x of read(this.full).list) for (const y of x.w || []) if (/[./]/.test(y.t) && !y.raw && at) { const s2 = F.text(path.resolve(at, expand(y.t))); if (s2) yield lost(s2); }        // it comes from somewhere: a copy, an archive
+      const f = follow(at || "/", expand(t)); if ((F.SYSTEM.test(f) || ((v.raw || v.made) && /(\.(md|ya?ml|json|lock|html|css|svg|xml|toml|patch)|[\\/]\.[\w-]+)$/i.test(f))) && !this.wrote.has(f)) continue; const s = this.get(f); if (this.dark?.has(f)) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more }; if (this.dim?.has(f)) yield lost(this.full); if (s != null) { got.push([f, s]); continue; }
+      const again = `gone ${!!more.file} ${!!more.unseen} ${!!more.away} ${f}`; if (this.seen.has(again)) continue; this.seen.add(again); yield lost(this.full); if (by === "sh" || !by) for (const x of read(this.full).list) for (const y of x.w || []) if (/[./]/.test(y.t) && !y.raw && at) { const s2 = F.text(follow(at, expand(y.t))); if (s2) yield lost(s2); }        // it comes from somewhere: a copy, an archive
     }
     if (this.fill(v, at).sure === false && !v.subs.length && !got.length) yield lost(this.full);
     for (const [f, s] of got) {
@@ -299,18 +299,18 @@ class Reader {
     const dirs = p === "go" && /^(run|test|build)$/.test(a[0]?.t) ? a.slice(1).filter((v) => /^\.{0,2}\//.test(v.t) || v.t === ".").map((v) => v.t.replace(/\.\.\.$/, "")) : p === "cargo" && /^(run|r|test|t|bench)$/.test(a[0]?.t) ? ["src"] : []; for (const d of dirs) for (const f of match(path.join(d, p === "go" ? "*.go" : "*.rs"), at)) yield* this.file(one(f), "code", at, deep, more);
   }
   *tests(p, given, at, deep, more) {
-    const py = /^(py|coverage)/.test(p), is = py ? /^(?:test_.*|.*_test|conftest)\.py$/ : /[._-](?:test|spec)\.[cm]?[jt]sx?$/, l = []; let dirs = given.map((t) => path.resolve(at, expand(t))).filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } }); if (!dirs.length) { if (given.some((t) => SOURCE.test(t.replace(/::.*$/, "")))) return; dirs = [at]; }
+    const py = /^(py|coverage)/.test(p), is = py ? /^(?:test_.*|.*_test|conftest)\.py$/ : /[._-](?:test|spec)\.[cm]?[jt]sx?$/, l = []; let dirs = given.map((t) => follow(at, expand(t))).filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } }); if (!dirs.length) { if (given.some((t) => SOURCE.test(t.replace(/::.*$/, "")))) return; dirs = [at]; }
     for (let n = 0; dirs.length && n < 200 && l.length < 60; n++) { const d = dirs.shift(); let own = []; try { own = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; } for (const e of own) { if (e.isDirectory()) { if (!/^(\.|node_modules$|venv$|dist$|build$|out$|__pycache__$|site-packages$|vendor$|target$)/.test(e.name)) dirs.push(path.join(d, e.name)); } else if (l.length < 60 && is.test(e.name)) l.push(path.join(d, e.name)); } }
     for (const f of l) yield* this.file({ t: f, raw: false, subs: [], at: [] }, "code", at, deep, { ...more, found: true });
   }
   /** make, just, npm and the others that keep their commands in a file. */
   *build(p, a, at, deep, more, inp) {
-    if (!this.files) return; const val = (v) => this.fill(v, at).l[0] ?? "", t = a.map(val); let dir = at; const go = (d) => { if (dir !== null || path.isAbsolute(expand(d))) dir = path.resolve(dir || "/", expand(d)); };
+    if (!this.files) return; const val = (v) => this.fill(v, at).l[0] ?? "", t = a.map(val); let dir = at; const go = (d) => { if (dir !== null || path.isAbsolute(expand(d))) dir = follow(dir || "/", expand(d)); };
     if (/^(g?make|bmake|just)$/.test(p)) {
       const f = [], evals = [], want = [], given = {}; for (let i = 0; i < t.length; i++) { const m = /^(?:-C|--directory=?|-f|--file=?|--makefile=?|--justfile=?|--working-directory=?)/.exec(t[i]); if (m) { const v = t[i].slice(m[0].length) || t[++i] || ""; if (/C|dir/.test(m[0])) go(v); else f.push(a[i].subs.length ? this.input(a[i], at).join("\n") : v === "-" || v === "/dev/stdin" ? inp.l.join("\n") : { v }); } else if (/^--eval(=|$)/.test(t[i])) evals.push(t[i].slice(7) || t[++i] || ""); else if (VAR.test(t[i])) given[t[i].slice(0, t[i].indexOf("="))] = t[i].slice(t[i].indexOf("=") + 1); else if (/^-[jloIW]$/.test(t[i])) i++; else if (!/^-/.test(t[i])) want.push(t[i]); }
       if (dir === null) return void (yield { w: [], at, sure: false, opaque: true, text: this.full, ...more }); const own = p === "just" ? ["justfile", "Justfile", ".justfile"] : ["GNUmakefile", "makefile", "Makefile"], l = [...(f.length ? f : own.map((n) => ({ v: n }))), ...evals]; let any = false;
       if (inp.hidden && f.some((y) => typeof y === "string")) yield { w: [], at, sure: false, hidden: true, text: this.full, ...more };
-      for (const y of l) { const s = typeof y === "string" ? y : this.get(path.resolve(dir, expand(y.v))); if (s == null || (any && !f.length && typeof y !== "string")) continue; any = true; if (this.seen.has(`${dir} ${want} ${s.length}`)) continue; this.seen.add(`${dir} ${want} ${s.length}`); for (const c of p === "just" ? s.split("\n").filter((r) => /^\s/.test(r)).map((r) => r.trim().replace(/^[@-]+/, "")) : F.make(s, want, given, (n) => this.get(path.resolve(dir, n)))) if (c) yield* this.walk(c, dir, deep + 1, { ...more, file: "make" }); }
+      for (const y of l) { const s = typeof y === "string" ? y : this.get(follow(dir, expand(y.v))); if (s == null || (any && !f.length && typeof y !== "string")) continue; any = true; if (this.seen.has(`${dir} ${want} ${s.length}`)) continue; this.seen.add(`${dir} ${want} ${s.length}`); for (const c of p === "just" ? s.split("\n").filter((r) => /^\s/.test(r)).map((r) => r.trim().replace(/^[@-]+/, "")) : F.make(s, want, given, (n) => this.get(path.resolve(dir, n)))) if (c) yield* this.walk(c, dir, deep + 1, { ...more, file: "make" }); }
       if (!any && f.length) yield { w: [], at, sure: false, opaque: true, text: this.full, ...more }; return;
     }
     const l = []; for (let i = 0; i < t.length; i++) { const m = /^(?:--prefix|--cwd|--dir|-C)(=|$)/.exec(t[i]); if (m) go(m[1] ? t[i].slice(m[0].length) : t[++i] || "."); else if (/^(-w|--workspace|--filter|-F)$/.test(t[i])) i++; else if (t[i] === "--") break; else if (!/^-/.test(t[i])) l.push(t[i]); }

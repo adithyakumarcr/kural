@@ -38,9 +38,11 @@ export function startLift() {
   });
 }
 /** `zoom` above the element (the text size, App.vue). Chromium with currentCSSZoom already counts it in the rects; ours doesn't. */
-const zoomOf = (el) => { if ("currentCSSZoom" in el) return 1; let z = 1; for (let n = el; n; n = n.parentElement) z *= +getComputedStyle(n).zoom || 1; return z; };
+export const zoomOf = (el) => { if ("currentCSSZoom" in el) return 1; let z = 1; for (let n = el; n; n = n.parentElement) z *= +getComputedStyle(n).zoom || 1; return z; };
 /** Where an element lies in the window, in the window's pixels: what a native view is placed by. The frame rounds, once it has counted the window's zoom: rounded here too, the view would be a line off. */
 export const rectOf = (el) => { const r = el.getBoundingClientRect(), z = zoomOf(el), n = (v) => Math.round(v * z * 100) / 100; return { x: n(r.left), y: n(r.top), w: n(r.width), h: n(r.height) }; };
+/** The same as the browser would say it (left, top, right, bottom), not rounded: what the mouse and the window's size are compared with. A bare getBoundingClientRect is wrong for that at every text size but 13. */
+export const inWin = (el) => { const r = el.getBoundingClientRect(), z = zoomOf(el); return { left: r.left * z, top: r.top * z, right: r.right * z, bottom: r.bottom * z, width: r.width * z, height: r.height * z }; };
 /** Calls f(rect) whenever the element moves or changes its size, also while the window is resized or the text size changes. */
 export function follow(el, f) {
   let last = "", frame = 0;

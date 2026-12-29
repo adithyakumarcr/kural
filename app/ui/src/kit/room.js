@@ -1,7 +1,8 @@
 // How much room a menu has over and under the thing it belongs to: in the window, and in whatever cuts off what hangs out of it.
+import { zoomOf } from "../core/native.js";
 /** -> {over, under} in pixels, with a little air at the edge. */
 export function room(e) {
-  let top = 0, end = innerHeight; const r = e.getBoundingClientRect();
+  let top = 0, end = innerHeight / zoomOf(e); const r = e.getBoundingClientRect();
   for (let x = e.parentElement; x; x = x.parentElement) if (getComputedStyle(x).overflowY !== "visible") { const q = x.getBoundingClientRect(); top = Math.max(top, q.top); end = Math.min(end, q.bottom); }
   return { over: r.top - top - 8, under: end - r.bottom - 8 };
 }

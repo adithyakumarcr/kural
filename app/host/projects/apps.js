@@ -138,7 +138,7 @@ module.exports = (ctx, model) => {
     const port = url ? +(new URL(url).port || (url.startsWith("https") ? 443 : 80)) : 0;
     if (port && await listening(port)) { l.state = "crash"; l.note = `Something else already uses port ${port}.`; publish(); return {}; }
     add(`$ ${cmd}`);
-    const env = { ...process.env, PATH: await hisPath(), BROWSER: "none", NO_COLOR: "1", FORCE_COLOR: "0" };
+    const env = { PYTHONUNBUFFERED: "1" /* Python keeps its words back when nobody watches: "python3 -m http.server" said its address only at its end */, ...process.env, PATH: await hisPath(), BROWSER: "none", NO_COLOR: "1", FORCE_COLOR: "0" };
     for (const v of Object.keys(env)) if (/^(ELECTRON_|VSCODE_|KURAL_)/.test(v)) delete env[v];
     if (moved) env.PORT = String(moved.to);
     if (stopped || !mineStill()) return {};

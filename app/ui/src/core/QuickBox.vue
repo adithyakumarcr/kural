@@ -76,7 +76,7 @@ function commands() {
   return [
     ["New chat", "conversation start", async () => { A.go("chat"); await A.newChat(); S.focusBox++; }, none],
     ["Go to Chat", "page", () => A.go("chat")], ["Go to Code", "page editor", code, none], ...(BOARD ? [["Go to Board", "page status", () => A.go("board")]] : []),
-    ["Settings", "preferences options", () => A.settingsPage(S.settingsPage)], ["New project...", "open folder clone add", () => A.openFolder()],
+    ["Settings", "preferences options", () => A.settingsPage(S.settingsPage)], ["New project...", "open folder add", () => A.openFolder()], ["Clone a repository...", "git clone checkout download repo", () => { S.dialog = { name: "clone" }; }],
     ["Add folder to project...", "repository repo", () => A.addFolders(), none], ["Close project", "tab", () => A.closeProject(), none], ["Manage project...", "rename access trust repositories", () => A.go("project"), none],
     ["Rules of this project", "rule always never instructions prompt cursor claude.md agents.md", () => toRules(), none],
     ["Fork this chat", "copy branch duplicate", () => A.fork(c), !c?.id], [c?.id && S.chats[c.id]?.pinned ? "Unpin this chat" : "Pin this chat", "keep top", () => A.pinChat(c.id), !c?.id],
@@ -109,7 +109,7 @@ const rows = computed(() => {
   if (!line) {
     for (const r of SETTINGS) add(settingRow(r), score(s, r.row, `${r.group} ${r.words}`), "Setting");
     const titles = new Set(); for (const c of chatList()) { const p = score(s, c.title); if (p) { titles.add(c.id); add(chatRow(c, said.value.find((h) => h.id === c.id)?.line), p - (c.project === S.projectId ? 1 : 6), "Chat"); } }
-    for (const h of said.value) if (!titles.has(h.id)) add(chatRow({ ...h, ...S.chats[h.id] }, h.line), (h.project === S.projectId ? 46 : 36) + (h.line.toLowerCase().includes(s.toLowerCase()) ? 10 : 0), "Chat");
+    for (const h of said.value) if (!titles.has(h.id)) add(chatRow({ ...h, ...S.chats[h.id] }, h.line), (h.project === S.projectId ? 46 : 45 /* his very words, said in a chat, stand before "Ask Kural" from every project (fits) */) + (h.line.toLowerCase().includes(s.toLowerCase()) ? 10 : 0), "Chat");
     for (const p of S.projects) if (!p.off) add(projectRow(p), score(s, p.name) - 2, "Project");
     for (const c of commands()) add(c, score(s, c.t, c.words) - 1, "Command");
   }

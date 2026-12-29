@@ -77,6 +77,12 @@ test("the place that Ctrl F found stays in sight while the rest is drawn", async
   const ans = blocks(d).find((x) => /Answer 599/.test(x.textContent)); ans.all("p")[0].offsetTop = 250 + 40000 - 500 - at; ans.getBoundingClientRect = () => ({ top: -900 }); d.el.all(".scol")[0].querySelectorAll = () => [ans]; const i = d.el.all("input")[0]; i.value = "Answer 599"; i.fire("input"); await nextTick(); assert.equal(b.scrollTop, 39500); b.scrollHeight = 50000; for (const f of [...sizes]) f(); assert.equal(b.scrollTop, 49500, "a place at the end: not back to the answer's first line"); d.end();
 });
 
+test("he comes back to a place: lines above that change their height in the first moment don't move him, his own hand does", async () => {
+  const c = chat(5, { id: "c9" }), p = reactive({ c }), d = draw({ render: () => h(Stream, { c: p.c }) }, {}); await nextTick(); const b = box(d), lay = (high) => blocks(d).forEach((x, i) => Object.assign(x, { offsetTop: i * high, offsetHeight: high })), all = () => { for (const f of [...sizes]) f(); };
+  Object.assign(b, { clientHeight: 500, offsetHeight: 500, scrollHeight: 9000, scrollTop: 8500 }); lay(200); all(); b.fire("wheel", { type: "wheel" }); b.scrollTop = 830; b.fire("scroll");
+  p.c = chat(1, { id: "c8" }); await nextTick(); await nextTick(); p.c = c; await nextTick(); await nextTick(); lay(222); all(); assert.equal(b.scrollTop, 4 * 222 + 30, "the same line of the same block");
+  b.scrollTop = 700; b.fire("wheel", { type: "wheel" }); lay(230); all(); assert.equal(b.scrollTop, 700, "his hand"); d.end();
+});
 test("he presses Run and the card folds away: the chat still follows the end", async () => {
   const d = draw(Stream, { c: chat(5) }); await nextTick(); const b = box(d), by = (o, button) => { Object.assign(b, { clientHeight: 500, offsetHeight: 500, scrollHeight: 2000, scrollTop: 1500 }); b.fire("scroll"); b.fire(o.type, { ...o, target: { closest: () => (button ? {} : null) } }); Object.assign(b, { scrollHeight: 1960, scrollTop: 1400 }); b.fire("scroll"); b.scrollHeight = 2400; for (const f of [...sizes]) f(); return b.scrollTop; };
   assert.equal(by({ type: "pointerdown" }, true), 1900); assert.equal(by({ type: "keydown", key: "Enter" }, true), 1900); assert.equal(by({ type: "pointerdown" }, false), 1400, "with his hand on the bar he stays there"); d.end();

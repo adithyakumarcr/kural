@@ -2,7 +2,7 @@
 // programs AND of their options, every word a plain literal, every path inside the project and no secret file, links followed.
 // Whatever is not on the list is no plain read and goes the normal way: rather one card too many.
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
-const { within, expand, real, same } = require("./paths"), { read, starts, base, pattern } = require("./shell"), { isSecret } = require("../../core/secrets"), { gitSafe } = require("../process"), { gitExe } = require("../find");
+const { within, expand, follow, real, same } = require("./paths"), { read, starts, base, pattern } = require("./shell"), { isSecret } = require("../../core/secrets"), { gitSafe } = require("../process"), { gitExe } = require("../find");
 const NUM = /^[+-]?[\d,-]+[kKmMgGbB]?$/, TEXT = /^[^\0]*$/;
 /** f: letters without a value. v: letters with a value {letter: what it may be}. l: long options without a value. lv: with one, as --name=value. Written out in full: a shortened one is not on the list. */
 const O = (f = "", v = {}, l = "", lv = {}) => ({ f, v, l: new Set(l.split(" ").filter(Boolean)), lv }), COLOR = { color: /^(auto|never|always)$/ };
@@ -65,7 +65,7 @@ function test(w, ok) { return w.slice(1).every((x) => /^(-[fdesnzLrwx]|=|==|!=|!
 function working(at) { for (let d = real(at); ; d = path.dirname(d)) { const has = (n) => fs.existsSync(path.join(d, n)); if (path.basename(d) === ".git" || (has("HEAD") && has("objects") && has("refs"))) return false; if (has(".git")) return true; if (path.dirname(d) === d) return false; } }
 const ask = (at, args) => { try { return execFileSync(gitExe(), args, { cwd: at, env: { ...process.env, ...gitSafe(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" }, timeout: 2000, maxBuffer: 8 << 20, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString(); } catch { return null; } };
 /** git's own options that change nothing: --no-pager, -C folder. {i: where the command stands, at} */
-function before(w, at) { let i = 1; for (;;) { if (w[i]?.t === "--no-pager") i++; else if (w[i]?.t === "-C" && w[i + 1]) { at = path.resolve(at, expand(w[i + 1].t)); i += 2; } else return { i, at }; } }
+function before(w, at) { let i = 1; for (;;) { if (w[i]?.t === "--no-pager") i++; else if (w[i]?.t === "-C" && w[i + 1]) { at = follow(at, expand(w[i + 1].t)); i += 2; } else return { i, at }; } }
 const DRAWS = /^(-p|-s|-w|-b|-M|-U.*|--(stat.*|name-only|name-status|numstat|shortstat|summary|patch|no-patch|check|word-diff|minimal|unified.*|format.*|pretty.*|oneline|graph|(no-)?decorate.*|color.*|no-color|abbrev.*))$/;
 function git(w, ok, start, strange, lax) {
   const { i, at } = before(w, start), sub = w[i]?.t, g = Object.hasOwn(G, sub) ? G[sub] : null, rest = w.slice(i + 1); if (!g || !ok(at, true) || !working(at) || strange.some((d) => within(at, [d]))) return false; if (g.word) return rest.length === 1 && rest[0].t === g.word;
@@ -90,11 +90,11 @@ function leaves(opts) {
 /** One command, its words literal: does it only read? roots: where it may look. own: the project's folders. lax: files with passwords are no obstacle. */
 function reads(w, at, { roots, own = roots, strange, lax }) {
   const p = w[0].t, r = Object.hasOwn(P, p) ? P[p] : null; if (!r || p === "cd") return false; if (r.any) return true;
-  const ok = (t, names, from = at) => { const f = path.resolve(from, expand(t)); return t.length < 4000 && f !== path.parse(f).root && within(f, roots) && (names || lax || (!isSecret(t) && !secretAt(f, own))); };
+  const ok = (t, names, from = at) => { const f = follow(from, expand(t)); return t.length < 4000 && f !== path.parse(f).root && within(f, roots) && (names || lax || (!isSecret(t) && !secretAt(f, own))); };
   if (r.own) return !!r.own(w, ok, at, strange, lax);
   const a = options(w.slice(1), r.o, r.num, r.apart); if (!a || (r.need && !a.opts.some((t) => r.need.test(t)))) return false; if (r.files === "text") return true; let l = a.args; const on = letters(a.opts, r.o), quiet = (GREPS.test(p) || p === "rg") && ["l", "L", "c", "q"].some((c) => on.has(c)) && r.o.f.includes([...on].find((c) => "lLcq".includes(c)));       // only names, or a number
   if (r.files === "pattern" && !a.e) { if (!l.length || (r.first && !r.first(l[0].t))) return false; l = l.slice(1); } if (r.most !== undefined && l.length > r.most) return false; if (!l.every((y) => ok(y.t, r.names || quiet))) return false;
-  return lax || quiet || !((r.deep || ((GREPS.test(p) || p === "diff") && (on.has("r") || a.opts.includes("--recursive")))) && (l.length ? l.map((y) => path.resolve(at, expand(y.t))) : [at]).some((d) => holdsSecret(d, own, p === "rg" ? skips(w, hidden(a.opts), at) : p === "diff" ? () => false : leaves(a.opts))));
+  return lax || quiet || !((r.deep || ((GREPS.test(p) || p === "diff") && (on.has("r") || a.opts.includes("--recursive")))) && (l.length ? l.map((y) => follow(at, expand(y.t))) : [at]).some((d) => holdsSecret(d, own, p === "rg" ? skips(w, hidden(a.opts), at) : p === "diff" ? () => false : leaves(a.opts))));
 }
 const GREPS = /^[ef]?grep$/;
 /** rg looks into hidden files too: --hidden, "-.", or -u twice. */
@@ -138,14 +138,14 @@ function touches(cmd, { cwd, dir }) {
     // (a word may be one path with a space or a quote in it, or a text with paths in it: both are looked at)
     const names = (t) => {
       if (!t || t.length > 4000) return false; if (/[\s'"();]/.test(t) && [...new Set([...t.split(/[\s'"();=,]+/), ...[...t.matchAll(/(["'`])([^"'`\n]+)\1/g)].map((m) => m[2])])].some((x) => x && x !== t && (/[/\\]/.test(x) || same(x) === name) && names(x))) return true; if (/[$`]/.test(t)) return has(t);
-      if (at === null && !path.isAbsolute(expand(t))) return has(t) || /[*?[{]/.test(t); const f = path.resolve(at || "/", expand(t)); if (!/[*?[{]/.test(f)) return inside(f);
+      if (at === null && !path.isAbsolute(expand(t))) return has(t) || /[*?[{]/.test(t); const f = follow(at || "/", expand(t)); if (!/[*?[{]/.test(f)) return inside(f);
       const seg = f.split(path.sep); return [home, dir].some((d) => { const n = d.split(path.sep).length; return (seg.length >= n ? glob(seg.slice(0, n).join(path.sep)) : glob(f)).test(d); });
     };
     if (bad && text !== undefined) { if (same(text).includes(name)) return true; continue; }
     const out = (c?.redir || []).filter((r) => />/.test(r.op) && r.op !== ">&" && r.to.t !== "/dev/null").map((r) => r.to.t); if (out.some(names)) return true; if (!w.length || /^(cd|pushd|popd)$/.test(base(w[0].t)) || only(w)) continue; if (at === null || inside(at)) return true;
     const parts = [...new Set(w.slice(1).flatMap((x) => [x.t, ...(/^-\w./.test(x.t) ? [x.t.slice(2)] : []), ...(/[=:,]/.test(x.t) ? x.t.split(/[=:,]/) : [])]).filter(Boolean))]; if (parts.some(names)) return true;
     // a folder around it: "rm -rf ..", "find .. -delete", "make -C ..", and programs that go through everything where they run
-    const above = (p) => within(dir, [p]); if (parts.some((t) => /^\.{1,2}$|[/\\]|^~/.test(t) && !/[*?[{$`]/.test(t) && above(path.resolve(at, expand(t)))) || (above(at) && WIDE.test(base(w[0].t)))) return true;
+    const above = (p) => within(dir, [p]); if (parts.some((t) => /^\.{1,2}$|[/\\]|^~/.test(t) && !/[*?[{$`]/.test(t) && above(follow(at, expand(t)))) || (above(at) && WIDE.test(base(w[0].t)))) return true;
   }
   return false;
 }

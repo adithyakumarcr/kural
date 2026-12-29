@@ -4,7 +4,7 @@ window.kural = { frame: { on() {}, call: async () => ({}) } }; const later = set
 const { QuickBox, S, actions: A, nextTick, draw } = await page("core/QuickBox.vue"), wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const chat = { id: "c1", project: "p", title: "Seam", status: "idle", sub: "", at: 1, parent: "", mode: "agent", model: "" }, sent = []; let back, answers = {}, place = {};
 const state = () => JSON.parse(JSON.stringify({ ...STATE(), projects: [{ id: "p", name: "P", repos: [], folders: [] }], chats: { c1: chat }, place, apps: { p: [{ id: "web", repo: "p", cmd: "x", state: "off", out: [] }] } }));
-const host = { send: (m) => { sent.push([m.name, m.args]); const v = answers[m.name]; (typeof v === "number" ? (f) => setTimeout(f, v) : setTimeout)(() => back?.({ r: m.c, v: { ok: true, ...(m.name === "app.hello" ? { state: state() } : m.name === "chat.open" ? { chat: { ...chat, items: [], draft: { text: "", chips: [] } }, n: 0 } : m.name === "files.find" ? { list: ["src/seam.py"] } : m.name === "chat.find" ? { list: [] } : {}) } })); }, on: (f) => (back = f) };
+const host = { send: (m) => { sent.push([m.name, m.args]); const v = answers[m.name]; (typeof v === "number" ? (f) => setTimeout(f, v) : setTimeout)(() => back?.({ r: m.c, v: { ok: true, ...(m.name === "app.hello" ? { state: state() } : m.name === "chat.open" ? { chat: { ...chat, items: [], draft: { text: "", chips: [] } }, n: 0 } : m.name === "files.find" ? { list: ["src/seam.py"] } : m.name === "chat.find" ? { list: answers.said || [] } : {}) } })); }, on: (f) => (back = f) };
 
 test("the right side is there again after a start, in the chat it belonged to", async () => {
   place = { projectId: "p", chatId: "c1", page: "chat", right: "preview" }; A.boot(); A.call.use(host); for (let i = 0; i < 200 && !S.ready; i++) await wait(10); assert.equal(S.chatId, "c1"); assert.equal(S.right, "preview");
@@ -21,6 +21,13 @@ test("nothing is found: then the AI is asked, once; a question goes to it withou
 });
 test("typed on: the Return of before counts no more; closing forgets it, too", async () => {
   sent.length = 0; await typed("plasma"); const i = d.el.all("input")[0]; i.value = "plasma x"; i.fire("input"); await wait(80); hits({ done: true }); await wait(); assert.ok(S.quick); assert.ok(!at("search.ask")); S.quick = null; await nextTick(); await typed("plasma"); S.quick = null; await nextTick(); await wait(80); if (at("search.text")) hits({ done: true }); await wait(); assert.ok(!at("search.ask"));
+});
+test("words said in a chat of another project come before Ask Kural", async () => {
+  S.projects.push({ id: "q", name: "Q", repos: [], folders: [] }); S.chats.c7 = { ...chat, id: "c7", project: "q", title: "Bus" }; answers.said = [{ id: "c7", project: "q", line: "We take the marmalade protocol." }]; sent.length = 0;
+  S.quick = {}; await nextTick(); await nextTick(); const i = d.el.all("input")[0]; i.value = "marmalade protocol"; i.fire("input"); await wait(400); hits({ done: true }); await wait(); const t = d.el.textContent; assert.ok(t.indexOf("Bus") >= 0 && t.indexOf("Bus") < t.indexOf("Ask Kural")); delete answers.said; S.quick = null; await nextTick();
+});
+test("clone leads to the box for an address, not to the box for a folder", async () => {
+  answers = {}; await typed("clone"); await wait(80); hits({ done: true }); await wait(); assert.equal(S.dialog?.name, "clone"); S.dialog = null; S.quick = null; await nextTick();
 });
 test("the very name of a command is that command, however long; the preview is there", async () => {
   sent.length = 0; S.page = "chat"; await typed("show or hide the side bar of code"); await wait(60); assert.ok(!at("search.ask")); assert.equal(S.page, "code"); S.page = "chat"; S.right = null; await typed("preview"); await wait(60); assert.equal(S.right, "preview"); d.end();

@@ -1,6 +1,6 @@
 // The pages of the AIs, by chat (docs/2.0/browser.md). The host asks for them over a line of its own ({port: "browser"}); Kural's page only says which one stands at the right.
 //   host -> frame   {id, call, page, a}     frame -> host   {id, r} | {id, err}      and by itself   {ev: "held" | "hand" | "gone", ...}
-const { Page, bodyOf } = require("./page"), { Names } = require("./gate"), { Stop } = require("./drive"), { siteOf } = require("../../host/claude/policy/browser");
+const fs = require("fs"), path = require("path"), { Page, bodyOf } = require("./page"), { Names } = require("./gate"), { Stop } = require("./drive"), { siteOf } = require("../../host/claude/policy/browser");
 const CALLS = new Set(["open", "about", "look", "act", "snap", "close", "rest", "give", "release"]);
 
 module.exports = function pages(electron, frame, { emit, keys, openUrl, leave, log = () => {}, far = [], calm }) {
@@ -15,7 +15,8 @@ module.exports = function pages(electron, frame, { emit, keys, openUrl, leave, l
     ses.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (d, cb) => { const p = http.test(d.url) && d.resourceType !== "mainFrame" && whose(d); if (!p || !p.watched) return cb({}); p.gate.request({ method: d.method, url: d.url, body: bodyOf(d.uploadData), type: d.resourceType }).then((ok) => cb(ok ? {} : { cancel: true }), () => cb({ cancel: true })); });
     ses.webRequest.onCompleted({ urls: ["<all_urls>"] }, (d) => { if (d.statusCode >= 400) byId(d.webContentsId)?.err(`${d.method} ${d.url.slice(0, 200)}: ${d.statusCode}`); }); ses.webRequest.onErrorOccurred({ urls: ["<all_urls>"] }, (d) => { if (!/ABORTED|BLOCKED_BY_CLIENT/.test(d.error) && d.resourceType !== "mainFrame") byId(d.webContentsId)?.err(`${d.method} ${d.url.slice(0, 200)}: ${d.error.replace("net::", "")}`); });
   }
-  const x = { electron, frame, names, ui: (s) => emit("preview.state", s), emit, say, calm: still, openUrl, keys, leave, guard, downloads: () => app.getPath("downloads") }, page = (id) => { let p = all.get(id); if (!p) all.set(id, (p = new Page(id, x))); if (on === id) p.shown = true; return p; };
+  fs.rm(path.join(app.getPath("userData"), "held"), { recursive: true, force: true }, () => {});      // (of a Kural that was ended while a question waited)
+  const x = { electron, frame, names, ui: (s) => emit("preview.state", s), emit, say, calm: still, openUrl, keys, leave, guard, downloads: () => app.getPath("downloads"), held: () => path.join(app.getPath("userData"), "held") }, page = (id) => { let p = all.get(id); if (!p) all.set(id, (p = new Page(id, x))); if (on === id) p.shown = true; return p; };
   const drop = (id) => { const p = all.get(id); if (!p) return; p.close(); all.delete(id); };
   async function call({ id, call: name, page: who, a = {} }) {
     const back = (m) => line?.postMessage({ id, ...m }); try { if (!CALLS.has(name)) throw new Stop("Kural doesn't know that."); if (name === "close") { const p = all.get(who); if (a.idle && p?.shown) return back({ r: { shown: true } }); if (a.end) drop(who); else p?.close(); return back({ r: {} }); } if (name === "release") { all.get(who)?.gate.answer(a.id, a.ok); return back({ r: {} }); } if ((name === "rest" || name === "give" || name === "snap") && !all.has(who)) return back({ r: null }); const p = page(who), r = await (/^(open|look|act|about)$/.test(name) ? p.run1(name, a) : p[name](name === "snap" ? a.width : a)); back({ r: r ?? null }); }
