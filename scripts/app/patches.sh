@@ -38,6 +38,7 @@ write 0128-tip $V/workbench/services/decorations/browser/decorationsService.ts
 write 0130-less $V/platform/kural/common/gone.ts $V/platform/actions/common/actions.ts $V/platform/keybinding/common/keybindingsRegistry.ts $V/workbench/services/preferences/common/preferencesModels.ts $V/workbench/browser/parts/editor/editorParts.ts $V/platform/dialogs/electron-browser/dialog.ts $V/workbench/browser/parts/compositeBar.ts $V/workbench/browser/parts/paneCompositeBar.ts $V/workbench/browser/actions/workspaceActions.ts $V/workbench/browser/actions/developerActions.ts $V/workbench/contrib/files/browser/fileActions.contribution.ts $V/workbench/contrib/update/browser/update.contribution.ts
 write 0135-trust $V/workbench/services/workspaces/common/workspaceTrust.ts $V/workbench/contrib/workspace/browser/workspace.contribution.ts
 write 0140-ask $K/browser/find.ts $K/browser/media/find.css $V/workbench/contrib/search/browser/searchView.ts $V/workbench/contrib/search/browser/searchActionsBase.ts
+write 0145-terminal $V/workbench/services/suggest/browser/simpleCompletionModel.ts $V/workbench/contrib/terminalContrib/suggest/browser/terminalSuggestAddon.ts $V/workbench/contrib/terminalContrib/suggest/browser/terminal.suggest.contribution.ts
 sort -u "$T/listed" -o "$T/listed"; left="$(comm -23 "$T/changed" "$T/listed")"
 [ -z "$left" ] || { echo "In no patch, add them above:"; echo "$left"; exit 1; } >&2
 # the proof: these patches, one after the other on that state, give exactly this source

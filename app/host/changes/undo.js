@@ -108,7 +108,19 @@ module.exports = (ctx, store, L) => {
     }, click);
   }
   const first = { undo: (a) => L.first((c) => undo(a, c)), redo: (a) => L.first((c) => redo(a, c)) };
+  /** Plan: what this command changed in the code goes back (records: numbers), and only that. What Kural isn't sure of, or what somebody changed since, stays: he can undo
+   *  it himself. -> {back: [path], left: [{path, t}]} */
+  async function putBack(id, records) {
+    const k = B.book(id), back = [], left = [], list = k.recs.filter((r) => records.includes(r.r) && r.st === "open"), sure = [], say = (l, t) => { for (const r of l) left.push({ path: r.p, t }); };
+    // (every file still stands as the command left it: then the old bytes lose nobody's work, also where it moved lines of his to another file)
+    const still = async (r) => store.same(await store.snap(L.at(id, r.p)?.abs).catch(() => undefined), r.a); let all = true; for (const r of list) if (r.u && r.u !== "own") say([r], UNSURE[r.u](r.p)); else { sure.push(r); all &&= await still(r); }
+    const go = async (l) => { const r = await first.undo({ id, only: l.map((x) => x.r), force: all }); back.push(...r.files); left.push(...r.left); };
+    if (sure.length) try { await go(sure); } catch { for (const r of sure) if (r.st === "open") try { await go([r]); } catch (e) { say([r], e.message); } }
+    // folders it made for its files, when they are empty now
+    for (const r of sure) if (!r.b && r.st === "undone") { const x = L.at(id, r.p), fs = require("fs"); for (let d = x && path.dirname(x.abs); d && d.startsWith(x.dir + path.sep); d = path.dirname(d)) try { if (fs.statSync(d).birthtimeMs < r.at - 50) break; fs.rmdirSync(d); } catch { break; } }
+    return { back, left };
+  }
   const filesSince = async ({ chat, item }) => { const id = typeof chat === "string" ? chat : chat.id; await L.sift(id); return { files: L.numbers(B.book(id), pickOf(id, item, true)) }; };
   const undoSince = ({ chat, item, force }) => first.undo({ id: typeof chat === "string" ? chat : chat.id, item, force, since: true });
-  return { ...first, W, twice, filesSince, undoSince, work, writeAll, loses, UNSURE, plural };
+  return { ...first, putBack, W, twice, filesSince, undoSince, work, writeAll, loses, UNSURE, plural };
 };

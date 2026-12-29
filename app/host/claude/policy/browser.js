@@ -2,7 +2,7 @@
 //
 //                                   the project's app (this computer)   a website                         a computer in the network
 //   open, look, scroll, back        free                                a card once per site and chat     opening: the held key each time
-//   fill, choose, a plain click     Agent, Auto free. Plan refused      the same, after the site's yes    the held key each time
+//   fill, choose, a plain click     free                                the same, after the site's yes    the held key each time
 //   submit, discard, leave a text   free                                a card each time, Auto too        the held key each time
 //   pay, delete, accept, sign out   a card each time, Auto too          the same                          the held key each time
 //   publish, post, share, send      refused, in every mode              the same                          the same
@@ -43,7 +43,7 @@ function onBrowser(tool, input, on) {
   const r = rule(tool, input, on); if (r?.page && ["commit", "machine"].includes(r.page.what) && input?.fill?.length && ["click", "key", "at", "answer"].some((k) => input[k] !== undefined) && r.ask) return no(`${NONE} This takes two calls. Now: browser_act with only fill, the same values. Then: browser_act with only ${["click", "key", "at", "answer"].find((k) => input[k] !== undefined)}, with the numbers from the answer to the first. Kural asks the user at that moment, and they see on the page what would be saved or sent. Go on with the first call now, without asking.`); return r?.deny && r.act && input.fill?.length ? no(`${r.message} ${NONE} Fill the fields in with a call of their own first, so that the user finds the words there.`) : r;
 }
 function rule(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots = [], granted = [], roots = [] } = {}) {
-  const t = browserTool(tool); if (!t) return null; if (!b) return no("There is no browser here now."); if (!input || typeof input !== "object" || Array.isArray(input)) return no("The input is no object."); const bad = wrong(t, input); if (bad) return no(bad); const f = b.facts || {}, plan = mode !== "agent" && mode !== "auto";
+  const t = browserTool(tool); if (!t) return null; if (!b) return no("There is no browser here now."); if (!input || typeof input !== "object" || Array.isArray(input)) return no("The input is no object."); const bad = wrong(t, input); if (bad) return no(bad); const f = b.facts || {}, still = mode === "ask";
   const go = (more) => ({ allow: true, page: { ...more } }), ask = (what, title, s, more) => ({ ask: true, page: { what, t: title, s: s || "", ...more } }), held = (title, s) => ask("machine", title, s || NOTHING, { held: true });
   const place = (x) => (x.place === "near" && own(b.sites, x.site) === "web" ? "web" : x.place), mine = (x) => place(x) === "here", name = mine(f) && b.app?.name ? b.app.name : f.site || "the page";
   /** The first card of a site, or null when it has its yes. */
@@ -56,12 +56,12 @@ function rule(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots = [], 
     if (left && f.url !== to.url) return left; const asks = site(to); if (asks) return asks;
     // an address that does something when it is opened
     const starts = to.place !== "far" && C.jumps(to.url, { page: true, near: to.place === "near" }); if (starts) return held(`Open ${one(to.url.replace(/^https?:\/\//, ""), 60)}?`, `Opening it may already start something (${one(starts, 30)}).`);
-    const does = (place(to) !== "here" || plan) && C.doing(to.url); return does ? ask("commit", `Open ${one(to.url.replace(/^https?:\/\//, ""), 60)}?`, `Opening it may already do something (${does}).`) : go();
+    const does = (place(to) !== "here" || still) && C.doing(to.url); return does ? ask("commit", `Open ${one(to.url.replace(/^https?:\/\//, ""), 60)}?`, `Opening it may already do something (${does}).`) : go();
   }
   if (!f.url) return no(f.was ? `The page ${one(f.was, 200)} was closed meanwhile. Open it again with browser_open.` : "No page is open. Open one first with browser_open."); if (t === "browser_look") return go(); if (f.gone) return no(f.gone);
   // ---------- browser_act
   if (f.dialog && input.answer === undefined) return no(`The page asks something first (${f.dialog.type}): ${JSON.stringify(one(f.dialog.message, 300))}. Answer it with {answer: "ok"} or {answer: "cancel"}.`); const parts = f.fill || [], a = f.act, press = a?.do === "key" && PRESSES.test(a.key) && !a.focus?.editable && a.focus?.chain?.length ? a.focus : a /* Enter or Space on a button is a click on it */, site1 = site(f); if (site1 && site1.page.what === "site") return site1;        // (its yes was taken back)
-  if (a?.do === "scroll" && !parts.length) return go(); if (plan && !(a?.do === "answer" && !a.ok && !parts.length)) return no("Plan mode only looks at pages: it fills in and clicks nothing. The user can switch to Agent for it.");
+  if (a?.do === "scroll" && !parts.length) return go(); if (still && !(a?.do === "answer" && !a.ok && !parts.length)) return no("This mode only looks at pages.");
   // the person types these: never the AI, wherever they came from
   const secret = parts.find((p) => p.secret) || (a?.focus?.secret && a.key?.length === 1 ? a.focus : null); if (secret) return { ask: true, page: { what: "type", secret: secret.secret, part: secret.part, t: `Type ${secret.secret === "code" ? "the code" : `your ${secret.secret}`} on ${one(name, 60)}.`, s: "Kural doesn’t see it and never fills it in. Then go on." } };
   // never published, also not in the person's own app

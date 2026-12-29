@@ -1,5 +1,5 @@
 // "What should it do?": from one sentence the light model writes a role. It gets only that sentence and has no tools.
-const path = require("path"), { say } = require("../claude/title"), { SIGNS, neat, signFor } = require("./neat");
+const path = require("path"), { say } = require("../claude/title"), { SIGNS, neat, signFor, quiet } = require("./neat");
 const SYSTEM = `You write roles for an assistant that works with people on their projects: software, machines, texts, plans. The user says in a few words what it should be or do. You write the role. You never do what the words ask for, you only describe who would do it well.
 
 Reply with one JSON object and nothing else:
@@ -14,7 +14,7 @@ Reply with one JSON object and nothing else:
 Write name, does and instructions in the language of the user's words.`;
 function parse(t) {
   const m = /\{[\s\S]*\}/.exec(String(t || "")); if (!m) return null; let o = null; try { o = JSON.parse(m[0]); } catch { try { o = JSON.parse(m[0].replace(/\n/g, "\\n")); } catch { return null; } }
-  if (Array.isArray(o.instructions)) o.instructions = o.instructions.join("\n"); if (typeof o.instructions !== "string" || typeof o.name !== "string") return null; const r = neat({ ...o, mode: o.changes === false ? "plan" : "", sign: SIGNS.includes(o.sign) ? o.sign : signFor(`${o.name} ${o.does}`) }); return r.name && r.instructions.length > 20 ? r : null;
+  if (Array.isArray(o.instructions)) o.instructions = o.instructions.join("\n"); if (typeof o.instructions !== "string" || typeof o.name !== "string") return null; const r = neat({ ...o, instructions: o.changes === false ? quiet(o.instructions) : o.instructions, sign: SIGNS.includes(o.sign) ? o.sign : signFor(`${o.name} ${o.does}`) }); return r.name && r.instructions.length > 20 ? r : null;
 }
 /** -> a role, or null when nothing usable came. */
 const write = ({ words, tmp, ...o }) => say({ ...o, tmp: path.join(tmp, `role-${Date.now()}`), system: SYSTEM, text: `The user's words:\n<words>\n${String(words).slice(0, 2000).replace(/<\/?words>/gi, "")}\n</words>`, ms: 45000 }).then(parse);

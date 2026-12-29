@@ -1,11 +1,11 @@
-// "Shortcuts for messages": kept in <data>/shortcuts.json, the same for every AI. What a "/name" in a message means for the AI: ../claude/prompt.js.
+// "Shortcuts": kept in <data>/shortcuts.json, the same for every AI. What a "/name" in a message means for the AI: ../claude/prompt.js.
 // Only what he wrote himself is in here: no project can add or change one.
 // Those of Kural 1.x come over in one way (fromOld), whoever calls it: the import he starts, or, for people who brought their things over before
 // Kural 2 had shortcuts, by themselves at the first start (start()).
 const path = require("path"), files = require("../core/files"), core = require("./core"), old = require("../import/old"), { many, named } = require("../import/write");
 /** What came from 1.x by itself, in one line above the chat box: his shortcuts, and his preferences, which are roles here. */
 function lineOf(c) {
-  if (!c) return ""; const s = c.texts && many(c.texts, "1 shortcut for messages", "# shortcuts for messages"), r = c.roles && many(c.roles, "1 preference", "# preferences"), are = c.roles === 1 ? "is a role now." : "are roles now.";
+  if (!c) return ""; const s = c.texts && many(c.texts, "1 shortcut", "# shortcuts"), r = c.roles && many(c.roles, "1 preference", "# preferences"), are = c.roles === 1 ? "is a role now." : "are roles now.";
   return [s && r ? `${s} came over from Kural 1.3, and your ${r.replace(/^1 /, "")} ${are}` : s ? `${s} came over from Kural 1.3. Type / in a message.` : r ? `${r} of Kural 1.3 ${are}` : "", named(c.renamed), ...c.left].filter(Boolean).join(" ");
 }
 

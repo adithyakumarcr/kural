@@ -33,11 +33,16 @@ export const ACTIONS = {
   // chats
   "chat.new": { project: "s", mode: MODE + "?", draft: "o?", role: "s?" },   // -> {id}. role: "New chat as ..."
   "chat.open": { id: "s" },                                 // -> {chat, n}: with all items. n = number of its last event
-  "chat.set": { id: "s", set: "o" },                        // {title, folder, pinned, closed, seen, mode, model, draft: {text, chips, n}, device: a device's id or "", role: a role's id or "", commit: {msg: {repo: text}, branch}: what he began on the commit page}. n: the number of the host's last draft (dn) the page has seen; the newest wins
+  "chat.set": { id: "s", set: "o" },                        // {title, folder, pinned, closed, seen, mode, model, effort: low | medium | high | xhigh | max or one of ChatGPT's, ultra: Ultracode, draft: {text, chips, n}, device: a device's id or "", role: a role's id or "", commit: {msg: {repo: text}, branch}: what he began on the commit page}. n: the number of the host's last draft (dn) the page has seen; the newest wins
   "chat.send": { id: "s", text: "s", chips: "a?", by: "voice?", keep: "b?" },         // while it works: joins the running answer or waits in the queue
   "agents.stop": { chat: "s", agent: "s?" },                // chat: the one that leads. agent: the chat of one of them; without: all
   "agents.go": { chat: "s" },                               // Continue: all that were stopped or cut off
   "chat.queue": { id: "s", item: "s", text: "s?", chips: "a?" },         // change a waiting message. No text: take it out
+  // agents who talk with each other (claude/group.js): item "group" of the chat that leads them
+  "group.say": { chat: "s", item: "s", text: "s", to: "s?" },       // his words, next. to: the chat of one of them; an @name at the beginning says it too
+  "group.pause": { chat: "s", item: "s" },                  // the one who speaks finishes; nobody after them
+  "group.go": { chat: "s", item: "s" },                     // Go on: after a pause, a stop, or when it was done
+  "group.stop": { chat: "s", item: "s" },
   "chat.stop": { id: "s" },
   "chat.page": { id: "s" },                                 // "Go on" in the chat: the page they used belongs to the AI again (host/browser)
   "chat.stopCmd": { id: "s", item: "s" },                    // ends one command that runs on in the background, with everything it started
@@ -76,7 +81,7 @@ export const ACTIONS = {
 
   // roles: who answers in a chat, or what an agent is (host/roles). S.roles has all of them
   "role.look": {},                                          // reads the files of the projects again (.kural/roles/*.md)
-  "role.save": { id: "s?", role: "o" },                     // -> {id}. role: {name, sign, color, does, instructions, model?, effort?, mode?}. Without an id a new one
+  "role.save": { id: "s?", role: "o" },                     // -> {id}. role: {name, sign, color, does, instructions, model?}. Without an id a new one
   "role.delete": { id: "s" },                               // one of his own
   "role.putBack": { id: "s" },                              // Undo of that
   "role.hide": { id: "s", on: "b" },                        // one that came with Kural
@@ -145,13 +150,18 @@ export const ACTIONS = {
   "enhance.stop": { project: "s", chat: "s?" },
 
   // skills and connectors of Claude Code (host/skills). The files are the list, so nothing of it stands in the state: "skills" says when to ask again
-  "skills.list": { project: "s?" },                         // -> {list: [{id: its file, name, say, hint, from: own|project|plugin, repo?, plugin?, at: where, off?, hand: he may call it with "/", self: Claude may use it by itself, cmds?: commands it wants to start, twin?: one of his own has the name}], built: [the same, from: "built"], repos: [trusted folders], strange: a folder isn't trusted, so nothing of the project counts, home}
+  "skills.list": { project: "s?", look: "b?" },                  // -> {list: [{id: its file, name, say, hint, from: own|project|plugin, repo?, plugin?, at: where, off?, hand: he may call it with "/", self: Claude may use it by itself, cmds?: commands it wants to start, twin?: one of his own has the name}], built: [the same, from: "built"], repos: [trusted folders], strange: a folder isn't trusted, so nothing of the project counts, home}
   "skills.set": { name: "s", on: "b" },                     // in Kural only, for every chat and agent
   "skills.read": { project: "s?", id: "s" },                // -> {say, text}
   "skills.write": { t: "s" },                               // Kural writes one from a sentence -> {name, say, text}. Nothing is saved
   "skills.save": { project: "s?", repo: "s?", id: "s?", name: "s?", say: "s", text: "s" },      // id: changes that one. Else a new one, in the folder `repo` or for him -> {id}
   "skills.remove": { project: "s?", id: "s" },              // -> {undo}
   "skills.undo": { id: "s" },
+  // skills from other places (host/skills/bring.js). One in the list that came from there has src: {t: from, news?: there is something newer}; look: ask for that, once a day
+  "skills.shelf": { anew: "b?" },                           // -> {groups: [{t, l: [{name, say, at: owner/repo, dir, by}]}], old: today's look is due, t: why it failed}. anew: after the look
+  "skills.fetch": { project: "s?", at: "s?", dir: "s?", name: "s?", id: "s?" },      // at: owner/repo or an address; dir or name: that one of it. id: one he has, again. Nothing is added -> {got, t, web, more, repos: [trusted folders], mine?: [files of it he changed], list: [{dir, name, say, n: files, scripts, why: it can't be added, have: ["" his own | repo]}]}
+  "skills.peek": { project: "s?", got: "s", dir: "s", id: "s?" },      // one in full -> {name, say, text, files: [{n, size, script, news: new|changed|""}], out: left out, drops: hooks|allowed-tools, cmds, why}
+  "skills.add": { project: "s?", repo: "s?", got: "s", pick: "a", id: "s?" },        // pick: their dirs. repo: into this folder, else for him. id: in its place -> {names, ids} or {undo}
   "connectors.list": { project: "s?", look: "now|again?" }, // look: Claude Code is asked how they are -> {list: [{name, t: to read, what: runs or is contacted, from: own|project|plugin|claude, plugin?, file?, state: look|ok|login|wait: he signs in|bad|off|stop: switched off in Claude Code|none: Claude Code doesn't know it, "": nobody could say, tools?, why?}], busy, strange, t: why nobody could say}
   "connectors.set": { project: "s?", name: "s", on: "b" },
   "connectors.login": { project: "s?", name: "s" },         // -> {url}: his browser shows it. Claude Code gets the answer; "skills" {signed, ok} says when
@@ -171,7 +181,8 @@ export const ACTIONS = {
   "rules.set": { project: "s?", id: "s", set: "o" },        // {t, when, globs, about, on, who, repo, sum: of the text he saw} -> {id}: another one when it moved
   "rules.remove": { project: "s?", id: "s" }, "rules.back": { id: "s" },      // back: Undo
   "rules.seen": { project: "s", list: "a", use: "b" },      // new or changed ones he has read: [{id, sum}]. use false: turned off
-  "rules.answer": { chat: "s", item: "s", yes: "b" },       // "Keep this as a rule?"
+  "rules.order": { id: "s", to: "n" },                      // Kural Rules, those for every project: this one goes to that place
+  "rules.answer": { chat: "s", item: "s", yes: "b", who: "every|me?" },      // the card of a rule in a chat. who: all projects or this one, when it is a new one
 
   "claude.check": {},                                       // look again: installed, signed in, models
 
@@ -212,7 +223,7 @@ export const EVENTS = {
   "voice.do": { name: "chat|code|board|settings|project|back|theme|stop|changes|list|act|scroll|job|send|clear|new|key|off", args: "o?", r: "n?" },   // the page does it: the words he said mean this. ui/src/voice/does.js says what each one is. With r it answers "voice.done"
   "voice.speak": { say: "s", n: "n", pcm: "any", rate: "n", last: "b?", chat: "s?", t: "s?" },    // Int16Array mono: the next piece of what Kural says, t its words. A new `say` ends the old one
   "voice.quiet": { say: "s?" },                             // stop playing at once
-  "do": { name: "addFolder|devices|look|welcome|close|access", project: "s?", repo: "s?", access: "s?" },   // the page does it: chosen in a menu of Code. access: a folder without trust, the page asks first
+  "do": { name: "addFolder|removeFolder|devices|look|welcome|close|access", project: "s?", repo: "s?", access: "s?" },   // the page does it: chosen in a menu of Code. access: a folder without trust, the page asks first
   "code.open": { project: "s" },                            // show Code of this project (a file was opened there)
   "search.hits": { n: "n", hits: "a", done: "b?" },         // [{path, line, col, len, text, at}]: at = where the words are in text
   "search.answer": { n: "n", t: "s?", at: "s?", done: "b?", bad: "s?" },    // t: the answer so far, at: what it looks at, bad: why there is none
@@ -308,11 +319,12 @@ export const BRIDGE_UP = {
   "draft": { text: "s?", chips: "a?" },                     // "Add to chat": into the box of the project's chat. He sends it himself
   "focusChat": {},
   "review": { path: "s?" },
-  "do": { name: "addFolder|devices|look|welcome|close" },   // a menu of Code: goes on to the page as "do"
+  "do": { name: "addFolder|removeFolder|devices|look|welcome|close", dir: "s?" },   // a menu of Code: goes on to the page as "do". dir: the folder that is to leave the project
   "ai.edit": { a: "n", path: "s", text: "s", before: "s", after: "s", words: "s", say: "b?" },   // Ctrl K: -> "answer" {a, ok, v: {text}}. say: a question about the lines, v: {t}
   "ai.tab": { a: "n", path: "s", before: "s", after: "s", top: "s?", others: "a?", calm: "b?" }, // Tab completion (calm: he put the cursor there and types nothing): -> "answer" {a, ok, v: {text}}. No tools, no files, only what stands here; secret files never
   "access": { dir: "s", access: "edit|context|ask" },     // "Access" at a folder in the Explorer. A folder without trust is asked about on the page first
   "place": { a: "n", path: "s", key: "s?", what: "undo|keep", force: "b?" },   // his click at such a place, no key: the whole file. -> "answer" {a, ok, t}, then "marks" again. It can only take back lines Kural wrote (three-way, Redo works); keep only takes the colour away
+  "ai.line": { a: "n", line: "s", cwd: "s", shell: "s?", last: "a?", words: "b?" },   // the terminal: the rest of the line he types, or (words) the command for his plain words -> "answer" {a, ok, v: {text}}: the whole line, "" for none. Never one that may hold a password. last: his last commands there
   "ai.stop": { a: "n" },
   "ui.end": { a: "n" },                                     // this question of "ui" is over: nobody waits for its answer
   "ai.warm": { path: "s", before: "s", after: "s", top: "s?", others: "a?" },   // a code file is in front: the model on this computer reads it before the first key
@@ -331,7 +343,7 @@ export const BRIDGE_DOWN = {
   "marks": { files: "o" },                                  // what chats changed in the project, not committed yet, whole each time: {path: {add: [[from, to]], rem: [line], places: [{key, chat, from, to, old, two?}]}}
       // add, rem: for the margin. places: green (lines from..to; to < from: only gone ones) and red (old: the removed text) with Undo and Keep; kept ones and lines he changed himself are none. two: two chats changed it
   "access": { folders: "a" },                               // the sign at each folder in the Explorer: [{dir, access: edit|context|ask, trusted}]
-  "tab": { on: "b", by: "auto|local|claude", engine: "local|claude", local: "s" },   // Tab completion: on in Kural's Settings, who is chosen, who answers, and how the model on this computer is (ready|nomodel|stopped|missing|"")
+  "tab": { on: "b", term: "b?", by: "auto|local|claude", engine: "local|claude", local: "s" },   // Tab completion: on in Kural's Settings, who is chosen, who answers, and how the model on this computer is (ready|nomodel|stopped|missing|""). term: in the terminal, too
   "look": { mode: "dark|light", colors: "o", ui: "s", code: "s", size: "n", tint: "o?" },      // tint: {dark, light}, the colour of the project; none when it has none
   "shell": { name: "s", file: "s", args: "a", env: "o?", moves: "b" },      // a terminal that runs this program and nothing else: ssh to a device. moves: amber, with the sentence that something can move
   "terminal": { repo: "s", cmd: "s", run: "b" },
@@ -360,13 +372,13 @@ export const STATE = () => ({
   update: null,     // {state: ""|look|none|new|load|pass|close|bad, version: the new one, url: its page, can: Kural can install it itself, checked: when it last asked, t: a sentence (why not, what is new about it), got, total: bytes, say?: {n, t}: shown once, wherever he is}
                     // none: this is the newest. new: "Kural <version> is ready". pass: Ubuntu asks for the password. close: Kural closes now
   clone: null,      // {url, state: run|bad, pct, t}
-  prefs: { notify: "always", tab: true, updates: true },                   // notify: always (a chat he is not looking at) | away (only when the window is not in front) | off. tab: Tab completion; tabBy: auto|local|claude. updates: Kural looks once a day whether there is a new version
+  prefs: { notify: "always", tab: true, updates: true },                   // notify: always (a chat he is not looking at) | away (only when the window is not in front) | off. tab: Tab completion; tabBy: auto|local|claude. tabTerm: false = not in the terminal. updates: Kural looks once a day whether there is a new version
   tab: null,        // {engine: local|claude, local: ready|nomodel|stopped|missing|"", model, ask: the card is up, n: counts the offers he asked for, tried: the model last fetched, big: room for the larger model, job: null | {model, percent}, error, done: n}
   place: { projectId: "", chatId: "", page: "chat", right: null, wide: false },
-  claude: { state: "look", version: "", who: "", plan: "", models: [], t: "", had: false },     // state: look | ok | missing | old | out. had: it was signed in here before, and he didn’t sign out himself
+  claude: { state: "look", version: "", who: "", plan: "", models: [], more: [], t: "", had: false },     // models, more (older ones, "More models"): {id, name, s, efforts, usual} (efforts.mjs). state: look | ok | missing | old | out. had: it was signed in here before, and he didn’t sign out himself
   voice: { on: false, have: false, state: "off", load: 0, got: 0, total: 0, t: "", mic: "", name: "", speed: 1, names: [] },
                     // state: off | load (being fetched, load 0-100, got/total bytes) | start | ready | bad (t = why). names: [{id, t, about}] the voices to choose from. mic: "" = the system's
-  ais: {},          // codex, agy -> {state: look | missing | old | out | ok | bad, who, plan, version, t, limits: {session, week, month: {used, resets}}, full: null | {until}: its limit is used up, models: [{id: "codex:...", name, s}] a chat can run on (ChatGPT only), job: null | {what: add | in | out, t, cmd, lines, url, code, terminal, bad}}
+  ais: {},          // codex, agy -> {state: look | missing | old | out | ok | bad, who, plan, version, t, limits: {session, week, month: {used, resets}}, full: null | {until}: its limit is used up, models: [{id: "codex:...", name, s, efforts, usual}] a chat can run on (ChatGPT only), more: further ones its program lists, job: null | {what: add | in | out, t, cmd, lines, url, code, terminal, bad}}
   usage: null,      // {session: {used 0-100, resets}, week: {used, resets}}
   faults: [],       // {id, tone: grey|wait|bad, t, button?, chat?, project?, raw?: Claude's own words, until?: time, self?: it goes on by itself then, ai?: codex: only for chats that run on ChatGPT}
   notices: [],      // {id, t, at, chat?, project?}

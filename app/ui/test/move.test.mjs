@@ -10,8 +10,8 @@ const found = { have: true, version: "1.3.0", chats: 214, folders: ["a", "b", "c
 S.app = false; S.os = "ubuntu"; M.startMove();
 
 test("what was found, in numbers; what is here already isn't offered; what can't be read is said", () => {
-  assert.deepEqual(M.rowsOf(found).map((r) => r.t), ["214 chats of 5 projects", "4 settings and 1 keyboard shortcut", "1 extension", "1 computer"]); assert.equal(M.rowsOf(found)[0].s, "a, b, c and 2 more");
-  assert.equal(M.rowsOf({ ...found, texts: 3 })[1].t, "4 settings, 1 keyboard shortcut and 3 shortcuts for messages");
+  assert.deepEqual(M.rowsOf(found).map((r) => r.t), ["214 chats of 5 projects", "4 settings and 1 keyboard shortcut", "1 extension", "1 remote PC"]); assert.equal(M.rowsOf(found)[0].s, "a, b, c and 2 more");
+  assert.equal(M.rowsOf({ ...found, texts: 3 })[1].t, "4 settings, 1 keyboard shortcut and 3 shortcuts");
   assert.deepEqual(M.rowsOf({ ...found, done: 5, fresh: { chats: 3 }, folders: found.folders.map((x, n) => ({ ...x, fresh: n === 3 ? 3 : 0 })) }).map((r) => [r.t, r.s]), [["3 new chats of 1 project", "d"]], "only where the new ones are"); assert.deepEqual(M.rowsOf({ have: false }), []);
   assert.deepEqual(M.rowsOf({ ...found, chats: 0, folders: [], fresh: {}, unread: { chats: true, settings: true } }).map((r) => [r.id, r.off]), [["chats", true], ["settings", true]]);
   assert.equal(M.percent({ state: "run", all: ["chats", "settings"], what: "chats", n: 50, of: 100 }), 43, "chats take the time, so they take most of the bar"); assert.equal(M.percent({ state: "run", all: ["chats", "settings"], what: "settings", n: 0, of: 0 }), 86);
@@ -42,7 +42,7 @@ test("what came along by itself later is one line above the box, with the way th
 });
 test("a double click on Bring over or Try again doesn't press what stands there next", async () => {
   const d = draw(Dialogs, {}); S.dialog = { name: "move" }; S.import = { state: "later", page: true, found }; await wait(); const run = { state: "run", page: true, all: ["chats"], what: "chats", n: 0, of: 2, done: {} };
-  S.import = run; await nextTick(); button(d.el, "in the background").click(); assert.equal(S.dialog?.name, "move"); await sleep(550); S.import = { state: "done", page: false, all: ["chats", "settings"], done: { chats: 2, settings: 4, texts: 2 }, hands: [], left: [] }; await nextTick(); assert.match(d.el.textContent, /2 chats, 4 settings and keys and 2 shortcuts for messages\./);
+  S.import = run; await nextTick(); button(d.el, "in the background").click(); assert.equal(S.dialog?.name, "move"); await sleep(550); S.import = { state: "done", page: false, all: ["chats", "settings"], done: { chats: 2, settings: 4, texts: 2 }, hands: [], left: [] }; await nextTick(); assert.match(d.el.textContent, /2 chats, 4 settings and keys and 2 shortcuts\./);
   button(d.el, "Done").click(); assert.equal(S.dialog?.name, "move", "it was just done"); await sleep(550); button(d.el, "Show my projects").click(); await nextTick(); assert.deepEqual([S.dialog, S.page], [null, "welcome"]); await wait(); assert.deepEqual(last("import.do"), { what: "done" }); d.end();
 });
 test("once it is over the search box has nothing of 1.3 either, unless something new was written there", async () => {

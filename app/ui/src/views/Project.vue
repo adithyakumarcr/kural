@@ -1,9 +1,8 @@
 <script setup>
-// Manage project: its name, its repos and what Kural may do in them, its colour, clearing its chats, and the commands
-// that start its apps. Settings of Kural itself are in Settings.
+// Manage project: its name, its repos and what Kural may do in them, its colour and clearing its chats. Settings of Kural itself are in Settings.
 import { computed, ref, watch } from "vue"; import { S, project, repoName } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js"; import Menu from "../kit/Menu.vue"; import { TINT_NAMES, projectLines } from "../colors.js"; import { keep } from "./settings/focus.js";
 import "./settings/settings.css"; import Float from "./Float.vue"; import Rules from "./Rules.vue";
-const p = project, apps = computed(() => S.apps[S.projectId] || []), page = ref(null);
+const p = project, page = ref(null);
 const ACC = { edit: ["Can edit", "Kural may change it"], context: ["Context only", "Kural reads it, changes nothing"], ask: ["Ask first", "Kural asks before it changes something"] };
 const tints = computed(() => (S.look.mode, projectLines(A.theme()))), radio = (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...e.currentTarget.querySelectorAll("[role=radio]")], n = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; n.focus(); n.click(); };
 const set = (o) => A.setProject(p.value.id, o), name = (r) => r.name || r.id;
@@ -17,9 +16,6 @@ const addRepo = () => A.addFolders(p.value.id);
 const path = ref(""), typing = ref(false), addTyped = async () => { if (!path.value.trim() || twice(path.value.trim())) return; const r = await A.act("project.addRepo", { id: p.value.id, folder: path.value.trim() }); if (r.ok) { typing.value = false; path.value = ""; } };
 const there = ref(""), lost = computed(() => (p.value.repos?.some((r) => r.id === S.finding) ? S.finding : "")), find = async () => { if (await A.findRepo(p.value.id, lost.value, there.value.trim())) there.value = ""; };      // without the program there is no dialog of the system
 const rename = (e) => { const v = e.target.value.trim(); if (v && v !== p.value.name) set({ name: v }); else e.target.value = p.value.name; }, leave = (e) => { e.target.value = p.value.name; page.value?.focus({ preventScroll: true }); };
-const app = (a, k, e) => { const v = e.target.value.trim(); if (v !== (k === "url" ? a.at || "" : a[k])) A.act("app.set", { project: p.value.id, app: a.id, set: { [k]: v } }); };
-// every folder has its line, also one Kural knows no command of: this is the place to give it. at: the address he gave, not the one it runs on now
-const cmds = computed(() => (p.value.repos || []).filter((r) => !r.missing).flatMap((r) => [apps.value.find((a) => a.id === r.id) || { id: r.id, repo: r.id, cmd: "", at: "" }, ...apps.value.filter((a) => a.id.startsWith(r.id + "/"))]));
 // the chats of this project, to say how many would go
 const chats = computed(() => A.listed(S.projectId).length);
 const clear = () => (S.dialog = { name: "clear", project: p.value.id });
@@ -44,12 +40,10 @@ const counted = (l) => { const d = l.filter((f) => f.endsWith("/")).length, n = 
         <section aria-label="Colour of the project"><div class="set col"><span>Colour<small class="s3">The line on its tab, and its bar in Code</small></span><span class="tints" role="radiogroup" aria-label="Colour of the project" @keydown="radio"><button role="radio" :aria-checked="!p.tint" :tabindex="p.tint ? -1 : 0" :class="{ on: !p.tint }" title="No colour" aria-label="No colour" @click="set({ tint: 0 })"><i class="no" /></button><button v-for="(c, i) in tints" :key="i" role="radio" :aria-checked="p.tint === i + 1" :tabindex="p.tint === i + 1 ? 0 : -1" :class="{ on: p.tint === i + 1 }" :title="TINT_NAMES[i]" :aria-label="TINT_NAMES[i]" @click="set({ tint: i + 1 })"><i :style="{ background: c }" /></button></span></div></section>
         <section aria-label="Manage chats"><div class="h2r"><h2 class="h2">Manage chats</h2></div>
           <div class="set"><span>{{ chats }} {{ chats === 1 ? "chat" : "chats" }}<template v-if="p.folders.length">, {{ p.folders.length }} {{ p.folders.length === 1 ? "folder" : "folders" }}</template></span><button class="btn danger" :disabled="!chats && !p.folders.length" @click="clear">Clear chats</button></div></section>
-        <section v-if="cmds.length" aria-label="Commands"><div class="h2r"><h2 class="h2">Commands</h2></div>
-          <div v-for="a in cmds" :key="a.id" class="cmd"><span class="ell">{{ repoName(a.repo) }}</span><input :value="a.cmd" class="field mono" placeholder="Command that starts it" :aria-label="'Command that starts ' + repoName(a.repo)" spellcheck="false" @change="app(a, 'cmd', $event)" /><input :value="a.at" class="field mono" placeholder="Address (optional)" :aria-label="'Address of ' + repoName(a.repo)" spellcheck="false" @change="app(a, 'url', $event)" /></div></section>
       </template></div></div></section></Float>
 </template>
 <style scoped>
 .col{margin-top:24px}.col small{display:block;font-size:12px}.tints{display:flex;flex-wrap:wrap;justify-content:flex-end;margin-right:-6px}.tints button{width:28px;height:28px;border-radius:50%;display:grid;place-items:center}.tints i{width:16px;height:16px;border-radius:50%;border:1px solid var(--line2)}.tints .no{background:linear-gradient(135deg,transparent 46%,var(--t3) 46% 54%,transparent 54%)}.tints .on i{outline:2px solid var(--t1);outline-offset:2px}
 .body{flex:1;min-width:0;display:flex;flex-direction:column}.tt{margin-left:-7px}.tt input{font-size:16px;line-height:24px;font-weight:500;height:28px;padding:0 7px;border-radius:6px;width:100%;text-overflow:ellipsis;border:1px solid transparent;display:block}.tt input:hover{background:var(--hov)}.tt input:focus{background:var(--fill);border-color:var(--accent-focus);outline:none}
-.np{padding:12px 0}.set .end{gap:4px}.cmd{display:grid;grid-template-columns:120px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;min-height:44px}.nf{display:flex;gap:8px;margin-top:8px}@media (max-width:640px){.cmd{grid-template-columns:1fr}}.fst{margin-top:8px}.bin,.bin:hover{color:var(--bad)}
+.np{padding:12px 0}.set .end{gap:4px}.nf{display:flex;gap:8px;margin-top:8px}.fst{margin-top:8px}.bin,.bin:hover{color:var(--bad)}
 </style>

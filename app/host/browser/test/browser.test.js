@@ -15,9 +15,9 @@ test("a website is asked once, its yes holds for the chat; what sends is asked e
   let c = await m.k.card(); assert.equal(c.t, "Open wiki.example?"); assert.equal(c.page, "site"); await m.k.do("answer", { item: c.id, key: "yes" }); await until(() => m.denied().length, "the refusal"); assert.match(m.denied()[0], /publish|share/i);
   c = await until(() => m.k.items("ask").find((i) => !i.done), "the second card"); assert.match(c.t, /Click “Delete account” on wiki\.example\?/); assert.equal(c.buttons[0][0], "Click"); assert.equal(m.item().state, "waits"); await m.k.do("answer", { item: c.id, key: "no" }); await m.k.idle(); assert.equal(m.k.items("ask").length, 2); assert.equal(m.F.names().filter((n) => n === "act").length, 0); assert.deepEqual(m.k.c().web.sites, { "wiki.example": "yes" }); assert.equal(m.F.last("open").sites["wiki.example"], "yes");
 });
-test("no to a site: nothing is opened. Plan looks and doesn't press", async (t) => {
+test("no to a site: nothing is opened. Plan presses in his own app as Agent does", async (t) => {
   const m = await browser(t); m.k.send(`${m.use("browser_open", { url: WEB })};;say End`); const c = await m.k.card(); await m.k.do("answer", { item: c.id, key: "no" }); await m.k.idle(); assert.match(m.no()[0], /doesn't want wiki\.example opened/); assert.ok(!m.F.names().includes("open")); assert.equal(m.item(), undefined);
-  await m.k.do("set", { set: { mode: "plan" } }); await m.k.say([m.use("browser_open", { url: HERE }), m.use("browser_act", { click: 2 }), "say End"].join(";;")); assert.ok(m.F.names().includes("open")); assert.match(m.denied().at(-1), /Plan mode/);
+  await m.k.do("set", { set: { mode: "plan" } }); await m.k.say([m.use("browser_open", { url: HERE }), m.use("browser_act", { click: 2 }), "say End"].join(";;")); assert.ok(m.F.names().includes("open")); assert.ok(m.F.names().includes("act"));
 });
 test("a computer in the network: held each time, or he says it is only a website", async (t) => {
   const m = await browser(t); m.k.send([m.use("browser_open", { url: "http://192.168.1.50/" }), m.use("browser_act", { click: 3 }), "say End"].join(";;")); let c = await m.k.card(); assert.equal(c.what, "robot"); assert.equal(c.page, "near");
@@ -86,21 +86,20 @@ test("the token alone is worth nothing: a program that has it gets no page, by e
 test("a yes from another mode is none", async (t) => {
   const m = await browser(t); await m.k.say(`${m.use("browser_open", { url: HERE })};;say A`); const b = m.A.all[0], call = { tool: "browser_act", input: { click: 2 } }; m.k.send("count 40 20"); await until(() => m.k.c().status === "run"); assert.equal((await b.pre(call)).decision, "allow"); await m.k.do("set", { set: { mode: "plan" } }); assert.equal((await b.take("browser_act", { click: 2 })).isError, true); assert.ok(!m.F.names().includes("act")); await m.k.do("stop"); await m.k.idle();
 });
-test("what counts is the mode with its role and its voice: a yes of Auto is none after either, and neither presses more than it may", async (t) => {
+test("what counts is the mode and the voice, no role: a yes of Auto is none after a spoken message, which goes by the rules of Agent", async (t) => {
   const m = await browser(t, { mode: "auto" }); await m.k.say(`${m.use("browser_open", { url: HERE })};;say A`); const b = m.A.all[0], call = { tool: "browser_act", input: { click: 2 } }, take = () => b.take("browser_act", { click: 2 }); m.k.send("count 60 20"); await until(() => m.k.c().status === "run"); assert.equal(b.mode, "auto");
-  assert.equal((await b.pre(call)).decision, "allow"); await m.k.do("set", { set: { role: "explorer" } }); assert.equal(m.k.c().mode, "auto"); assert.equal(b.mode, "plan"); assert.equal((await take()).isError, true); assert.match((await b.pre(call)).reason, /Plan mode/); await m.k.do("set", { set: { role: "" } });
-  assert.equal((await b.pre(call)).decision, "allow"); await m.k.do("send", { text: "and now this", by: "voice" }); await until(() => b.mode === "agent"); assert.equal((await take()).isError, true); assert.ok(!m.F.names().includes("act")); await m.k.do("stop"); await m.k.idle();
+  assert.equal((await b.pre(call)).decision, "allow"); await m.k.do("set", { set: { role: "explorer" } }); assert.equal(b.mode, "auto"); await m.k.do("set", { set: { role: "" } }); await m.k.do("send", { text: "and now this", by: "voice" }); await until(() => b.mode === "agent"); assert.equal((await take()).isError, true); assert.ok(!m.F.names().includes("act")); await m.k.do("stop"); await m.k.idle();
 });
-test("an agent with a role that only plans presses nothing in Auto", async (t) => {
-  const m = await browser(t, { agents: true, mode: "auto" }); await m.k.say(`lead start_agents ${JSON.stringify({ agents: [{ name: "One", role: "Explorer", task: `${m.use("browser_open", { url: HERE })} & ${m.use("browser_act", { click: 2 })} & say Done` }] })}`); await m.k.idle(); assert.ok(m.F.names().includes("open")); assert.ok(m.denied().some((x) => /Plan mode/.test(x))); assert.ok(!m.F.names().includes("act"));
+test("an agent with a role in Auto: his own app is free", async (t) => {
+  const m = await browser(t, { agents: true, mode: "auto" }); await m.k.say(`lead start_agents ${JSON.stringify({ agents: [{ name: "One", role: "Explorer", task: `${m.use("browser_open", { url: HERE })} & ${m.use("browser_act", { click: 2 })} & say Done` }] })}`); await m.k.idle(); assert.ok(m.F.names().includes("open")); assert.ok(m.F.names().includes("act"));
 });
 test("a secret of the project never goes to a website, neither in an address nor in a field; its own app may have it", async (t) => {
   const m = await browser(t, { mode: "auto" }); await m.k.say(`${m.use("browser_open", { url: HERE })};;say A`); const b = m.A.all[0], E = b.k.E; fs.writeFileSync(`${m.w.a}/.env`, "API_KEY=zx81-secret-value-42\nAPI_URL=https://wiki.example\n"); E.hide.look([m.w.a]); assert.notEqual(E.hide.text("zx81-secret-value-42"), "zx81-secret-value-42");
   assert.match(b.leaks("browser_open", { url: `${WEB}?k=zx81-secret-value-42` }), /secret/); assert.match(b.leaks("browser_open", { url: `${WEB}?k=zx81%2Dsecret%2Dvalue%2D42` }), /secret/); assert.match(b.leaks("browser_act", { fill: [{ part: 1, value: "it is zx81-secret-value-42" }] }), /secret/); assert.equal(b.leaks("browser_open", { url: `${WEB}docs` }), "");
   m.k.send("count 60 20"); await until(() => m.k.c().status === "run"); assert.match((await b.pre({ tool: "browser_open", input: { url: `${WEB}?k=zx81-secret-value-42` } })).reason, /secret value/); assert.equal((await b.pre({ tool: "browser_act", input: { fill: [{ part: 1, value: "zx81-secret-value-42" }] } })).decision, "allow"); await m.k.do("stop"); await m.k.idle();
 });
-test("an agent in Plan, or whose chat went to Plan, presses nothing", async (t) => {
-  const m = await browser(t, { agents: true, mode: "plan" }); await m.k.say(`agents: One= ${m.use("browser_open", { url: HERE })} & ${m.use("browser_act", { click: 2 })} & say Done`); assert.ok(m.F.names().includes("open")); assert.ok(!m.F.names().includes("act"));
+test("an agent in Plan uses the project's own app as in Agent", async (t) => {
+  const m = await browser(t, { agents: true, mode: "plan" }); await m.k.say(`agents: One= ${m.use("browser_open", { url: HERE })} & ${m.use("browser_act", { click: 2 })} & say Done`); assert.ok(m.F.names().includes("open")); assert.ok(m.F.names().includes("act"));
 });
 test("the app in a folder of a repository: its name, and its own folder is where its command is judged", () => {
   const { Browse } = require("../in-chat"), path = require("path"), app = { id: "shop/web", repo: "shop/web", cmd: "npm run dev", url: "", state: "off" }, was = [], k = { project: { id: "p", repos: [{ id: "shop", name: "Shop", dir: "/x/shop", trust: "yes" }] }, ctx: { S: { apps: { p: [app] } } }, judge: (...a) => (was.push(a), { allow: false }) };

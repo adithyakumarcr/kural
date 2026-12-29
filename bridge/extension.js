@@ -18,6 +18,7 @@ function activate(context) {
   const inline = require("./edit/inline")(context, { ai, send, log, hide: () => selection.hide() });
   const status = require("./status")(context, send);
   require("./tab")(context, ai, inline, status, send, log);
+  require("./terminal")(context, ai, status, log);
   require("./explorer")(context, send).catch((e) => out.error(String(e)));
   const selection = require("./selection")(context, { busy: inline.open });
   require("./changed")(context, send).catch((e) => out.error(String(e)));

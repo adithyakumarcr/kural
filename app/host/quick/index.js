@@ -4,17 +4,17 @@
 // many a minute. The projects area hands the bridge's "ai.*" messages here.
 const fs = require("fs"), path = require("path");
 const TX = require("./text"), about = require("./about");
-const { Pool, given } = require("./pool"), P = require("./prompts"), Q = require("./question"), { unwrap } = require("./code-reply"), C = require("./commit"), F = require("./find"), G = require("../changes/git"), T = require("./tab"), FIM = require("./fim");
-const { findClaude, askShell } = require("../claude/find"), { kindOf } = require("../claude/account");
+const { Pool, given } = require("./pool"), P = require("./prompts"), Q = require("./question"), { unwrap } = require("./code-reply"), C = require("./commit"), F = require("./find"), G = require("../changes/git"), T = require("./tab"), FIM = require("./fim"), LN = require("./line");
+const { secretLine } = require("../../protocol/secrets.mjs"), { findClaude, askShell } = require("../claude/find"), { kindOf } = require("../claude/account");
 
 const MAX = { text: 60000, before: 12000, after: 6000, words: 8000 };
-const PER_MINUTE = { tab: 90, edit: 20, commit: 10, find: 20 };
+const PER_MINUTE = { tab: 90, line: 30, edit: 20, commit: 10, find: 20 };
 const WORDS = { missing: "This needs Claude Code, which isn’t installed.", login: "Sign in to Claude first.", offline: "Claude can’t be reached. Is the internet there?", busy: "Claude is too busy just now. Try again.", slow: "Claude took too long. Try again.", stopped: "Claude stopped. Try again.", claude: "Claude can’t answer just now." };
 /** Why there is no answer, as a sentence. The last words of Claude Code often name the reason (no internet, signed out, too busy). */
 const why = (r) => WORDS[r.error === "claude" ? kindOf(r.raw) : r.error] || WORDS.claude;
 
 module.exports = (ctx) => {
-  const dir = path.join(ctx.data, "quick"), cwd = path.join(dir, "empty"), pools = new Map(), open = new Map(), used = { tab: [], edit: [], commit: [], find: [] };
+  const dir = path.join(ctx.data, "quick"), cwd = path.join(dir, "empty"), pools = new Map(), open = new Map(), used = { tab: [], line: [], edit: [], commit: [], find: [] };
   // the same program and environment as the chat's (claude/account.js); without that area (a test) they are found the same way
   const opt = ctx.options.claude || {}, bin = () => ctx.areas.claude?.account?.bin() || findClaude(opt.bin);
   /** Why Claude can't be asked now, in the words of the line in his chats. "": it can. */
@@ -28,6 +28,7 @@ module.exports = (ctx) => {
       const o = { bin, cwd, model, tmp: path.join(dir, "tmp", `${kind}-${model.replace(/[^\w.-]/g, "_")}`), log: ctx.log, event: (m) => ctx.areas.claude?.account?.usage?.(m) };
       const none = { ...opt.env, MAX_THINKING_TOKENS: "0" };    // thinking takes a suggestion from half a second to several
       pools.set(key, new Pool(kind === "tab" ? { ...o, system: P.TAB_SYSTEM, env: none, size: 2, restartAfter: 40, timeoutMs: 10000, idleMs: 15 * 60000, earlyStop: "</insert>" }
+        : kind === "line" ? { ...o, system: LN.SYSTEM, env: none, restartAfter: 40, timeoutMs: 12000, idleMs: 10 * 60000, earlyStop: "</cmd>" }
         : kind === "voice" ? { ...o, system, env: none, restartAfter: 60, timeoutMs: 6000 }
         // the one who talks with him (voice/talker.js): two, so that a sentence he took back never holds up the next. Without thinking its first word comes after 0.6 s, with it after 2
         : kind === "talk" ? { ...o, system, effort: "low", env: { ...none, CLAUDE_CODE_DISABLE_THINKING: "1" }, size: 2, restartAfter: 40, timeoutMs: 25000 }
@@ -119,6 +120,38 @@ module.exports = (ctx) => {
     }
     return "";
   }
+  /** The terminal of Code: one line, never run. Nothing of a line that may hold a password is looked at. */
+  async function line(project, a) {
+    const key = `${project} ${a.a}`, stop = new AbortController(), p = ctx.areas.projects.get(project); open.get(key)?.abort(); open.set(key, stop);
+    let r = { ok: true, v: { text: "" } };
+    try {
+      const off = !p || ctx.S.prefs.tab === false || ctx.S.prefs.tabTerm === false || a.line.length > 400 || !a.line.trim() || secretLine(a.line) || LN.AWAY.test(`${a.line} `), here = !off && (await tabs.engine()) === "local";
+      a = { ...a, cwd: a.cwd.slice(0, 1000), shell: String(a.shell || "").slice(0, 40), last: (a.last || []).filter((l) => typeof l === "string" && l.length < 300 && !secretLine(l)).slice(-8) };
+      const now = Date.now(), l = used.line; while (l.length && now - l[0] > 60000) l.shift();
+      if (off) r = { ok: false, t: "Not for this line.", never: true };
+      else if (here ? tabs.state().local === "ready" : !barred() && l.length < PER_MINUTE.line) {
+        const seen = LN.git(a) ? await around(p, a) : {}; let x;
+        if (here) { x = await tabs.local.line(tabs.state().model, LN.local(a, seen), stop.signal); if (x.error) tabs.failed(x.error); }
+        else if (!stop.signal.aborted) { l.push(now); x = await pool("line", "haiku").ask(LN.claude(a, seen), stop.signal); }
+        if (x?.cancelled) r = { ok: false, t: "Another question came first." };
+        else if (x?.text !== undefined) r.v.text = LN.tidy(x.text, a, here ? "local" : "claude", seen); else r = { ok: false, t: "No answer." };
+        ctx.log(`quick line: ${Date.now() - now} ms, ${here ? "this computer" : "Claude"}`);
+      }
+    } catch (e) { ctx.log(`quick line: ${e.stack}`); r = { ok: false, t: "No answer." }; }
+    finally { if (open.get(key) === stop) open.delete(key); }
+    if (!stop.signal.aborted) ctx.areas.projects.bridge.send(project, "answer", { a: a.a, ...r });
+  }
+  /** What Git says where the terminal is, only in a folder of the project that he trusts. Files that may hold a password go by their name only (commit.js). */
+  const states = new Map();
+  async function around(p, a) {
+    const real = (d) => { try { return fs.realpathSync.native(d); } catch { return ""; } }, at = real(a.cwd), repo = at && p.repos.find((r) => { const d = r.trust === "yes" && real(r.dir); return d && (at === d || at.startsWith(d + path.sep)); });
+    if (!repo) return {};
+    const commit = LN.commits(a), key = `${at} ${commit}`, old = states.get(key); if (old && Date.now() - old.t < 4000) return old.v;
+    const top = (await G.where(at))?.top; if (!top) return {};
+    const [state, remotes, last, changes] = await Promise.all([G.maybe(at, ["status", "--short", "--branch"]), G.maybe(at, ["remote"]), commit ? G.maybe(at, ["log", "-6", "--no-merges", "--format=%s"]) : "", commit ? C.changes(top) : ""]);
+    const v = { state: `git status:\n${state.split("\n").slice(0, 20).join("\n")}${remotes ? `\nremotes: ${remotes.split("\n").join(", ")}` : ""}`.slice(0, 1500), last: last.split("\n").filter(Boolean).map((x) => x.slice(0, 120)), changes };
+    states.set(key, { t: Date.now(), v }); if (states.size > 20) states.delete(states.keys().next().value); return v;
+  }
   /** The sparkle in Source Control. */
   async function commit(project, a) {
     const key = `${project} ${a.a}`, stop = new AbortController(); open.get(key)?.abort(); open.set(key, stop);
@@ -180,7 +213,7 @@ module.exports = (ctx) => {
     "search.stop"() { textStop?.abort(); askStop?.abort(); return {}; },
   };
   return {
-    find, commit, warm,
+    find, commit, warm, line,
     handlers: { ...handlers, "tab.do": async ({ what, model }) => { await tabs.do(what, model); return {}; } },
     tabDo: (what) => tabs.do(what),
     tabLook: () => tabs.look().catch((e) => ctx.log(`tab: ${e.message}`)),

@@ -55,7 +55,7 @@ class Claude {
     const r = m.request || {}, id = m.request_id, say = (response) => this.write({ type: "control_response", response: { subtype: "success", request_id: id, response } }), bad = (error) => this.write({ type: "control_response", response: { subtype: "error", request_id: id, error } });
     try {
       if (r.subtype === "hook_callback") {
-        if (r.callback_id !== "pre") { await this.h.post?.(r.input || {}, r.input?.hook_event_name === "PostToolUseFailure"); return say({}); }
+        if (r.callback_id !== "pre") { const t = await this.h.post?.(r.input || {}, r.input?.hook_event_name === "PostToolUseFailure"); return say(typeof t === "string" && t ? { hookSpecificOutput: { hookEventName: r.input.hook_event_name, additionalContext: t } } : {}); }
         const v = await this.h.pre(r.input || {}); return say(v.decision ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: v.decision, permissionDecisionReason: v.reason || "", ...(v.input ? { updatedInput: v.input } : {}), ...(v.context ? { additionalContext: v.context } : {}) } } : {});
       }
       if (r.subtype === "can_use_tool") {

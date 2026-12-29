@@ -41,6 +41,13 @@ const own = (bin) => new Promise((done) => execFile(bin, ["config", "--global", 
 /** ... which never waits for an answer nobody can give. Another program than ssh doesn't know these words. */
 const sshWith = (cmd) => (!cmd || /^"?(?:[^"\s]*[\\/])?ssh(?:\.exe)?"?(?:\s|$)/i.test(cmd) ? `${cmd || "ssh"} -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15` : cmd);
 
+/** The environment for a git that goes to a server: only these protocols, never a question nobody sees. */
+async function quiet(bin, protocols = "https:ssh") {
+  const env = { ...process.env, GIT_ALLOW_PROTOCOL: protocols, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", GIT_HTTP_LOW_SPEED_LIMIT: "1", GIT_HTTP_LOW_SPEED_TIME: "60",
+    ...(process.env.GIT_SSH_COMMAND || process.env.GIT_SSH ? {} : { GIT_SSH_COMMAND: sshWith(await own(bin)) }) };
+  delete env.GIT_ASKPASS; delete env.SSH_ASKPASS; return env;
+}
+
 function cloner(ctx) {
   let child = null, busy = false, off = false;
   const show = (v) => ctx.set("clone", v);
@@ -60,9 +67,7 @@ function cloner(ctx) {
         throw ctx.no(e.code === "EEXIST" ? "exists" : "path", e.code === "EEXIST" ? `There is a folder ${path.basename(dir)} there already.` : "Kural can't make a folder there.");
       }
       show({ url, state: "run", pct: 0, t: "Connecting..." });
-      const env = { ...process.env, GIT_ALLOW_PROTOCOL: "https:ssh", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", GIT_HTTP_LOW_SPEED_LIMIT: "1", GIT_HTTP_LOW_SPEED_TIME: "60",
-        ...(process.env.GIT_SSH_COMMAND || process.env.GIT_SSH ? {} : { GIT_SSH_COMMAND: sshWith(await own(bin)) }) };
-      delete env.GIT_ASKPASS; delete env.SSH_ASKPASS;
+      const env = await quiet(bin);
       if (off) fs.rmSync(dir, { recursive: true, force: true }); over();
       const { code, err } = await new Promise((done) => {
         let err = "", pct = 0;
@@ -85,4 +90,4 @@ function cloner(ctx) {
   }
   return { clone, stop() { off = true; killTree(child); } };
 }
-module.exports = Object.assign(cloner, { refused, nameOf, percent, why, plain, sshWith });
+module.exports = Object.assign(cloner, { refused, nameOf, percent, why, plain, sshWith, quiet });

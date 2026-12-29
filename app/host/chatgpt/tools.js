@@ -2,7 +2,7 @@
 // clean: only what the tool knows, whole paths, so that what is judged is exactly what runs. run() does it, after the policy's answer (process.js).
 //   run(input, x) -> {text, pics: [{type, data}], response: what Claude Code's hook would say} · an Error is what the AI is told went wrong
 //   x: {id, cwd, signal, cmds: Commands, seen: Map of the files it knows, strange(): folders whose authors he doesn't trust}
-const fs = require("fs"), path = require("path"), crypto = require("crypto"), { within, expand } = require("../claude/policy/paths"), { names } = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { search, glob } = require("./search"), { cut } = require("./commands"), { TOOLS: AGENTS } = require("../claude/policy/agents"), { TOOLS: PAGES, tidy, NAMES } = require("../browser/tools"), { wrong } = require("../claude/policy/browser");
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), { within, expand } = require("../claude/policy/paths"), { names } = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { search, glob } = require("./search"), { cut } = require("./commands"), { TOOLS: AGENTS, CREW } = require("../claude/policy/agents"), { TOOLS: PAGES, tidy, NAMES } = require("../browser/tools"), { wrong } = require("../claude/policy/browser");
 const LINES = 2000, WIDE = 2000, MOST = 36000, BIG = 20 << 20, hash = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const str = (d) => ({ type: "string", description: d }), num = (d) => ({ type: "integer", description: d }), yes = (d) => ({ type: "boolean", description: d }), obj = (properties, required) => ({ type: "object", properties, required, additionalProperties: false });
 const full = (p, cwd) => path.resolve(cwd, expand(p)), real = (f) => { try { return fs.realpathSync.native(f); } catch { return f; } };
@@ -74,7 +74,7 @@ const TOOLS = {
 async function list(root, strange) { let s; try { s = fs.statSync(root); } catch { throw new Error(`${root} does not exist.`); } if (!s.isDirectory()) throw new Error(`${root} is not a folder.`); return [...new Set((await names(root, (d) => !strange.some((x) => within(d, [x])))).map((f) => f.split(path.sep).join("/")))].filter((f) => !/(^|\/)(\.git|node_modules)\//.test(f)); }
 
 /** Leading agents (../claude/agents.js): x.team does it. */
-for (const t of AGENTS) TOOLS[t.name] = { about: t.description, input: t.input, async run(i, x) { const r = await x.team(t.name, i, x.signal); if (r.isError) throw new Error(r.text); return { text: r.text, response: { stdout: r.text } }; } };
+for (const t of [...AGENTS, ...CREW]) TOOLS[t.name] = { about: t.description, input: t.input, async run(i, x) { const r = await x.team(t.name, i, x.signal); if (r.isError) throw new Error(r.text); return { text: r.text, response: { stdout: r.text } }; } };
 /** The browser (../browser): x.web does it. */
 for (const t of PAGES) TOOLS[t.name] = { about: t.description, input: t.input, async run(i, x) { const r = await x.web(t.name, i, x.signal); if (r.isError) throw new Error(r.text); return { text: r.text, pics: r.pics, response: { stdout: r.text } }; } };
 /** What thread/start gets. */

@@ -52,4 +52,9 @@ function writes(command, cwd, abs, sure = false, deep = 0, way = path) {
 /** Could its words name a file it changes at all (sure, above)? For who asks about many files at once. */
 const HANDS = (w) => { const p = path.basename(w).replace(/\.(exe|cmd)$/, ""); return Object.hasOwn(NAMED, p) || Object.hasOwn(FORMAT, p) || /^(git|(ba|z|da)?sh)$/.test(p); };
 const may = (command) => parse(command).some(({ words, to }) => to.length > 0 || words.some(HANDS));
-module.exports = { writes, may, parse };
+/** Does the command, or a script that it starts, name this file? Only then is a change in Plan surely its own (undo.js, putBack). */
+function names(command, cwd, abs) {
+  const n = path.basename(abs), own = String(command || "");
+  return !!own && (own.includes(n) || parse(own).some(({ words }) => words.some((w) => { try { const f = path.resolve(cwd || "/", w), s = fs.statSync(f); return s.isFile() && s.size < 200000 && fs.readFileSync(f, "utf8").includes(n); } catch { return false; } })));
+}
+module.exports = { writes, names, may, parse, FORMAT };

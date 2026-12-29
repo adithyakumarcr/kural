@@ -2,7 +2,7 @@
 // events. Nothing here changes a chat by itself.
 import { usual } from "./ais.js"; import { also } from "./words.js"; import { onEnhance } from "./enhance.js"; import { onSkills } from "./skills.js"; import { onPage, offer as offerPage, known as knownPages } from "./browse.js";
 import { computed, watch, nextTick } from "vue";
-import { apply, newChat as blank } from "../../../protocol/chat.mjs"; import { BOARD } from "../../../protocol/messages.mjs";
+import { apply, newChat as blank } from "../../../protocol/chat.mjs"; import { BOARD } from "../../../protocol/messages.mjs"; import { ORDER } from "../../../protocol/efforts.mjs";
 import { floats, S, project, chat, chatsOf, base, repoName, inSight, tabbed, faceOf, near, asked as asking } from "./store.js";
 import * as P from "./panes.js";
 import { createLink } from "./link.js";
@@ -78,7 +78,7 @@ async function hello() {
   for (const id of Object.keys(S.open)) if (!seen.includes(id)) { if (drafts.isDirty(id)) seen.push(id); else delete S.open[id]; }      // words the host never took: read again with them, read() sends them
   for (const id of unsent.old) if (!chats[id]) S.faults.some((f) => f.id === "damaged") || unsent.gone(id); else if (!seen.includes(id)) seen.push(id);      // and words from the window before, not of a chat that is deleted since (one that can't be read isn't)
   if (!S.projectId && !["welcome", "settings"].includes(S.page)) S.page = "chat";      // nothing is open: the Welcome page, also when he was in Code
-  if (!S.projectId) { S.spares[""] ||= blank({ model: lastModel(), at: Date.now() }); await Promise.all(seen.map(load)); S.ready = true; return; }
+  if (!S.projectId) { S.spares[""] ||= blank({ ...last(), at: Date.now() }); await Promise.all(seen.map(load)); S.ready = true; return; }
   await Promise.all(seen.map(load)); if (!S.chatId || !S.chats[S.chatId]) await openProject(S.projectId, S.page);
   if (opened && S.prefs.welcome) S.page = "welcome";      // he wants to start there; the projects stay in the tabs
   S.ready = true;
@@ -189,6 +189,7 @@ export function answerEditor(v) {
 /** Chosen in a menu of Code. */
 function asked({ name, project: pid = S.projectId, repo, access }) {
   if (name === "addFolder") addFolders(pid);
+  else if (name === "removeFolder") takeOut(pid, repo);
   else if (name === "access") setAccess(pid, repo, access);
   else if (name === "devices") { if (S.devices.length) S.dialog = { name: "computers", project: pid }; else settingsPage("Devices"); }      // a terminal on which one?
   else if (name === "look") settingsPage("Look");
@@ -335,14 +336,14 @@ export const listed = (pid) => chatsOf(pid).filter((c) => !isEmpty(c));
 
 export async function openProject(id, page) {
   const p = S.projects.find((x) => x.id === id);
-  if (!p) { S.projectId = ""; S.chatId = ""; S.right = null; S.spares[""] ||= blank({ model: lastModel(), at: Date.now() }); if (!floats(S.page)) go("chat"); return; }
+  if (!p) { S.projectId = ""; S.chatId = ""; S.right = null; S.spares[""] ||= blank({ ...last(), at: Date.now() }); if (!floats(S.page)) go("chat"); return; }
   reopen(p);
   S.projectId = id;
   const l = chatsOf(id), row = rowsOf(id), want = P.active(row).on || (l.some((c) => c.id === p.lastChat) && p.lastChat) || l.find((c) => !isEmpty(c))?.id || l[0]?.id;
   go(page || p.lastPage || "chat");      // a project opens where he was in it
   if (want) P.open(row, want); sync();
   if (want) { if (!S.open[want]) await load(want); see(); }
-  else { S.spares[id] ||= blank({ model: lastModel(), project: id, at: Date.now() }); await newChat(); }
+  else { S.spares[id] ||= blank({ ...last(), project: id, at: Date.now() }); await newChat(); }
 }
 
 /** side: "right" or "down" of the active pane, in a pane of its own. Else beside the tab he looks at, or where it is open already. */
@@ -410,26 +411,34 @@ function typedMeanwhile() {
   }, 20);
 }
 const chosen = () => { try { return localStorage.getItem("kural.model") || ""; } catch { return ""; } };
-/** The model of the next new chat. */
+/** The model of the next new chat, and with it how hard it works: as he chose it last. */
 export const lastModel = () => chosen() || usual() || "";
+const note = (k, v) => { try { if (v) localStorage.setItem(`kural.${k}`, v); else localStorage.removeItem(`kural.${k}`); } catch { /* no store: the next chat takes the usual one */ } }, noted = (k) => { try { return localStorage.getItem(`kural.${k}`) || ""; } catch { return ""; } };
+const last = () => ({ model: lastModel(), effort: noted("effort"), ultra: !!noted("ultra") });
+/** Ultracode works with the highest usual effort; off again, the chat works as before it. */
+export function setUltra(c, on, now, top) {
+  if (on && ORDER.indexOf(now) < ORDER.indexOf(top)) { note("effort.was", c.effort || "none"); return setChat(c.id, { ultra: true, effort: top }); }
+  const was = noted("effort.was"); note("effort.was", ""); return setChat(c.id, { ultra: on, ...(!on && was && now === top ? { effort: was === "none" ? "" : was } : {}) });
+}
 /** Chats that are still empty take the usual model when it becomes another one (ais.js), as long as he never chose one. Those of a role keep the role’s. */
 function follow() {
   const m = usual(); if (!S.ready || m === null || chosen()) return; const other = (c) => !c.role && (c.model || "") !== m, unused = (c) => (S.open[c.id] ? c.status === "idle" && !S.going[c.id] && !S.open[c.id].items.length : isEmpty(c));      // (words he only typed so far don’t count)
   for (const c of Object.values(S.chats)) if (!c.parent && unused(c) && other(c)) setChat(c.id, { model: m }, false); for (const c of Object.values(S.spares)) if (other(c)) c.model = m;
 }
 /** role: who answers. its: the model that goes with the role, when he chose another one than the role brings. */
-async function make(pid, { mode, model, draft, folder, side, role = "", its }) {
+async function make(pid, { mode, model, effort = noted("effort"), ultra = !!noted("ultra"), draft, folder, side, role = "", its }) {
   const as = (id) => { if (role !== (S.chats[id]?.role?.id || "")) setChat(id, { role, ...(its ? { model: its } : {}) }, false); };      // after the model: the one of the role comes with it
   model ||= lastModel(); const row = rowsOf(pid), free = (id) => { const p = P.paneOf(row, id); return !p || (!side && p === P.active(row)); };      // an empty one in another pane stays there
   const old = !draft && chatsOf(pid).find((c) => isEmpty(c) && free(c.id));
-  if (old) { await openChat(old.id, undefined, side); if (folder || (model && model !== S.chats[old.id].model)) setChat(old.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) }, false); as(old.id); return old.id; }
+  const hard = (c = {}) => ({ ...(effort !== (c.effort || "") ? { effort } : {}), ...(ultra !== !!c.ultra ? { ultra } : {}) });
+  if (old) { await openChat(old.id, undefined, side); const h = hard(S.chats[old.id]); if (folder || Object.keys(h).length || (model && model !== S.chats[old.id].model)) setChat(old.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}), ...h }, false); as(old.id); return old.id; }
   const r = await act("chat.new", { project: pid, ...(mode ? { mode } : {}), ...(draft ? { draft } : {}) });
   if (!r.ok) return;
   if (!S.chats[r.id]) S.chats[r.id] = { id: r.id, project: pid, title: "New chat", status: "idle", sub: "", at: Date.now(), made: Date.now(), seen: true, folder: folder || "", pinned: false };
   if (S.projectId !== pid) return r.id;
   const on = S.chats[P.active(row).on]; if (!side || !P.split(row, row.at, side, r.id)) P.open(row, r.id, { instead: on && isEmpty(on) ? on.id : "" });
   sync(); await load(r.id);
-  if (folder || model) setChat(r.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) }, false);
+  if (folder || model || effort || ultra) setChat(r.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}), ...hard() }, false);
   as(r.id); return r.id;
 }
 
@@ -449,7 +458,7 @@ export const stepTab = (d) => rows((l) => P.step(l, d));
 /** Only off its row: what works goes on, and it is in the list of chats. Without a chat left there is a new one. */
 export async function closeTab(id = S.chatId) {
   const l = rowsOf(S.projectId); if (P.tabs(l).length === 1 && S.chats[id] && isEmpty(S.chats[id])) return;
-  if (P.tabs(l).length === 1) S.spares[S.projectId] ||= blank({ model: lastModel(), project: S.projectId, at: Date.now() });
+  if (P.tabs(l).length === 1) S.spares[S.projectId] ||= blank({ ...last(), project: S.projectId, at: Date.now() });
   rows(() => P.close(l, id)); if (!P.tabs(l).length) { await newChat(); S.focusBox++; }
 }
 export const closeOtherTabs = (id = S.chatId) => rows((l) => P.closeOthers(l, id));
@@ -466,7 +475,7 @@ export const landTab = (id, to) => rows((l) => { if (to.side) return P.split(l, 
 
 /** The box of a project without a chat: the chat is made when he sends. */
 async function begin(c, text, chips, o) {
-  const side = S.right, id = await newChat({ mode: c.mode, model: c.before ?? c.model, ...(c.role ? { role: c.role.id, ...(S.roles.find((r) => r.id === c.role.id)?.model === c.model ? {} : { its: c.model }) } : {}), draft: { text, chips: chips.filter((x) => x.k !== "open") } });
+  const side = S.right, id = await newChat({ mode: c.mode, model: c.before ?? c.model, effort: c.effort, ultra: c.ultra, ...(c.role ? { role: c.role.id, ...(S.roles.find((r) => r.id === c.role.id)?.model === c.model ? {} : { its: c.model }) } : {}), draft: { text, chips: chips.filter((x) => x.k !== "open") } });
   if (!id || !S.open[id]) return toast("Kural can’t start a chat here yet. Your words stay in the box.");
   delete S.spares[c.project]; if (c.device) await act("chat.set", { id, set: { device: c.device } });
   if (S.chatId === id) S.right = side;      // the box he sent from is this chat now
@@ -474,9 +483,10 @@ async function begin(c, text, chips, o) {
 }
 
 // ---------- in a chat
-/** his: he chose it, so the next chats take this model too. */
+/** his: he chose it, so the next chats take this model (and effort) too. */
 export function setChat(id, set, his = true) {
   if (set.model && his) try { localStorage.setItem("kural.model", set.model); } catch { /* no store: the next chat takes the default */ }
+  if (his) for (const k of ["effort", "ultra"]) if (k in set) note(k, set[k] && String(set[k]));
   if (id) return act("chat.set", { id, set }).then((r) => { if (!r.ok && "role" in set && r.t && ["ask", "gone"].includes(r.why)) toast(r.t); return r; });
   Object.assign(S.spares[S.projectId] || {}, set);   // no chat yet: it takes these along when it is made
 }

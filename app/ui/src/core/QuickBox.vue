@@ -85,7 +85,7 @@ function commands() {
     ["Dark theme", "colour mode night", () => A.setLook({ mode: "dark" })], ["Light theme", "colour mode day", () => A.setLook({ mode: "light" })],
     ["Zoom in", "bigger", () => A.setZoom((S.look.zoom || 0) + 0.5), !S.app], ["Zoom out", "smaller", () => A.setZoom((S.look.zoom || 0) - 0.5), !S.app], ["Reset zoom", "normal size", () => A.setZoom(0), !S.app],
     ["Show or hide the side bar of Code", "explorer sidebar files", part("side"), none || !S.app], ["Show or hide the panel of Code", "terminal problems output", part("panel"), none || !S.app],
-    ["Welcome", "start page", () => A.welcome()], ["Computers...", "ssh device terminal desktop", () => A.settingsPage("Devices")],
+    ["Welcome", "start page", () => A.welcome()], ["Remote PC...", "ssh device computers terminal desktop", () => A.settingsPage("Devices")],
     ...usable().map((r) => [`New chat as ${r.name}`, `role ${r.does}`, () => chatAs(r.id), none]), ["Roles...", "critic teacher explorer agent persona mood", () => A.settingsPage("Roles")],
     [BRING, BRINGS, openMove, !S.import || (S.import.state === "over" && !news.value)],
   ].filter((x) => !x[3]).map(([t, words, run]) => ({ key: "k " + t, kind: "Command", icon: "right", t, words, run: () => { used(t); run(); } }));
@@ -101,7 +101,7 @@ const rows = computed(() => {
   if (only.value) { const l = (s ? recent().filter((c) => c.title.toLowerCase().includes(s.toLowerCase())) : recent()).slice(0, 40), has = new Set(l.map((c) => c.id)); return [...l.map((c) => chatRow(c)), ...(s ? said.value : []).filter((h) => !has.has(h.id) && has.add(h.id)).map((h) => chatRow({ ...h, ...S.chats[h.id] }, h.line))].slice(0, 40); }
   if (!s) {
     const cap = (name, l) => l.map((x, i) => ({ ...x, cap: i ? "" : name })), all = commands(), had = recentCommands().map((t) => all.find((c) => c.t === t)).filter((c) => c && (S.import?.page || c.t !== BRING));      // (what is brought over is only found by its name)
-    if (none) return [...cap("Projects", S.projects.filter((p) => !p.off).sort((a, b) => lastIn(b.id) - lastIn(a.id)).slice(0, 6).map(projectRow)), ...cap("Commands", all.filter((c) => ["New project...", "Settings", "Computers..."].includes(c.t)))];
+    if (none) return [...cap("Projects", S.projects.filter((p) => !p.off).sort((a, b) => lastIn(b.id) - lastIn(a.id)).slice(0, 6).map(projectRow)), ...cap("Commands", all.filter((c) => ["New project...", "Settings", "Remote PC..."].includes(c.t)))];
     return [...cap("Recent files", files.value.slice(0, 5).map((f) => fileRow(f, "", 0))), ...cap("Recent chats", recent().filter((c) => c.project === S.projectId).slice(0, 4).map((c) => chatRow(c))), ...cap("Commands", (had.length ? had : all.filter((c) => ["New chat", "Settings", "New project..."].includes(c.t))).slice(0, 4))];
   }
   const some = [], add = (r, points, max, far) => { if (points > 0) some.push({ ...r, points, max, far }); };      // far: his very words, said in a chat of another project. Before "Ask Kural" (fits), after what this project has

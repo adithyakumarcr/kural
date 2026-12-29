@@ -27,9 +27,9 @@ const own = () => { const e = { ...process.env }; for (const k of Object.keys(e)
 const allow = (platform = process.platform) => (platform === "darwin" ? " If it is, allow Kural in System Settings, Privacy & Security, Local Network." : "");
 function explain(r, platform) {
   const e = String(r.stderr || ""); if (r.missing) return { state: "off", t: "There is no ssh program on this computer." };
-  if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(e)) return { state: "changed", t: "It looks like another computer: its fingerprint is not the one you saw. Kural sent nothing." };
+  if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(e)) return { state: "changed", t: "It looks like a different PC: its fingerprint is not the one you saw. Kural sent nothing." };
   if (/Permission denied|Too many authentication failures/i.test(e)) return r.pw ? { state: "setup", t: "The password or the user name is wrong." } : { state: "setup", t: "It doesn’t take the key. It needs its password once." };
-  if (/Could not resolve hostname|Name or service not known/i.test(e)) return { state: "off", t: "There is no computer with this name. Check the address, for example 192.168.1.20 or raspberrypi.local." };
+  if (/Could not resolve hostname|Name or service not known/i.test(e)) return { state: "off", t: "There is no PC with this name. Check the address, for example 192.168.1.20 or raspberrypi.local." };
   if (/Connection refused/i.test(e)) return { state: "off", t: "It is there, but SSH is not on. On a Raspberry Pi: sudo raspi-config, Interface Options, SSH." };
   if (/No route to host|Network is unreachable/i.test(e)) return { state: "off", t: `It can’t be reached from here. Is it in the same network?${allow(platform)}` };
   if (r.timedOut || /timed out/i.test(e)) return { state: "off", t: "It doesn’t answer. Is it on, and in the same network?" };

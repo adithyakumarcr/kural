@@ -6,6 +6,7 @@
 //   before({chat, turn, paths, tool}), after({chat, turn, paths, tool}) -> [paths it changed]     around a file tool, when it really runs
 //   after({..., again: true})                                               once more, when his own hooks (a formatter) ran after it
 //   bashBefore({chat, turn, cwd, command}) -> token, bashAfter(token) -> [paths it changed]       around a command
+//   bashBehind(token) it runs on in the background, planAfter(token) -> {back: [path], left: [{path, t}]}     a command in Plan: what it changed goes back
 //   who: "..."  with all of them: an agent of this chat did it (claude/agents.js), agentFiles({chat, turn, who}) -> [[path, add, rem]] is its part
 //   turnEnd({chat, turn}) -> {files: [[path, add, rem]]}                    always, also after Stop or an error
 //   recover() -> [{chat, turn, files}]                                      answers a crash cut, that have no "files" item
@@ -145,7 +146,8 @@ module.exports = (ctx) => {
 
   return {
     ledger: L, rested: L.rested,      // for the tests
-    before: L.before, after: safe("after", L.after), bashBefore: L.bashBefore, bashAfter: safe("bashAfter", L.bashAfter), turnEnd: safe("turnEnd", L.turnEnd, { files: [] }), agentFiles: safe("agentFiles", L.agentFiles, []), recover: safe("recover", L.recover, []), filesSince: U.filesSince, undoSince: U.undoSince, place: Q.place, marks: L.marks,
+    before: L.before, after: safe("after", L.after), bashBefore: L.bashBefore, bashAfter: safe("bashAfter", (t) => L.bashAfter(t)), bashBehind: L.bashBehind,
+    planAfter: safe("planAfter", async (t) => { let v = { back: [], left: [] }; await L.bashAfter(t, async (id, recs) => { v = await U.putBack(id, recs); }); return v; }), turnEnd: safe("turnEnd", L.turnEnd, { files: [] }), agentFiles: safe("agentFiles", L.agentFiles, []), recover: safe("recover", L.recover, []), filesSince: U.filesSince, undoSince: U.undoSince, place: Q.place, marks: L.marks,
     /** Commits a repository of the project is known to have, from the records of its chats: is a folder he shows us the same one? */
     commitsOf: (project, repo) => [...new Set(B.all().filter((k) => L.meta(k.id)?.project === project).flatMap((k) => k.recs.filter((r) => r.hd && r.p.startsWith(`${repo}/`)).map((r) => r.hd).reverse()))],
     /** What this folder doesn't have although the chats of the project know it from this repository: "feature/x isn’t", or "". */

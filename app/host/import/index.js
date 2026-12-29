@@ -186,16 +186,16 @@ module.exports = (ctx) => {
       return !r.bad;
     });
     await part("devices", async () => {
-      const db = old.database(o, tmp); if (db.why) { left.push(`The computers didn't come along. ${db.why}`); return false; }
+      const db = old.database(o, tmp); if (db.why) { left.push(`The remote PCs didn't come along. ${db.why}`); return false; }
       const have = new Set((ctx.S.devices || []).map((d) => `${d.user}@${d.host}:${d.port}`));
       const list = (db.get("kural.kural")?.["kural.devices.v1"] || []).filter((d) => d?.host && d?.user && !have.has(`${d.user}@${d.host}:${Number(d.port) || 22}`))
         // every one counts as a machine that can move something until he says otherwise: then each command needs the held key
         .map((d) => ({ id: String(d.id || ctx.chats.uid("d")), name: String(d.name || d.host), host: String(d.host), port: Number(d.port) || 22, user: String(d.user), moves: true, state: "setup", t: "", at: 0 }));
       if (!list.length) return;
-      if (!ctx.areas.devices?.bring) { left.push("The computers didn't come along: this Kural 2 can't keep them yet."); return false; }
+      if (!ctx.areas.devices?.bring) { left.push("The remote PCs didn't come along: this Kural 2 can't keep them yet."); return false; }
       const n = await ctx.areas.devices.bring(list), at = (d) => `${d.user}@${d.host}:${d.port}`, come = new Set(list.map(at)), now = (ctx.S.devices || []).filter((d) => d.state === "setup" && come.has(at(d))); done.devices += Number(n ?? list.length);
       for (const d of now) hands.push({ k: "device", id: d.id, t: d.name, s: "Wants its password once more." });      // (the password of 1.3 is not kept anywhere)
-      left.push("Each computer counts as one that can move something, until you say otherwise under Computers.");
+      left.push("Each remote PC counts as one that can move something, until you say otherwise under Remote PC.");
     });
     await part("roles", async () => { if (!canRoles()) return false; const r = await toRoles(mem); done.roles += r.done; renamed.push(...r.renamed); left.push(...r.left); });
 

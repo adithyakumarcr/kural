@@ -56,7 +56,7 @@ module.exports = (ctx) => {
     const equal = (x) => x.id !== not && x.t === r.t && x.when === r.when && x.about === r.about && x.globs.join() === r.globs.join();      // the same rule again is no second one
     if (who === "team") { const h = home(p, repo), has = team(p).find((x) => x.repo === h.id && equal(x)); if (has) { if (has.state) accept(h.dir, [has.sum]); const at = real(h.dir); db.off[at] = (db.off[at] || []).filter((x) => x !== has.rel); save(); all(); return { id: has.id, had: true }; } let rel = `.kural/rules/${name}.md`; for (let i = 2; fs.existsSync(path.join(h.dir, rel)); i++) rel = `.kural/rules/${name}-${i}.md`; put(p, h, rel, R.print(r)); all(); return { id: `${h.id}/${rel}` }; }
     const l = who === "every" ? db.every : mine(pid), same = l.find((x) => (x.repo || "") === repo && equal(x)); if (same) { same.on = true; save(); all(); return { id: same.id, had: true }; }
-    const id = `r-${crypto.randomBytes(5).toString("hex")}`; l.push({ id, name, ...r, on: true, ...(who === "me" && repo ? { repo } : {}) }); save(); all(); return { id };
+    const id = `r-${crypto.randomBytes(5).toString("hex")}`; l[who === "every" ? "unshift" : "push"]({ id, name, ...r, on: true, ...(who === "me" && repo ? { repo } : {}) }); save(); all(); return { id };
   }
   function remove(id, pid) {
     const r = find(id, pid); if (r.who === "team") { const p = project(pid), w = where(p, id), raw = fs.readFileSync(w.abs, "utf8"); fs.unlinkSync(w.abs); gone.set(id, () => { if (fs.existsSync(w.abs)) throw no("There is a file of that name again."); put(p, w.r, w.rel, raw); }); told(p, id); }
@@ -71,7 +71,7 @@ module.exports = (ctx) => {
   }
 
   const area = {
-    now, find: (id, pid) => find(id, pid), wrote, unread, own, later, LONG,
+    now, all: (p) => [...his(p?.id), ...team(p)], find: (id, pid) => find(id, pid), wrote, unread, own, later, LONG,
     chat: (c) => new InRules(c, area, ctx),
     handlers: {
       "rules.list": ({ project: pid = "" }) => {
@@ -82,8 +82,15 @@ module.exports = (ctx) => {
       "rules.back": ({ id }) => { const f = gone.get(id); if (!f) throw no(lost); f(); gone.delete(id); all(); return {}; },
       // he has read them: list of {id, sum}, so that what changed again since then is shown again
       "rules.seen": ({ project: pid, list, use }) => { const p = project(pid), l = team(p); for (const { id, sum } of list) { const r = l.find((x) => x.id === id && x.sum === sum); if (!r) continue; const at = where(p, id).r.dir; accept(at, [sum]); if (!use) db.off[real(at)] = [...new Set([...(db.off[real(at)] || []), r.rel])]; } save(); all(); return {}; },
-      // "Keep this as a rule?" under an answer
-      "rules.answer": ({ chat, item, yes }) => { const c = ctx.chats.get(chat), i = c?.items.find((x) => x.id === item && x.k === "rule"); if (!i || i.done) throw no("That question is over."); const made = yes ? add({ project: c.project, t: i.t, who: "me" }) : {}; ctx.chats.ev(chat, { k: "set", id: item, set: { done: yes ? "yes" : "no" } }); return made; },
+      // Kural Rules stand in his order, and so the AI is told them
+      "rules.order": ({ id, to }) => { const i = db.every.findIndex((x) => x.id === id); if (i < 0) throw no(lost); const [x] = db.every.splice(i, 1); db.every.splice(Math.max(0, Math.min(to, db.every.length)), 0, x); save(); all(); return {}; },
+      // the card under an answer: a rule to keep (who: every | me, his choice), to change or to remove
+      "rules.answer": ({ chat, item, yes, who }) => {
+        const c = ctx.chats.get(chat), i = c?.items.find((x) => x.id === item && x.k === "rule"); if (!i || i.done) throw no("That question is over."); const pid = c.project || "", to = !pid ? "every" : who || i.to || "me"; let made = {};
+        if (yes && i.act) { const r = find(i.rule, pid); if (r.t !== i.was) throw no("That rule changed meanwhile. Look at it again."); made = { id: r.id }; if (i.act === "remove") { remove(r.id, pid); all(); } else made = set({ id: r.id, project: pid, set: { t: i.t, ...(r.sum ? { sum: r.sum } : {}) } }); }
+        else if (yes) { const own = to === "every" && pid && mine(pid).find((x) => x.t === R.neat(i).t && !x.repo && x.when === "always"); made = own ? set({ id: own.id, project: pid, set: { who: "every", on: true } }) : add({ project: to === "every" ? "" : pid, t: i.t, who: to }); }      // one of this project that is to hold everywhere moves
+        ctx.chats.ev(chat, { k: "set", id: item, set: { done: yes ? "yes" : "no", ...(yes && !i.act ? { to } : {}) } }); return made;
+      },
     },
     start: all, stop: () => { for (const t of soon.values()) clearTimeout(t); },
   };

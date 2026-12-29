@@ -37,7 +37,14 @@ test("hardly heard while numbers stand there: they stay, and he reads what was h
 test("a name that was cut off (\"pre-\"): the files that begin like it", async () => {
   const files = ["cell/preflow.py", "cell/test_preflow.py", "cell/panel.vue", "cell/gas_valve.py"], w = world({ files: async () => files }), two = world({ files: async () => [...files, "cell/pre_check.py"], recent: () => ["cell/pre_check.py"] });
   for (const t of ["Open pre-", "Open, pre-.", "Show me the pre-"]) assert.equal((await w.say(t)).say, "Opened preflow.py.", t); assert.deepEqual((await two.say("Open pre-")).list.map((x) => x.t), ["pre_check.py", "preflow.py"]);
-  assert.equal((await w.say("Open thr-")).say, "I found no file called “thr-”."); assert.equal((await w.say("Open pre.")).what, "bad", "said like that it is no beginning");
+  assert.equal((await w.say("Open thr-")).say, "I found no file called “thr-”.");
+});
+test("cut off and written without the dash (\"Open pre\"): what begins like it, when nothing has that name", async () => {
+  const files = ["cell/preflow.py", "cell/panel.vue", "cell/gas_valve.py", "cell/things.py", "cell/files.js"], w = world({ files: async () => files }), two = world({ files: async () => [...files, "cell/pre_check.py"], recent: () => ["cell/pre_check.py"] });
+  for (const t of ["Open pre", "Open pre.", "Show me the pre."]) assert.equal((await w.say(t)).say, "Opened preflow.py.", t); assert.equal((await w.say("Open pre, line 12.")).say, "Opened preflow.py, line 12."); assert.equal((await world({ files: async () => ["a/prefix.py", "a/pre.py"] }).say("Open pre.")).say, "Opened pre.py.", "a file of that name first");
+  const many = world({ files: async () => ["a/preflow.py", "a/prefix.py", "b/predict.py"], recent: () => ["b/predict.py"] }), r = await many.say("Open pre."); assert.deepEqual([r.what, r.list.map((x) => x.t)], ["pick", ["predict.py", "preflow.py", "prefix.py"]]); assert.equal((await two.say("Open pre.")).say, "Opened pre_check.py.", "a word of the name");
+  for (const t of ["Open pr.", "Open the file.", "Open this.", "Open thr."]) assert.notEqual((await w.say(t)).what, "did", t); assert.notEqual((await w.say("Delete pre.")).what, "ask", "nothing is deleted on half a name");
+  const clicks = [], s = world({ files: async () => ["a/preview.py"], screen: async () => [{ id: "7", t: "Pre" }], page_: async (n, a) => (clicks.push([n, a]), { ok: true }) }); await s.say("Open pre."); assert.equal(s.log.length, 0, "what stands on the screen comes first"); assert.equal(clicks.length, 1);
 });
 test("what the talker may begin with before the sentence is over: only what is plainly for it", async () => {
   const at = { chat: "c1", project: "p1" }, w = world(); for (const t of ["Why does the arc start late?", "Add a test for it"]) assert.equal(w.A.talks(at, t), true, t); for (const t of ["Open preflow.", "Yes.", "No.", "Two.", "Stop.", "Commit.", "Hm"]) assert.equal(w.A.talks(at, t), false, t); assert.equal(world({ cards: () => [{ id: "a" }] }).A.talks(at, "Why does it want that?"), false, "a card is open: it may be the answer");

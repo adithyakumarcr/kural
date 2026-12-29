@@ -1,5 +1,5 @@
 <script setup>
-// "Computers": the ones he reaches over SSH. A password is typed here, used once by the host and forgotten; it is never in the page's state.
+// "Remote PC": the ones he reaches over SSH. A password is typed here, used once by the host and forgotten; it is never in the page's state.
 // Before it is sent he sees the fingerprint of the computer that answers.
 import { nextTick, onMounted, reactive, ref, watch } from "vue"; import { S } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Ic } from "../../parts/index.js"; import Menu from "../../kit/Menu.vue"; import { WORDS, at, terminal, desktop } from "../../core/computers.js";
 const root = ref(null), blank = () => ({ of: "", name: "", host: "", port: "", user: "", password: "", moves: true, print: "", busy: "", err: "" }), f = reactive(blank()), form = ref(false), into = (s) => nextTick(() => root.value?.querySelector(s)?.focus());
@@ -29,17 +29,17 @@ watch(() => S.addComputer, (on) => { if (on) { S.addComputer = false; begin(S.de
         <small class="ell" :title="d.t || at(d)">{{ at(d) }}<template v-if="WORDS[d.state]"> · <span :class="{ no: d.state === 'changed' || d.state === 'off' }">{{ WORDS[d.state] }}</span></template></small><small v-if="d.state === 'changed'" class="why">Its fingerprint is not the one you accepted, so nothing was sent. If you installed it new, set it up again and look at the new one.</small></span>
       <span class="end"><button v-if="d.state === 'setup'" class="btn" @click="begin(d)">Set up</button><button v-else-if="d.state === 'changed'" class="btn" @click="forget(d)">Set up again...</button><template v-else><button class="btn" :aria-label="'Terminal on ' + d.name" @click="terminal(d)">Terminal</button><button class="btn" :aria-label="'Desktop of ' + d.name" @click="desktop(d)">Desktop</button></template>
         <Menu :name="'pc-' + d.id" :title="'More for ' + d.name" right :width="220" cls="ib" :items="more(d)"><Ic n="more" /></Menu></span></div>
-    <form v-if="form" class="add" :class="{ first: !S.devices.length }" @submit.prevent="f.print ? connect() : look()"><h2 class="h2">{{ f.of ? `Set up ${f.name} again` : "Add a computer" }}</h2>
+    <form v-if="form" class="add" :class="{ first: !S.devices.length }" @submit.prevent="f.print ? connect() : look()"><h2 class="h2">{{ f.of ? `Set up ${f.name} again` : "Add a remote PC" }}</h2>
       <template v-if="!f.print"><template v-if="!f.of"><label><span>Name</span><input v-model="f.name" name="name" class="field" maxlength="40" placeholder="cell-robot" autocomplete="off" spellcheck="false" /></label>
           <label><span>Address</span><input v-model="f.host" name="host" class="field mono" placeholder="192.168.1.20 or raspberrypi.local" autocomplete="off" spellcheck="false" @blur="place" /></label>
           <label><span>User</span><input v-model="f.user" name="user" class="field mono" placeholder="pi" autocomplete="off" spellcheck="false" /></label>
           <label><span>Port</span><input v-model="f.port" name="port" class="field mono pt" inputmode="numeric" placeholder="22" autocomplete="off" /></label></template>
         <label><span>Password</span><span class="pw"><input v-model="f.password" name="password" class="field" type="password" autocomplete="off" /><small class="s3">Used once, never saved. Leave it empty if a key of your own SSH opens it.</small></span></label>
         <div v-if="!f.of" class="ln"><span>It can move something</span><span class="pw"><button type="button" class="sw" :class="{ on: f.moves }" role="switch" :aria-checked="f.moves" aria-label="It can move something" @click="f.moves = !f.moves" /><small class="s3">{{ f.moves ? "A chat sends nothing there until you hold a key." : "In Auto a chat runs commands there without asking." }}</small></span></div></template>
-      <template v-else><p>Is this your computer?</p><p class="mono pr">{{ f.print }}</p><p class="s3">{{ f.user }}@{{ f.host }} shows this fingerprint. On the computer itself this prints the same one: <span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span></p></template>
+      <template v-else><p>Is this your remote PC?</p><p class="mono pr">{{ f.print }}</p><p class="s3">{{ f.user }}@{{ f.host }} shows this fingerprint. On the remote PC itself this prints the same one: <span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span></p></template>
       <p v-if="f.err" class="err" role="alert">{{ f.err }}</p>
       <div class="do"><button class="btn p" :class="{ yes: f.print }" :disabled="!!f.busy || (!f.of && (!f.name.trim() || !f.host.trim()))">{{ f.busy || (f.print ? "Yes, connect" : "Next") }}</button><button type="button" class="btn q" @click="end">{{ f.print ? "No, cancel" : "Cancel" }}</button></div></form>
-    <button v-else class="btn new" @click="begin()">Add a computer</button>
+    <button v-else class="btn new" @click="begin()">Add a remote PC</button>
   </section>
 </template>
 <style scoped>

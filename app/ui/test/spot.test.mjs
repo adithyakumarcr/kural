@@ -9,7 +9,7 @@ const row = (q) => SETTINGS.map((r) => [score(q, r.row, `${r.group} ${r.words}`)
 
 test("a setting is found by its name and by other words for it", () => {
   assert.equal(row("text size")[0], "Text size");
-  for (const [q, want] of [["font", "App font"], ["dark", "Theme"], ["voice speed", "Speed"], ["privacy", "What leaves this computer"], ["autocomplete", "Tab completion"], ["speed of the voice", "Speed"], ["make it dark", "Theme"], ["sound when finished", "Notifications"]]) assert.ok(row(q).includes(want), `${q}: ${row(q)}`);
+  for (const [q, want] of [["font", "App font"], ["dark", "Theme"], ["voice speed", "Speed"], ["autocomplete", "Tab completion"], ["speed of the voice", "Speed"], ["make it dark", "Theme"], ["sound when finished", "Notifications"]]) assert.ok(row(q).includes(want), `${q}: ${row(q)}`);
   assert.deepEqual(row("zzzz"), []);
 });
 
@@ -41,7 +41,7 @@ test("the typed words are marked, and an answer's settings become buttons", () =
 });
 
 test("every row in the list stands on its page of Settings, and Ask names only those", () => {
-  const src = (p) => fs.readFileSync(new URL(`../src/views/settings/${p === "AI" ? "Ai" : p}.vue`, import.meta.url), "utf8") + (p === "AI" ? fs.readFileSync(new URL("../src/core/ais.js", import.meta.url), "utf8") : "");
+  const src = (p) => fs.readFileSync(new URL(`../src/views/settings/${p === "AI" ? "Ai" : p}.vue`, import.meta.url), "utf8") + (p === "AI" ? fs.readFileSync(new URL("../src/core/ais.js", import.meta.url), "utf8") : p === "KuralRules" ? fs.readFileSync(new URL("../src/views/Rules.vue", import.meta.url), "utf8") : "");
   for (const r of SETTINGS) assert.ok(src(r.page).includes(r.row), `${r.page}: ${r.row}`);
   const about = createRequire(import.meta.url)("../../host/quick/about.js")();
   for (const l of about.split("\n").filter((l) => /^Settings > .+: /.test(l))) for (const t of l.split(": ")[1].replace(/\.$/, "").split(", ")) assert.ok(SETTINGS.some((r) => r.row === t), t);

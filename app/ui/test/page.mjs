@@ -35,5 +35,7 @@ export async function page(...files) {
   const m = await import(pathToFileURL(file)); fs.rmSync(path.dirname(file), { recursive: true });
   /** Draws one component. n: how often each kind of component was drawn again. */
   const draw = (C, props, n = {}) => { const el = new El("div"), app = m.createApp({ render: () => m.h(C, props) }); app.mixin({ updated() { const k = this.$options.__name || "?"; n[k] = (n[k] || 0) + 1; } }); app.config.warnHandler = noop; app.mount(el); return { el, n, end: () => app.unmount() }; };
-  return { ...m, S: m.store.S, V: m.changes.V, D: m.changes.D, draw };
+  /** Until the host has answered what was asked, and what was asked because of that: answers come in the order of the questions, so the one to a last question says that the others are there. A busy computer takes longer than any fixed time. */
+  const settled = async (n = 6) => { const on = setInterval(noop, 1000); /* a port alone keeps no test running */ try { for (let i = 0; i < n; i++) { await m.actions.call("app.hello"); await new Promise((r) => setTimeout(r)); await m.nextTick(); } } finally { clearInterval(on); } };
+  return { ...m, settled, S: m.store.S, V: m.changes.V, D: m.changes.D, draw };
 }

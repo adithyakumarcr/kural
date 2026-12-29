@@ -2,8 +2,8 @@
 // What was said and done in a chat. Results first, details behind one line. The scrolling is in Stream.vue.
 // The items are the protocol's (app/protocol/chat.mjs).
 import { h, computed, reactive, ref, watch, onUnmounted, nextTick, provide } from "vue"; import { S, base, repoOf, repoName } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Ic, Txt } from "../../parts/index.js";
-import { time, many, also, resets, plainly } from "../../core/words.js"; import { passed } from "./result.js"; import { span } from "./span.js"; import { keeps } from "./kept.js"; import { editOf, lastEdit, putEdit } from "../../core/places.js"; import { AIS, aiOf } from "../../core/ais.js";
-import { colorOf } from "../../core/roles.js"; import Rich from "./Rich.vue"; import Robot from "./Robot.vue"; import Questions from "./Questions.vue"; import Term from "./Term.vue"; import Steps from "./Steps.vue"; import Chip from "../../core/Chip.vue"; import Mentions from "../../core/Mentions.vue"; import { mentionBox } from "../../core/mentionBox.js"; import AtList from "../../core/AtList.vue"; import ShortcutCard from "../../core/ShortcutCard.vue"; import SlashList from "../../core/SlashList.vue"; import { took, withTyped, places, plain } from "../../core/shortcuts.js"; import Prs from "../changes/Prs.vue"; import Helper from "./Helper.vue"; import PageWork from "./PageWork.vue"; import { see as seePage, pageOf, pageHere } from "../../core/browse.js"; import Agents from "./Agents.vue"; import Back from "./Back.vue"; import RuleAsk from "./RuleAsk.vue"; import Menu from "../../kit/Menu.vue"; import { toRules } from "../../core/rules.js";
+import { time, many, also, resets, plainly } from "../../core/words.js"; import { passed } from "./result.js"; import { span } from "./span.js"; import { keeps } from "./kept.js"; import { editOf, lastEdit, putEdit } from "../../core/places.js"; import { AIS, aiOf, answers, groups } from "../../core/ais.js";
+import { colorOf } from "../../core/roles.js"; import Rich from "./Rich.vue"; import Robot from "./Robot.vue"; import Questions from "./Questions.vue"; import Term from "./Term.vue"; import Steps from "./Steps.vue"; import Chip from "../../core/Chip.vue"; import Mentions from "../../core/Mentions.vue"; import { mentionBox } from "../../core/mentionBox.js"; import AtList from "../../core/AtList.vue"; import ShortcutCard from "../../core/ShortcutCard.vue"; import SlashList from "../../core/SlashList.vue"; import { took, withTyped, places, plain } from "../../core/shortcuts.js"; import Prs from "../changes/Prs.vue"; import Helper from "./Helper.vue"; import PageWork from "./PageWork.vue"; import { see as seePage, pageOf, pageHere } from "../../core/browse.js"; import Agents from "./Agents.vue"; import Group from "./Group.vue"; import { inOrder, talking } from "./group.js"; import Back from "./Back.vue"; import RuleAsk from "./RuleAsk.vue"; import Menu from "../../kit/Menu.vue"; import { toRules } from "../../core/rules.js";
 const p = defineProps({ c: Object, slim: Boolean, start: Function /* the block he was at when he left this chat */ }), open = reactive({}), run = computed(() => p.c.status !== "idle"), asked = computed(() => p.c.status === "ask");
 provide("chat", computed(() => p.c));   // pictures in the words and in the steps are asked for in this chat's name
 const WORK = (i) => i.k === "think" || i.k === "step" || i.k === "files" || (i.k === "term" && (i.state === "ok" || i.state === "run"));
@@ -12,6 +12,7 @@ const queued = computed(() => p.c.items.filter((i) => i.k === "me" && i.wait)), 
 const alone = computed(() => { const f = p.c.sub === "Waits" && S.faults.find((f) => (f.ai || "claude") === aiOf(p.c.model) && (/^(claude|login|codex|(codex-)?offline)$/.test(f.id) || f.self)); return !f ? "" : f.self ? `at ${resets(f.until).slice(-5)}` : /offline$/.test(f.id) ? "when the internet is back" : `when ${AIS[aiOf(p.c.model)].name} is ready`; });
 // steps, commands and changed files of one stretch are one line "Worked ...", the files it changed stand after the answer
 function build(L, newest) {
+  L = inOrder(L);
   const out = []; let g = null, from = 0, own = null, after = false /* the agents: their time stands in their card */;
   let at = 0, part = [];   // a card carries how long the answer had worked (without waiting): the stretches of one answer are the differences
   const close = () => { if (g?.fl.length) out.push({ k: "did", key: "d" + g.key, g }); g = null; };
@@ -26,12 +27,12 @@ function build(L, newest) {
     if ((i.k === "me" && !i.joined) || (i.k === "plan" && i.state === "built")) { own = i; at = 0; part = []; after = false; }   // the item an answer belongs to: the host keeps its seconds there
     if (WORK(i)) { if (!g) { out.push((g = { k: "work", key: "w" + i.id, l: [], fl: [], from, own, s0: at, after })); part.push(g); } g.l.push(i); g.to = i.at; end = i.id; if (i.k === "files" && i.f.length) g.fl.push(i); }
     else if (i.k === "ans" || i.k === "line" || (i.k === "me" && i.joined)) { out.push({ k: i.k, key: i.id, it: i }); if (g && i.k === "ans") g.to = i.at; }
-    else { if (i.k === "me") from = i.at; close(); out.push({ k: i.k, key: i.id, it: i }); if (i.k === "agents") { from = i.at + (i.ms || 0); after = true; } }
+    else { if (i.k === "me") from = i.at; close(); out.push({ k: i.k, key: i.id, it: i }); if (i.k === "agents" || i.k === "group") { from = i.at + (i.ms || 0); after = true; } }
     if (i.k === "ans" || (i.k === "plan" && i.text)) said.push(i);
   }
   if (!newest) { close(); acts(); return tidy(out); }
   const last = L.at(-1), tail = L.findLast((i) => !(i.k === "ask" && i.agent));
-  if (run.value && !asked.value && !(last?.k === "ans" && last.live) && last?.k !== "prs" && !(last?.k === "ai" && !last.ms) && !(tail?.k === "agents" && tail.state === "run")) { if (g) { g.live = true; out.splice(out.indexOf(g), 1); out.push(g); g = null; } else out.push({ k: "work", key: "live", l: [], fl: [], live: true, own }); }
+  if (run.value && !asked.value && !(last?.k === "ans" && last.live) && last?.k !== "prs" && !(last?.k === "ai" && !last.ms) && !(tail?.k === "agents" && tail.state === "run") && !(tail?.k === "group" && !tail.work && /^(run|pause)$/.test(tail.state))) { if (g) { g.live = true; out.splice(out.indexOf(g), 1); out.push(g); g = null; } else if (!talking(p.c)) /* who speaks stands there */ out.push({ k: "work", key: "live", l: [], fl: [], live: true, own }); }
   else { if (g && run.value && !asked.value && last?.k !== "prs") { g.live = true; g = null; } close(); }
   if (!run.value) acts();
   return tidy(out);
@@ -48,7 +49,7 @@ const turns = computed((was) => {
 const queue = (l) => { const asks = l.filter((b) => b.k === "ask" && b.it.agent && !b.it.done); if (asks.length < 3) return l; const rest = new Set(asks.slice(1)), i = l.indexOf(asks[1]), out = l.filter((b) => !rest.has(b)); out.splice(i, 0, { k: "after", key: "after", n: rest.size }); return out; };
 const blocks = computed(() => {
   const out = turns.value.flatMap((t) => t.blocks.value), me = out.findLastIndex((b) => b.k === "me" && !b.it.joined), did = out.findLastIndex((b) => b.k === "did");
-  out.forEach((b, i) => { if (b.k === "did") b.past = i < did; /* only the newest line shows its buttons, the others when he points at them */ else if (b.k === "agents") b.past = i < me; }); return queue(out);
+  out.forEach((b, i) => { if (b.k === "did") b.past = i < did; /* only the newest line shows its buttons, the others when he points at them */ else if (b.k === "agents" || b.k === "group") b.past = i < me; }); return queue(out);
 });
 // only a part of a long chat is drawn (span.js). What waits for him and what he has open is always there
 const part = span(() => blocks.value.length), index = (key) => blocks.value.findIndex((b) => b.key === key);
@@ -158,7 +159,9 @@ watch(() => p.c.id, () => { edit.value = ""; back.value = null; for (const k in 
 // what was open in Code when he sent went along by itself: it is no chip of his
 const own = (i) => (i.chips || []).filter((x) => x.k !== "open" && !x.in), seen = (i) => (i.chips || []).filter((x) => x.k === "open");
 const long = (t) => t.length > 900 || t.split("\n").length > 14, all = reactive({});
-const STOP = { user: "Stopped.", cut: "Stopped when Kural closed.", error: "Stopped by an error.", limit: "Stopped at the usage limit.", login: "Signed out." };
+const STOP = { user: "Stopped.", cut: "Stopped when Kural closed.", error: "Stopped by an error.", limit: "Stopped at the usage limit.", login: "Signed out.", model: "" };
+/** The way back from a model his account doesn’t have: the usual one of the same AI answers the same message. */
+const instead = computed(() => { const m = groups().find((g) => g.ai === aiOf(p.c.model))?.models[0]; return m && m.id !== answers(p.c.model) ? m : null; }), useUsual = async () => { const r = await A.setChat(p.c.id, { model: instead.value.id }); if (r.ok) await A.goOn(p.c); };
 const codeOf = (it) => (typeof it.code === "string" ? [{ p: "", l: it.code.split("\n").map((l) => ["", l]) }] : it.code);
 const size = (it) => codeOf(it).reduce((a, x) => a + x.l.length, 0);
 const cut = (it, k) => { let left = open["c" + k] ? 1e9 : 8; return codeOf(it).map((x) => { const l = x.l.slice(0, Math.max(0, left)); left -= x.l.length; return { p: x.p, l }; }).filter((x) => x.l.length); };
@@ -179,6 +182,7 @@ const building = computed(() => !p.c.items.slice(p.c.items.indexOf(plan.value) +
       </div>
 
       <Agents v-else-if="b.k === 'agents'" :data-b="b.key" :it="b.it" :c="c" :past="!!b.past" />
+      <Group v-else-if="b.k === 'group'" :data-b="b.key" :it="b.it" :c="c" :past="!!b.past" />
       <div v-else-if="b.k === 'work'" :data-b="b.key" class="work"><button class="row w" :aria-label="b.live ? 'Steps so far' : null" :aria-expanded="!!open[b.key]" :disabled="!b.l.length" @click="open[b.key] = !open[b.key]; folds.forget('steps ' + b.l[0].id)"><i v-if="b.live" class="slash run" /><template v-if="b.live"><Doing :b="b" class="ell" role="status" /><Secs /></template><span v-else class="ell">{{ sum(b) }}</span><Ic v-if="b.l.length" :n="open[b.key] ? 'chevron' : 'right'" :s="12" /></button>
         <div v-if="b.live && !open[b.key] && thinks && !writes" class="thought" aria-label="What it thinks"><Thought /></div>
         <div v-if="b.live && asksIt(b)" class="s2 wt" role="status"><Txt :t="asksIt(b)" /></div>
@@ -205,7 +209,7 @@ const building = computed(() => !p.c.items.slice(p.c.items.indexOf(plan.value) +
       <div v-else-if="b.k === 'plan'" :data-b="b.key" class="pl" :class="{ pale: b.it.state === 'old' }"><b class="t14"><Txt :t="b.it.t" /></b><ol v-if="b.it.steps?.length" :class="{ named: b.it.steps.some((x) => repoName(x.repo)) }"><li v-for="(x, j) in b.it.steps" :key="j"><span class="s3 nr">{{ j + 1 }}</span><span class="s3 rn">{{ repoName(x.repo) }}</span><span><Txt :t="x.t" /></span></li></ol><Rich v-else-if="b.it.text" :t="b.it.text" />
         <div v-if="b.it.state === 'open'" class="flex"><button class="btn p" :disabled="run && !asked" @click="A.build(c, b.it.id)">Build it</button></div><div v-else class="s3 sm">{{ b.it.state === "built" ? (run && b.it === plan && building ? "Building" : "Built") : "Replaced by a newer plan" }}</div></div>
 
-      <template v-else-if="b.k === 'stop'"><div v-if="b.it.over" :data-b="b.key" class="s3 sm">Stopped</div><div v-else :data-b="b.key" class="st"><span class="s2">{{ STOP[b.it.why] || "Stopped." }} {{ b.it.t || "" }}<template v-if="c.did && b.it.why === 'user'"> The work so far is kept.</template></span><button v-if="c.cut && !run && !(b.it.why === 'limit' && S.faults?.some((f) => f.id === 'limit'))" class="btn" @click="A.goOn(c)">Continue</button></div></template>
+      <template v-else-if="b.k === 'stop'"><div v-if="b.it.over" :data-b="b.key" class="s3 sm">Stopped</div><div v-else :data-b="b.key" class="st"><span class="s2">{{ STOP[b.it.why] ?? "Stopped." }} {{ b.it.t || "" }}<template v-if="c.did && b.it.why === 'user'"> The work so far is kept.</template></span><button v-if="c.cut && !run && !(b.it.why === 'limit' && S.faults?.some((f) => f.id === 'limit'))" class="btn" @click="b.it.why === 'model' && instead ? useUsual() : A.goOn(c)">{{ b.it.why === "model" && instead ? `Use ${instead.name}` : "Continue" }}</button></div></template>
       <Helper v-else-if="b.k === 'ai'" :data-b="b.key" :it="b.it" :c="c" />
       <PageWork v-else-if="b.k === 'page'" :data-b="b.key" :it="b.it" :c="c" />
       <Term v-else-if="b.k === 'term'" :data-b="b.key" :it="b.it" :c="c" />

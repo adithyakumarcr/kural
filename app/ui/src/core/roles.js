@@ -13,11 +13,6 @@ export const lostHow = (id, short) => (id.startsWith("p:") ? (short ? "not in th
 /** Those he can choose in this project: the ready made ones, his own, the project's. */
 export const usable = (pid = S.projectId) => S.roles.filter((r) => !r.hidden && (r.from !== "project" || r.project === pid));
 const face = (r) => ({ id: r.id, name: r.name, sign: r.sign, color: r.color, ...(r.mode ? { mode: r.mode } : {}) });
-const STRICT = ["auto", "agent", "plan"], at = (m) => STRICT.indexOf(m);
-/** The mode that counts in a chat: a role makes it stricter, never freer (the host decides by the same rule). */
-export const modeOf = (c) => (c?.role?.mode && at(c.role.mode) > at(c.mode) ? c.role.mode : c?.mode);
-/** Why a mode can't be chosen here, or "". */
-export const shut = (c, mode) => (c?.role?.mode && at(c.role.mode) > at(mode) ? (c.role.mode === "plan" ? `${c.role.name} changes nothing` : `${c.role.name} always asks before commands`) : "");
 /** A chat without a name of its own is called after its role. */
 export const called = (c) => (c?.title === "New chat" && c.role ? c.role.name : c?.title || "");
 /** What a role does, for the big question of an empty chat. */
@@ -41,7 +36,7 @@ export const make = () => { begin(); A.settingsPage("Roles"); };
 
 // ---------- the one he writes. It stays here when he closes the settings: nothing he wrote is lost
 export const form = reactive({ on: false, id: "", words: "", busy: false, note: "", err: "", was: "", role: null });
-const EMPTY = { name: "", sign: "person", color: 1, does: "", instructions: "", model: "", effort: "", mode: "" };
+const EMPTY = { name: "", sign: "person", color: 1, does: "", instructions: "", model: "" };
 const another = (name) => { const has = new Set((S.roles || []).filter((x) => x.from !== "project").map((x) => x.name.toLowerCase())); let n = name; for (let i = 2; has.has(n.toLowerCase()); i++) n = `${name.slice(0, 27)} ${i}`; return n; };      // (a copy can be saved as it stands)
 export const dirty = () => form.on && !!form.role && JSON.stringify(form.role) !== form.was;
 /** r: change this one; with copy a new one that begins like it. Nothing: "What should it do?" */

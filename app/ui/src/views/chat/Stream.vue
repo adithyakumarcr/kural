@@ -1,7 +1,7 @@
 <script setup>
 // The talk of one chat with its scrolling: it follows the last line only when he is at the end, else a "Latest" button.
 // Ctrl F finds words in it. Of a long talk only a part is drawn (span.js): what he comes near to is added, what is far away goes.
-import { ref, watch, nextTick, onMounted, onUnmounted } from "vue"; import { S } from "../../core/store.js"; import { Ic } from "../../parts/index.js"; import Items from "./Items.vue"; import { FAR } from "./span.js"; import { placeOf, putPlace } from "../../core/places.js"; import Find from "./FindIn.vue";
+import { ref, watch, nextTick, onMounted, onUnmounted, provide } from "vue"; import { S } from "../../core/store.js"; import { Ic } from "../../parts/index.js"; import Items from "./Items.vue"; import { FAR } from "./span.js"; import { placeOf, putPlace } from "../../core/places.js"; import Find from "./FindIn.vue"; import { talking } from "./group.js";
 const p = defineProps({ c: Object, slim: Boolean, side: Boolean /* beside the code */, on: { type: Boolean, default: true } }), box = ref(null), col = ref(null), items = ref(null), far = ref(false), find = ref(false); let stick = true, low = false /* he went to the end himself: it stays there */, top = 0, tall = 0, hand = 0, still = null /* the place he came back to, for its first two seconds */, ro;
 async function down(smooth) { let b = box.value; if (!b) return; if (!part().end()) { await jump(() => part().tail()); b = box.value; if (!b) return; if (smooth) b.scrollTop = b.scrollHeight - 3 * b.clientHeight; } b.scrollTo({ top: b.scrollHeight, behavior: smooth ? "smooth" : "instant" }); stick = true; low = !!smooth; far.value = false; }
 // Only his own hand lets go of the end. When a row folds away and another comes, the list moves up by itself: not him.
@@ -61,11 +61,11 @@ onMounted(() => { ro = new ResizeObserver(() => { if (mark) settle(); if (stick)
 let last = 0; const twice = (e) => { if (e.detail > 1 && Date.now() - last < 1500) e.preventDefault(); }, second = (e) => { const b = e.target.closest("button"); if (e.detail > 1 && b && !b.hasAttribute("aria-expanded") && Date.now() - last < 1500) { e.stopPropagation(); e.preventDefault(); return true; } if (b) last = Date.now(); };
 // he unfolds something: the page stays where it is
 const hold = (e) => { if (second(e)) return; const b = e.target.closest("button"); if (b?.hasAttribute("aria-expanded") || b?.closest(".pic")) stick = low = false; };
-defineExpose({ down });
+defineExpose({ down }); provide("down", () => down()); provide("find", find);      // for a group chat (Group.vue): his words there are in sight at once, and Ctrl F looks through all of it
 </script>
 <template>
   <div class="stream" :class="{ slim }" @mousedown.capture="twice"><Find v-if="find" :n="find" :word="word" :root="col" :c="c" :whole="whole" :end="() => part().end()" :went="went" @close="find = false; nextTick(fill)" />
-    <div ref="box" class="scroll sbox" tabindex="-1" @scroll.passive="scrolled" @wheel.passive="touch" @touchmove.passive="touch" @pointerdown="touch" @keydown="press"><div ref="col" class="scol" role="log" aria-label="Conversation" :aria-busy="c.status === 'run'" @click.capture="hold"><Items ref="items" :start="start" :c="c" :slim="slim" /></div></div>
+    <div ref="box" class="scroll sbox" tabindex="-1" @scroll.passive="scrolled" @wheel.passive="touch" @touchmove.passive="touch" @pointerdown="touch" @keydown="press"><div ref="col" class="scol" role="log" aria-label="Conversation" :aria-busy="c.status === 'run' && !talking(c)" @click.capture="hold"><Items ref="items" :start="start" :c="c" :slim="slim" /></div></div>
     <button v-if="far" class="lt" @click="down(true)">Latest<Ic n="chevron" :s="12" /></button></div>
 </template>
 <style scoped>

@@ -7,7 +7,7 @@ git(api, "init", "-q", "-b", "main"); fs.writeFileSync(path.join(api, "a.txt"), 
 const ask = (tool, input, more = {}) => decide({ tool, input, mode: "agent", plain: true, watched: true, repos: [{ id: "api", dir: api, access: "edit" }], cwd: api, writeRoots: [api], readRoots: [api], allowAll: ["command"], ...more }), run = (command, more) => ask("Bash", { command, cwd: api }, more);
 
 test("a path that goes up behind a link is the file it really opens, not one of the project", { skip: WIN }, () => {
-  fs.symlinkSync(away, path.join(api, "docs")); fs.symlinkSync("sub/deep", path.join(api, "in")); fs.mkdirSync(path.join(api, "a")); fs.symlinkSync("..", path.join(api, "a/up"));
+  fs.writeFileSync(path.join(top, "code/x.txt"), "x\n"); fs.symlinkSync(away, path.join(api, "docs")); fs.symlinkSync("sub/deep", path.join(api, "in")); fs.mkdirSync(path.join(api, "a")); fs.symlinkSync("..", path.join(api, "a/up"));
   for (const mode of ["agent", "plan"]) for (const c of ["cat docs/../x.txt", "cat ./docs/../x.txt", "git -C docs/.. log", "cd a/up && cat ../x.txt"]) assert.ok(!run(c, { mode, allowAll: [] }).allow, `${mode}: ${c}`);
   const v = run("cat docs/../x.txt"); assert.ok(v.ask && v.risky.why.includes("away"), JSON.stringify(v)); for (const c of ["rm docs/../x.txt", "echo a > docs/../x.txt", "cp a.txt docs/../y.txt", "rm -rf docs/../docs", "cd -P docs/.. && touch y"]) assert.match(run(c).risky?.why || "", /outside this project/, c);
   for (const c of ["cat in/../b.txt", "cat sub/../a.txt", "cd sub && cat ../a.txt", "cat sub/deep/../../a.txt", "cd docs/.. && cat a.txt"]) assert.ok(run(c, { mode: "plan", allowAll: [] }).allow, c); for (const c of ["rm sub/../a.txt", "cd sub/deep && touch ../c", "cp a.txt in/../c.txt"]) assert.ok(run(c).allow, c);

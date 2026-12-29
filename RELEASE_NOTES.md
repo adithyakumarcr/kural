@@ -1,3 +1,34 @@
+## What's new in 2.0.0-alpha.7
+
+- **Agents talk with each other.** "Let two agents discuss this" or "a role play with Maya, Sam and Arjun": they speak in turn,
+  Claude and ChatGPT mixed if you like, and you read along as in a group chat. Write to all or to one of them, pause, or
+  stop. Agents that work side by side can write to each other, too.
+- **Effort.** Low, Medium, High, Extra or Max beside the model in the chat box, and **Ultracode** for big coding tasks: Kural
+  plans first and shares the work among agents.
+- **More models.** Older models of Claude and ChatGPT that still work with your account, in the model menu.
+- **Plan works in the terminal.** It runs commands, tests and builds without asking, and changes nothing in your project's
+  code: if a command does so all the same, Kural puts it back and says so. When it is not certain that the
+  command did it, Kural leaves the file and says that. Machines, `sudo`, `main` and what posts or publishes still ask.
+- **Find skills.** More than 100 skills from public collections in Settings, such as brainstorming, grouped by what they are
+  for, with a search. You look at a skill before you add it. **Add from an address** takes a GitHub repository, an https
+  address or ssh.
+- **Kural Rules.** Rules for all your projects have their own page in Settings. Say "from now on, always ..." in a chat and
+  Kural offers to make it one.
+- **Tab completion in the terminal is back**, with commit messages from your changes and plain words that become a command.
+- **ChatGPT is asked without a card** once you are signed in there. The chat shows what it was asked. A card comes only when
+  there is something for you to decide, such as a file that may hold a password or lies outside the project.
+- **Connectors** are found in the public list while you type.
+- **Remove folder from project** with a right click in the Explorer.
+- **Roles** have only a model to choose. What a chat may do is set in the chat alone: a role that never used Auto or only
+  planned no longer limits it.
+- Settings has its name on top, Computers are called Remote PC, and a project's settings no longer list its commands.
+
+**Tested so far:** this version came quickly. Kural's automatic tests ran on Ubuntu, a Mac and Windows, and most of the new
+things were looked at once on Ubuntu with stand-ins for the AIs. The long round by hand that alpha.6 had was not repeated.
+
+**Who gets it.** Kural 2 offers it by itself within a day, or at once with "Look for new versions" in Settings, General; then
+click "Install and restart". Your projects, chats and settings stay.
+
 ## What's new in 2.0.0-alpha.6
 
 - **Coming from Kural 1.3 is a short wizard** at the first start: it shows what it found and brings it over, also in the

@@ -6,15 +6,17 @@ const several = () => (project.value.repos?.length || 0) > 1;
 export const holds = (r) => [r.on === false ? "Off" : "", r.when === "files" ? `For ${r.globs.join(", ")}` : r.when === "fits" ? `When it fits: ${r.about}` : r.when === "named" ? `Only with @${r.name}` : "Always", r.repo && several() ? `in ${repoName(r.repo)}` : "", r.from === "cursor" ? "from .cursor/rules" : ""].filter(Boolean).join(" · ");
 /** Who has it: the lines of a menu. r: {who, repo}. */
 export function whose(r, run) {
-  if (project.value.none) return []; const repos = project.value.repos || [], more = several(), on = (who, repo = "") => r.who === who && (r.repo || "") === repo, shut = (x) => x.trust !== "yes" || x.missing, every = ["-", { t: "In every project", on: r.who === "every", run: () => run("every", "") }];
+  if (project.value.none) return []; const repos = project.value.repos || [], more = several(), on = (who, repo = "") => r.who === who && (r.repo || "") === repo, shut = (x) => x.trust !== "yes" || x.missing, every = ["-", { t: "All projects", s: "One of the Kural Rules", on: r.who === "every", run: () => run("every", "") }];
   const me = { t: more ? "The whole project" : "Only me", s: more ? "" : "Kural keeps it, not the repository", on: on("me"), run: () => run("me", "") };
   if (!more) return [me, ...repos.map((x) => ({ t: "The team", s: shut(x) ? "Trust the folder first" : "A file in .kural/rules, it goes along with a commit", off: shut(x), on: on("team", x.id), run: () => run("team", x.id) })), ...every];
   const each = (who) => repos.map((x) => ({ t: x.name || x.id, end: who === "team" && shut(x) ? "Not trusted" : "", off: who === "team" && shut(x), on: on(who, x.id), run: () => run(who, x.id) }));
   return [{ cap: "Only me" }, me, ...each("me"), { cap: "The team, as a file in" }, ...each("team"), ...every];
 }
-export const who = (r) => (r.who === "every" ? "In every project" : `${r.who === "me" ? "Only me" : "The team"}${r.repo && several() ? `, in ${repoName(r.repo)}` : ""}`);
+export const who = (r) => (r.who === "every" ? "All projects" : `${r.who === "me" ? "Only me" : "The team"}${r.repo && several() ? `, in ${repoName(r.repo)}` : ""}`);
+/** To Kural Rules: those for all projects. */
+export const toKural = () => A.settingsRow("KuralRules", "New rule");
 /** To the rules of this project. text: stands in the field already. */
-export function toRules(text = "") { if (project.value.none) return A.settingsRow("AI", "Your rules in every project"); S.rulesAt = { text, n: (S.rulesAt?.n || 0) + 1 }; A.go("project"); }
+export function toRules(text = "") { if (project.value.none) return toKural(); S.rulesAt = { text, n: (S.rulesAt?.n || 0) + 1 }; A.go("project"); }
 /** A new rule for the project of a chat, and what he can do about it at once. */
 export async function make(o) {
   const r = await A.act("rules.add", o); if (r.ok && r.had) A.toast("Kural follows this rule already."); else if (r.ok) A.toast("Kural follows it from the next message on.", () => A.act("rules.remove", { ...(o.project ? { project: o.project } : {}), id: r.id })); return r;

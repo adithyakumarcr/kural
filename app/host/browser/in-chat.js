@@ -16,7 +16,7 @@ class Browse {
   get on() { return !!this.A?.on; }
   /** The chat whose answers count: an agent asks nothing twice that the chat was asked. */
   get top() { return this.k.lead || this.k; }
-  /** The mode that counts: a role, the chat that leads, or a spoken message may make it stricter. */
+  /** The mode that counts: the chat that leads, or a spoken message may make it stricter. */
   get mode() { return this.k.c ? this.k.as : ""; }
   get sites() { return this.top.c?.web?.sites || {}; }
   call(name, a, signal) { this.A.join(this); return this.A.call(this.k.id, name, a, signal); }

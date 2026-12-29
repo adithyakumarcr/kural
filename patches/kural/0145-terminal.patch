@@ -1,0 +1,57 @@
+diff --git a/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminal.suggest.contribution.ts b/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminal.suggest.contribution.ts
+--- a/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminal.suggest.contribution.ts
++++ b/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminal.suggest.contribution.ts
+@@ -450,6 +450,14 @@ registerActiveInstanceAction({
+ 	run: (activeInstance) => TerminalSuggestContribution.get(activeInstance)?.addon?.requestCompletions(true)
+ });
+ 
++// Kural: for its bridge, see kuralAgain
++registerActiveInstanceAction({
++	id: '_kural.terminal.suggest',
++	title: localize2('kural.terminal.suggest', 'Kural: Show Suggestions Again'),
++	f1: false,
++	run: (activeInstance) => TerminalSuggestContribution.get(activeInstance)?.addon?.kuralAgain()
++});
++
+ registerActiveInstanceAction({
+ 	id: TerminalSuggestCommandId.ResetWidgetSize,
+ 	title: localize2('workbench.action.terminal.resetSuggestWidgetSize', 'Reset Suggest Widget Size'),
+diff --git a/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminalSuggestAddon.ts b/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminalSuggestAddon.ts
+--- a/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminalSuggestAddon.ts
++++ b/src/vs/workbench/contrib/terminalContrib/suggest/browser/terminalSuggestAddon.ts
+@@ -451,6 +451,18 @@ export class SuggestAddon extends Disposable implements ITerminalAddon, ISuggest
+ 		}
+ 	}
+ 
++	/**
++	 * Kural: the line of its model is there now (`bridge/terminal.js`), so the list is made again, as if by itself: Enter goes on running what
++	 * he typed. After Ctrl+Space, the only way in for an extension, it takes the first line. Not when he has gone down in the list, and
++	 * not when he has run the line meanwhile.
++	 */
++	async kuralAgain(): Promise<void> {
++		if (!this._promptInputModel?.prefix.trim() || this._terminalSuggestWidgetVisibleContextKey.get() && (this._suggestWidget?.getFocusedItem()?.index ?? 0) > 0) {
++			return;
++		}
++		await this.requestCompletions();
++	}
++
+ 	private _addPropertiesToInlineCompletionItem(completions: ITerminalCompletion[]): void {
+ 		const inlineCompletionLabel = (isString(this._inlineCompletionItem.completion.label) ? this._inlineCompletionItem.completion.label : this._inlineCompletionItem.completion.label.label).trim();
+ 		const inlineCompletionMatchIndex = completions.findIndex(c => isString(c.label) ? c.label === inlineCompletionLabel : c.label.label === inlineCompletionLabel);
+diff --git a/src/vs/workbench/services/suggest/browser/simpleCompletionModel.ts b/src/vs/workbench/services/suggest/browser/simpleCompletionModel.ts
+--- a/src/vs/workbench/services/suggest/browser/simpleCompletionModel.ts
++++ b/src/vs/workbench/services/suggest/browser/simpleCompletionModel.ts
+@@ -169,6 +169,13 @@ export class SimpleCompletionModel<T extends SimpleCompletionItem> {
+ 					// 	}
+ 
+ 				} else {
++					// Kural: only what begins with what he typed ("ori" listed ./.dockerignore), also behind the "./" of a file. The list is short then, and
++					// Tab, which takes its first line, never puts something else in the place of his word
++					const kuralTyped = wordLow.slice(wordPos);
++					if (!item.labelLow.startsWith(kuralTyped) && !(/^\.[\\\/]/.test(item.labelLow) && item.labelLow.slice(2).startsWith(kuralTyped))) {
++						continue;
++					}
++
+ 					// by default match `word` against the `label`
+ 					const match = scoreFn(word, wordLow, wordPos, item.textLabel, item.labelLow, 0, this._fuzzyScoreOptions);
+ 					if (!match && word !== '') {

@@ -1,15 +1,18 @@
 // The user's Claude Code: is it there, new enough, signed in; how much of the plan is used; and everything that stops Kural from
 // working, as one sentence with one button (state.faults). Kural starts his own program and never reads or stores its login.
 const fs = require("fs"), os = require("os"), net = require("net"), path = require("path"), { spawn, run: runs, end } = require("./kids"), { installer, fault: saidBy } = require("../core/installer"), { held, HELD } = require("../core/hold");
-const { findClaude, askShell, cleanEnv, bash, NEEDS, WIN } = require("./find"), { settled } = require("../core/path"), { killTree } = require("./killtree"), files = require("../core/files"), { Claude } = require("./process");
+const { findClaude, askShell, cleanEnv, bash, NEEDS, WIN } = require("./find"), { settled } = require("../core/path"), { killTree } = require("./killtree"), files = require("../core/files"), { Claude } = require("./process"), { modelsOf, moreOf } = require("./models");
 const OLDEST = "2.1.0", BASIC = [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }];
 const older = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), day = (t) => `${new Date(t).toLocaleDateString("en-GB", { weekday: "long" })}, ${clock(t)}`;
 
-/** What went wrong, from the words of Claude Code: login | limit | plan | blocked | offline | busy | "" */
+// (Claude Code: "There's an issue with the selected model (x). It may not exist or you may not have access to it.")
+const NOT_HIS = /issue with the selected model|model.{0,120}may not (exist|have access)|model_not_found|not_found_error.{0,80}model/i;
+/** What went wrong, from the words of Claude Code: model | login | limit | plan | blocked | offline | busy | "" */
 function kindOf(text) {
   const t = String(text || "");
   if (/usage limit|hit your .{0,30}limit|limit reached|out of (extra )?usage/i.test(t)) return "limit";
+  if (NOT_HIS.test(t)) return "model";
   if (/not logged in|\/login|invalid api key|oauth|authentication|\b401\b/i.test(t)) return "login";
   if (/does not include|credit balance|no claude code|\b403\b/i.test(t)) return "plan";
   if (/certificate|self.signed|CERT_/i.test(t)) return "blocked";
@@ -70,13 +73,8 @@ module.exports = (ctx, { release, stopChat }) => {
   // ---------- the check
   const auth = async () => { const r = await run(["auth", "status", "--json"]); try { const j = JSON.parse(r.out.trim()); return typeof j.loggedIn === "boolean" ? j : null; } catch { return null; } };
   const planOf = (a) => (a?.subscriptionType ? a.subscriptionType[0].toUpperCase() + a.subscriptionType.slice(1) : a?.authMethod && /api_?key/i.test(a.authMethod) ? "API key" : "");
-  /** The first one is the one that answers a chat without a model: Claude's own default, if it says which that is. */
-  const modelsOf = (r) => {
-    const OURS = /\b(opus|sonnet|haiku|fable)\b/i, d = (r?.models || []).find((m) => m.value === "default") || {}, usual = [d.resolvedModel, d.description, d.displayName].map((t) => OURS.exec(t || "")?.[1].toLowerCase()).find(Boolean);
-    const l = (r?.models || []).filter((m) => /^(opus|sonnet|haiku|fable)$/.test(m.value)).map((m) => ({ id: m.value, name: m.displayName || m.value, s: m.description || "" })); return l.length ? l.sort((a, b) => (b.id === usual) - (a.id === usual)) : null;
-  };
   /** What Claude is asked for: the model of the chat, or "" (its default) when his Claude doesn't have that one any more. */
-  const modelFor = (id) => { const l = ctx.S.claude.models; return !l.length || l === BASIC || l.some((m) => m.id === id) ? id : ""; };
+  const modelFor = (id) => { const l = ctx.S.claude.models; return !l.length || l === BASIC || [...l, ...(ctx.S.claude.more || [])].some((m) => m.id === id) ? id : ""; };
   /** The models of his Claude Code, from its answer to `initialize`. No request to Claude. */
   const models = () => new Promise((done) => {
     const p = new Claude({ bin: bin(), cwd: os.tmpdir(), tmp: path.join(ctx.data, "claude-tmp", "look"), model: "haiku", safe: true, env: opt.env }, { exit: () => done(null) }).start();
@@ -93,7 +91,7 @@ module.exports = (ctx, { release, stopChat }) => {
     const plan = planOf(a);
     if (ctx.S.claude.who && a?.email && a.email !== ctx.S.claude.who) forget();
     claude({ state: "ok", version, who: a?.email || "", plan, t: "", ...(a?.loggedIn ? { had: true } : {}), models: ctx.S.claude.models.length ? ctx.S.claude.models : BASIC }); fault("claude", null); if (a && !poor) fault("login", null); knows();
-    const key = `${version} ${plan} first`, old = files.readJson(saved, true); let l = old?.key === key ? old.models : null; if (!l && (l = await models()) && !off) files.writeJson(saved, { key, models: l }); if (l && !off) claude({ models: l });
+    const key = `${version} ${plan} efforts`, old = files.readJson(saved, true); let l = old?.key === key ? old.models : null; if (!l && (l = await models()) && !off) files.writeJson(saved, { key, models: l }); if (l && !off) claude({ models: l, more: moreOf(l) });
   }
 
   // ---------- the buttons
@@ -159,6 +157,7 @@ module.exports = (ctx, { release, stopChat }) => {
     if (k === "limit") { const until = limited(raw); return { why: "limit", t: ctx.S.faults.find((f) => f.id === "limit")?.t, held: true, until }; }
     if (k === "login") { out(raw); return { why: "login", t: "Claude needs you to sign in.", held: true }; }
     if (k === "offline") { offline(raw); return { why: "error", t: "No internet. Kural continues when you are back.", held: true }; }
+    if (k === "model") return { why: "model", t: "Your account doesn’t have this model.", raw };
     if (k === "blocked") return { why: "error", t: "This network doesn’t let Kural reach Claude.", raw }; if (k === "plan") { noPlan(raw); return { why: "error", t: "This account has no Claude Code.", held: true, raw }; }
     if (k === "busy") return { why: "error", t: "Claude doesn’t answer. Your message is kept.", raw }; return { why: "error", t: raw ? `Claude stopped: ${raw.split("\n")[0].slice(0, 200)}` : "Claude stopped by itself.", raw };
   }

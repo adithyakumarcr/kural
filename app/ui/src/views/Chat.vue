@@ -3,7 +3,9 @@
 import { computed, ref, watch, nextTick } from "vue"; import { S, project, chat } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js";
 import ChatList from "./chat/ChatList.vue"; import Panes from "./chat/Panes.vue"; import Preview from "./chat/Preview.vue"; import Changes from "./changes/Changes.vue"; import { share } from "./chat/share.js"; import { useFloat, inWin } from "../core/native.js"; import Welcome from "./Welcome.vue"; import { pageHere } from "../core/browse.js";
 const c = chat, empty = computed(() => !c.value?.items.length), did = computed(() => c.value?.did || 0), apps = computed(() => (S.apps[S.projectId] || []).length > 0);
-const page = computed(() => (!empty.value && apps.value) || !!pageHere()), tabs = computed(() => [["preview", "Preview", page.value || S.right === "preview" || (apps.value && !!S.right)], ["changes", "Changes", did.value || S.right === "changes"]].filter((x) => x[2]));
+// a chat that changed a web page offers the preview also where Kural can't find how the app starts: there it is asked for
+const web = computed(() => apps.value || !!c.value?.items.some((i) => i.k === "files" && i.f?.some(([f]) => /\.(html|vue|svelte|jsx|tsx|css|scss)$/i.test(f))));
+const page = computed(() => (!empty.value && web.value) || !!pageHere()), tabs = computed(() => [["preview", "Preview", page.value || S.right === "preview" || (web.value && !!S.right)], ["changes", "Changes", did.value || S.right === "changes"]].filter((x) => x[2]));
 const folded = computed(() => S.narrow || (S.wide && !!S.right));   // the review needs the room, the chat list waits behind the menu button
 const close = () => { S.right = null; S.wide = false; }, see = (id) => { A.show(id); nextTick(() => document.querySelector(".rgt .tabs .on")?.focus({ preventScroll: true })); };
 // closing gives the focus back to the box; the list gives it back to its button
