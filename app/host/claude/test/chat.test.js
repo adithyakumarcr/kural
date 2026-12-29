@@ -274,3 +274,7 @@ test("Stop also takes back a message that waits behind something Claude began by
 test("a command in the background that ends at once is over, while Kural still looks at what it changed too", async (t) => {
   const { k } = await make(t, { real: true }); await k.do("set", { set: { mode: "auto" } }); await k.say("bg true"); await until(() => k.last("term").state === "ok", "over"); assert.ok(!k.c().behind);
 });
+test("Stop before Claude has read the message is quick, and a command in the background goes on", async (t) => {
+  const m = await make(t), { k } = m; await k.do("set", { set: { mode: "auto" } }); await k.say("bg sleep 30"); assert.equal(k.last("term").state, "run"); const p = m.ctx.areas.claude.chat(k.id).p; m.flag("late"); await k.send("write late.txt NO"); await wait(150); const t0 = Date.now(); await k.do("stop"); await k.idle(); assert.ok(Date.now() - t0 < 1800, `${Date.now() - t0} ms`);
+  await wait(1700); assert.ok(!fs.existsSync(path.join(m.w.a, "late.txt"))); assert.equal(k.last("term").state, "run"); assert.equal(m.ctx.areas.claude.chat(k.id).p, p); m.flag("late", false); fs.rmSync(path.join(m.w.fake, "late"), { force: true }); await k.say("hello"); assert.match(k.last("ans").t, /hello/);
+});

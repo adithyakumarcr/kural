@@ -528,9 +528,9 @@ class Chat {
     const seen = sure && front.length ? await ofCmds(front, { claude: p.pid }).catch(() => []) : [];
     if (sure) { // what still waits comes back first, or Claude would go on with it
       await Promise.all([...this.sent].map(async ([u, id]) => { const out = await p.takeBack(u); if (out === false) this.took(id, true); else if (out === null) sure = false; })); this.sent.clear();
-      // the message of this answer itself may wait behind something Claude began on its own: it would be carried out after the stop
-      if (t.uuid && p.ai !== "codex" && !t.any && t.life !== "started" && !p.gone && (await p.takeBack(t.uuid)) === null) sure = false;
-      const end = new Promise((r) => (this.halted = r)); if (!still && !t.ended && !t.over && !p.gone) { p.interrupt(); await Promise.race([end, new Promise((r) => setTimeout(() => { sure = false; r(); }, this.E.opt.patience || 3000))]); } this.halted = null;
+      let taken = false; // the message of this answer itself may wait behind something Claude began on its own: it would be carried out after the stop
+      if (t.uuid && p.ai !== "codex" && !t.any && t.life !== "started" && !p.gone) { const out = await p.takeBack(t.uuid); if (out === null) sure = false; taken = !!out; }
+      const end = new Promise((r) => (this.halted = r)); if (!still && !t.ended && !t.over && !p.gone) { const said = p.interrupt(), after = (ms, f) => new Promise((r) => setTimeout(() => { f(); r(); }, ms)); await Promise.race([end, taken ? said.then((yes) => after(400, () => { if (!yes) sure = false; })) : after(this.E.opt.patience || 3000, () => { sure = false; })]); } this.halted = null;      // (taken back: only something of its own can still end, and that says so at once. What runs in the background goes on)
     }
     if (sure && front.length) this.ends(front.map((c) => c.id), async () => end([...seen, ...await ofCmds(front, { claude: p.pid })]));      // (what the command in front had started and what didn't listen goes too: nobody says that it runs on)
     if (!sure) this.free(); else this.set({ claude: { ...this.c.claude, ok: true } }); await crew; await quiet; await this.do(() => this.end(t, { why: "user" })); this.halting = false;
