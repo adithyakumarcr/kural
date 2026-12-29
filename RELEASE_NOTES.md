@@ -26,15 +26,28 @@
   your chats, and one click takes you there.
 - While a file is written you see its last lines, and clicking a result in the search box works again.
 
-**Tested so far:** used on Ubuntu 24.04. On a Mac (Apple Silicon), on Windows and on Ubuntu 22.04 GitHub's machines install it,
-open a project, get an answer, open the editor and close it, with a stand-in for the AI.
+**Faster and safer.** Changes with thousands of files are there after a second or two. A half-written message, a commit message
+and the place where you were reading are still there after a restart. Kural now also asks before searches that would print a file
+with passwords, and before a merge on GitHub or GitLab, however the command is written.
 
-**Who gets it.** Kural 2 (alpha.5) offers it by itself within a day: Settings, General. Your projects, chats and settings stay.
-If you go back to alpha.5, your chats are still there; roles, rules, shortcuts and what the AI did in the browser are not shown there.
+**Tested so far:** about 420 things one does with Kural were tried by hand on Ubuntu 24.04, most of them with a stand-in for the
+AI and about fifty with the real Claude. On a Mac (Apple Silicon), on Windows and on Ubuntu 22.04 GitHub's machines install it,
+open a project, get an answer, open the editor and close it. Voice was tried with recorded and made voices, not with a real
+microphone, and other computers over SSH with a stand-in. Nobody has worked a whole day with it on a Mac or on Windows yet.
 
-**Known gaps** are still those of alpha.5: on a Mac and on Windows Kural asks before more commands than on
-Linux, nothing is signed with a paid certificate, a Mac asks for the microphone again after every new version, voice was never
-tried on Windows with a real microphone, and chats run on Claude and ChatGPT only.
+**Who gets it.** Kural 2 (alpha.5) offers it by itself within a day, or at once in Settings, General, Check for updates. Your
+projects, chats and settings stay. If you go back to alpha.5, your chats are still there; roles, rules, shortcuts and what the AI
+did in the browser are not shown there.
+
+**Known gaps**
+- On a Mac and on Windows Kural asks before more commands than on Linux. Nothing is signed with a paid certificate, and a Mac
+  asks for the microphone again after every new version.
+- Chats run on Claude and ChatGPT only. The AI for Ctrl+K and commit messages is Claude.
+- Not in Kural 2 from 1.x: the Board, the Split button, dictation, Auto as a choice of model, a chat with a model on your own
+  computer or Gemini, side chats, reading an answer aloud with a button, profiles, lesson pages, Jira tickets, and saving
+  settings to a file.
+- When a pull adds a program to a project's `.mcp.json` after you trusted the project, the next chat starts it without a new
+  question.
 
 ## What's new in 2.0.0-alpha.5
 
