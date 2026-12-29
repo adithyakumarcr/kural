@@ -3,7 +3,7 @@
 // box(): the textarea. It emits the message's chips when a pick adds a name; the name itself is typed into the textarea.
 import { computed, nextTick, ref, watch } from "vue"; import { S, repoName, when } from "./store.js"; import * as A from "./actions.js"; import { useFloat, inWin } from "./native.js"; import { side } from "../kit/room.js";
 import { chatName, fits, nameFor, used } from "./mentions.js";
-const p = defineProps({ c: { type: Object, required: true }, text: { type: String, default: "" }, chips: { type: Array, default: () => [] }, box: { type: Function, required: true }, names: { type: Object, required: true }, down: { type: Boolean, default: undefined } }), emit = defineEmits(["chips"]);
+const p = defineProps({ c: { type: Object, required: true }, text: { type: String, default: "" }, chips: { type: Array, default: () => [] }, box: { type: Function, required: true }, names: { type: Object, required: true }, down: { type: Boolean, default: undefined }, who: { type: Array, default: () => [] } /* agents who talk with each other: {chat, t} */ }), emit = defineEmits(["chips"]);
 const list = ref(null), found = ref([]), alike = ref([]), sel = ref(0), shut = ref(-1), below = ref(false), max = ref(""), menu = ref(null); let asked = 0;   // list: {from, to, q}
 function look() {
   const b = p.box(), at = b?.selectionStart ?? 0, t = (b?.value || "").slice(0, at), m = b && at === b.selectionEnd && document.activeElement === b && t.match(/(?:^|\s)@([^@\n]{0,40})$/); let l = null;
@@ -31,7 +31,8 @@ const rows = computed(() => {
   if (A.mayHold(l.q) && (!files.length || l.q.includes("."))) files.push({ t: l.q, end: "may hold a password: attach it with +", cap: files.length ? "" : "Files" });
   const named = rules.value.filter((r) => `${r.name} ${r.t}`.toLowerCase().includes(s)).slice(0, 4).map((r, i) => ({ t: r.name, end: r.t.replace(/\s+/g, " ").slice(0, 60), cap: i ? "" : "Rules", chip: { k: "rule", t: r.name, in: true } }));
   const first = s && named.some((x) => x.t.startsWith(s));      // he writes the name of a rule: it is that one
-  return [...(first ? named : []), ...files, ...(first ? [] : named), ...chats];
+  const them = p.who.filter((w) => w.t.toLowerCase().includes(s)).map((w, i) => ({ t: w.t, end: "", cap: i ? "" : "In this conversation", put: w.t }));
+  return [...them, ...(first ? named : []), ...files, ...(first ? [] : named), ...chats];
 });
 const open = computed(() => !!list.value && rows.value.length > 0 && !S.menu);
 useFloat(open);
@@ -39,10 +40,10 @@ const close = () => { list.value = null; shut.value = -1; };
 watch(() => p.text, () => nextTick(look)); watch(() => p.c.id, close); watch(sel, () => nextTick(() => menu.value?.querySelector(".row.on")?.scrollIntoView({ block: "nearest" })));
 function choose(r) {
   if (!r) return; const l = list.value, b = p.box(); list.value = null;
-  if (!r.chip) return;
-  const after = b.value.slice(l.to), t = `@${r.chip.t}${/^\s/.test(after) ? "" : " "}`;
+  if (!r.chip && !r.put) return;
+  const after = b.value.slice(l.to), t = `@${r.put || r.chip.t}${/^\s/.test(after) ? "" : " "}`;
   // a name he took out of the words may stand for another file now
-  const old = p.chips.find((x) => x.in && x.t === r.chip.t); if (!old || old.path !== r.chip.path || old.chat !== r.chip.chat) emit("chips", [...p.chips.filter((x) => x !== old), r.chip]);
+  if (r.chip) { const old = p.chips.find((x) => x.in && x.t === r.chip.t); if (!old || old.path !== r.chip.path || old.chat !== r.chip.chat) emit("chips", [...p.chips.filter((x) => x !== old), r.chip]); }
   b.focus({ preventScroll: true }); b.setSelectionRange(l.from, l.to); if (!document.execCommand("insertText", false, t)) b.setRangeText(t, l.from, l.to, "end"), b.dispatchEvent(new Event("input"));      // (execCommand: Ctrl Z works)
   nextTick(() => { const n = l.from + t.length + (/^\s/.test(after) ? 1 : 0); b.setSelectionRange(n, n); });
 }

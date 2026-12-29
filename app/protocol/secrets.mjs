@@ -31,4 +31,7 @@ const isSecret = (p) => {
 };
 /** The same for a file he adds from anywhere: a folder far above it that is called "secrets" says nothing about it, a private folder does. */
 const mayHold = (p) => { const l = String(p || "").split(/[\\/]/).filter(Boolean); return /^([\\/]|[a-z]:)/i.test(p || "") ? isSecret(l.at(-1)) || l.some((x) => SECRET_DIRS.has(x.toLowerCase())) : isSecret(p); };
-export { isSecret, mayHold, SECRET_DIRS, SECRET_FILES };
+/** A line of a terminal (or any short text) that may hold a password or a key: nothing of it is kept, shown again or sent (moved from 1.x: lib/tab/activity.js). Rather one too many. */
+const LINE = /(pass(word|wd|phrase|code)?|pwd|secret|token|credentials?|api[_-]?key|auth)["']?\s*[=:]|--?(pass(word|wd|phrase)?|secret|token|api-?key|auth)[= ]|bearer\s|authorization:|\b(mysql|mariadb|mysqldump|psql|mongo(sh)?|sshpass|redis-cli)\b.*\s-[pa]\S*|\bcurl\b.*\s(-u|--user)\s|:\/\/[^\s\/:@]+:[^\s\/@]+@|x-api-key|private[_-]?key|-----BEGIN|\bsudo\s.*-S\b|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|glpat-|sk-[A-Za-z0-9_-]{20,}|xox[baprs]-|eyJ[A-Za-z0-9_-]{10,}\./i;
+const secretLine = (t) => LINE.test(String(t || ""));
+export { isSecret, mayHold, secretLine, SECRET_DIRS, SECRET_FILES };

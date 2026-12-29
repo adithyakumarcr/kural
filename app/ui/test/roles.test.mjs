@@ -1,4 +1,4 @@
-// Roles on the page: what a role does to the mode, the name of a chat, the menus and a new chat.
+// Roles on the page: the name of a chat, the menus and a new chat.
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -12,13 +12,9 @@ const { S, chat } = await import("../src/core/store.js");
 const A = await import("../src/core/actions.js"), R = await import("../src/core/roles.js"), { roleLines } = await import("../src/core/rolecolors.js");
 const until = async (f) => { const t = Date.now(); while (!f()) { if (Date.now() - t > 5000) throw new Error("waited for " + f); await new Promise((r) => setTimeout(r, 10)); } };
 A.boot();
-const LIST = [{ id: "critic", from: "kural", name: "Critic", sign: "law", color: 4, mode: "plan", does: "Finds faults" }, { id: "writer", from: "kural", name: "Writer", sign: "pencil", color: 6, hidden: true }, { id: "m1", from: "mine", name: "Lawyer", sign: "law", color: 1, does: "Knows the law" },
+const LIST = [{ id: "critic", from: "kural", name: "Critic", sign: "law", color: 4, does: "Finds faults" }, { id: "writer", from: "kural", name: "Writer", sign: "pencil", color: 6, hidden: true }, { id: "m1", from: "mine", name: "Lawyer", sign: "law", color: 1, does: "Knows the law" },
   { id: "p:x:a/one.md", from: "project", project: "x", name: "One", sign: "bug", color: 2, ask: true, file: "a/one.md", sum: "s" }];
 
-test("a role makes the mode stricter, never freer, and says why a mode is shut", () => {
-  const c = { mode: "auto", role: LIST[0] }; assert.equal(R.modeOf(c), "plan"); assert.equal(R.modeOf({ mode: "plan", role: { mode: "agent" } }), "plan"); assert.equal(R.modeOf({ mode: "auto" }), "auto"); assert.equal(R.modeOf({ mode: "auto", role: { name: "x" } }), "auto");
-  assert.match(R.shut(c, "agent"), /Critic changes nothing/); assert.equal(R.shut(c, "plan"), ""); assert.equal(R.shut({ mode: "agent", role: { name: "A", mode: "agent" } }, "agent"), ""); assert.match(R.shut({ mode: "agent", role: { name: "A", mode: "agent" } }, "auto"), /always asks/);
-});
 test("a chat without a name of its own is called after its role", () => { assert.equal(R.called({ title: "New chat", role: LIST[0] }), "Critic"); assert.equal(R.called({ title: "Fix the timer", role: LIST[0] }), "Fix the timer"); assert.equal(R.called({ title: "New chat" }), "New chat"); });
 test("the menu: no hidden ones, those of a project only there, each group under its own words", async () => {
   await until(() => S.ready && chat.value?.id); S.roles = LIST; const t = (pid) => R.rows(pid, noop).map((x) => x.t || x.cap); assert.deepEqual(t("y"), ["Critic", "Yours", "Lawyer"]); assert.deepEqual(t("x"), ["Critic", "Yours", "Lawyer", "From the project", "One"]);

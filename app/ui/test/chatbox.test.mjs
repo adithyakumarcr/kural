@@ -1,7 +1,7 @@
 // The chat box and a message, where shortcuts, rules, roles and agents meet. Each was right alone; this is what broke when they came together.
 import test from "node:test"; import assert from "node:assert/strict"; import { page } from "./page.mjs"; import { job } from "../src/views/chat/agents.js";
 import * as M from "../../protocol/messages.mjs"; import { portWire, serve, no } from "../../protocol/link.mjs";
-const { Composer, Items, S, actions, draw, reactive, nextTick } = await page("core/Composer.vue", "views/chat/Items.vue");
+const { Composer, Items, S, actions, draw, reactive, nextTick, settled } = await page("core/Composer.vue", "views/chat/Items.vue");
 globalThis.innerHeight = 900;
 const chat = (o = {}) => reactive({ id: "c1", project: "p", title: "T", status: "idle", mode: "agent", model: "", sub: "", writing: "", t0: 0, spent: 0, did: 0, parent: "", cut: false, role: null, draft: { text: "", chips: [] }, notes: [], items: [], ...o });
 
@@ -51,7 +51,7 @@ test("the menu of models leads to signing in when ChatGPT is there but signed ou
   assert.match(await rows("out"), /Sign in to ChatGPT/); const cl = S.claude; S.claude = { ...cl, models: [{ id: "opus", name: "Opus 5.5" }] }; assert.doesNotMatch(await rows("missing"), /ChatGPT/); S.claude = { ...cl, models: [] }; assert.match(await rows("missing"), /Add ChatGPT/, "no Claude either"); S.claude = cl; S.ais = was; d.end();
 });
 test("stopped twice without internet is one line, and the buttons at his message wait while it asks about the files", async () => {
-  const c = chat({ items: [{ id: "m1", at: 1, k: "me", t: "one" }, { id: "s1", at: 2, k: "stop", why: "error", t: "No internet.", over: true }, { id: "s2", at: 3, k: "stop", why: "error", t: "No internet.", over: true }, { id: "a1", at: 4, k: "ans", t: "yes" }, { id: "s3", at: 5, k: "stop", why: "user", over: true }] }), d = draw(Items, { c }), wait = () => new Promise((r) => setTimeout(r, 20)), n = () => d.el.textContent.split("Stopped").length - 1; await nextTick();
+  const c = chat({ items: [{ id: "m1", at: 1, k: "me", t: "one" }, { id: "s1", at: 2, k: "stop", why: "error", t: "No internet.", over: true }, { id: "s2", at: 3, k: "stop", why: "error", t: "No internet.", over: true }, { id: "a1", at: 4, k: "ans", t: "yes" }, { id: "s3", at: 5, k: "stop", why: "user", over: true }] }), d = draw(Items, { c }), wait = () => settled(), n = () => d.el.textContent.split("Stopped").length - 1; await nextTick();
   try {
     assert.equal(n(), 2, "one before the answer, one after it"); c.items[2].over = false; await nextTick(); assert.equal(n(), 2); assert.match(d.el.textContent, /Stopped by an error. No internet./, "the line with its reason says it alone");
     let asked = 0; const heard = []; window.addEventListener = (n, f) => n === "message" && heard.push(f); window.kural = { frame: { on() {}, call: async () => ({ ok: true }) } }; actions.boot(); const { port1, port2 } = new MessageChannel(), asks = (a) => { asked++; throw a.files ? no("ask", "You changed the same lines in a.js since.", { path: "a.js", paths: ["a.js", "b.js", "c.js"] }) : no("ask", "", { files: ["a.js", "b.js", "c.js"] }); };

@@ -1,6 +1,6 @@
 # Use cases of Kural 2.0.0-alpha.6
 
-420 things a person wants to get done, in 12 groups. One tester takes one group in one sitting, in a running copy.
+423 things a person wants to get done, in 12 groups. One tester takes one group in one sitting, in a running copy.
 
 How to use it:
 
@@ -17,7 +17,7 @@ Needs: a throwaway home folder with Kural 1.x data (chats, settings, shortcuts, 
 
 | Number | What they do | What must be seen | Weight | Automatic test | Tried |
 |---|---|---|---|---|---|
-| A1 | Start for the first time with things of Kural 1.x there, once with a project already open | The wizard comes by itself over the page: step 1 of 3 with numbers and ticks for chats, settings and keys, extensions, computers and roles; the project behind it is untouched | protects | `app/host/test/import.test.js`, `app/ui/test/move.test.mjs` | good |
+| A1 | Start for the first time with things of Kural 1.x there, once with a project already open | The wizard comes by itself over the page: step 1 of 3 with numbers and ticks for chats, settings and keys, extensions, remote PCs and roles; the project behind it is untouched | protects | `app/host/test/import.test.js`, `app/ui/test/move.test.mjs` | good |
 | A2 | Start on a computer that never had Kural 1.x | Welcome with Open folder, Clone, Connect to a computer and an empty Recent; no wizard, no error, no word about 1.3 anywhere | often | `app/host/test/import.test.js` | good |
 | A3 | Untick one part and press Bring over | Only the ticked parts come, the progress is shown, the last step says in numbers what came | often | `app/ui/test/move.test.mjs` | good |
 | A4 | Let it go on in the background and work meanwhile | The window stays quick, the K menu shows the per cent, one line says when it is over | often | `app/ui/test/move.test.mjs` | good |
@@ -106,7 +106,7 @@ Needs: a running copy with several projects and chats; a second monitor or a vir
 | B37 | Choose the app's font, the code font, one that isn't installed and the text size; Reset, Undo | Chat and editor follow; a missing font is said; Reset can be undone | rare | `app/ui/test/tones.test.mjs` | good |
 | B38 | Go through all pages of Settings and leave by Esc, the cross and a click beside | No page is empty without a word; changes count at once; the page behind is as before | often | none | good |
 | B39 | Look up the keyboard shortcuts and try each one | The right keys for this system, each works; no Ctrl+3 and no dictation key | often | `app/ui/test/mac.test.mjs` | repaired, good |
-| B40 | Read What leaves this computer, open Your data and the Log, look in the log for keys and own messages | A plain and complete list; folder and log open; no password and no message stands in the log | protects | `app/frame/test/hang.test.js`, `app/host/test/secrets.test.js` | repaired, good |
+| B40 | Open Your data and the Log, look in the log for keys and own messages | Folder and log open; no password and no message stands in the log | protects | `app/frame/test/hang.test.js`, `app/host/test/secrets.test.js` | repaired, good |
 | B41 | Open the editor's settings from Kural and change one | Code follows in every project | often | none | good |
 | B42 | Read the messages behind the bell, use a button of one, clear them, turn on Do not disturb | Readable over chat and code; new ones are quiet except errors | rare | none | good |
 | B43 | Look for the Board, the Split button, /split and dictation of alpha.5 | They are named nowhere: menu, key, setting, help, search | often | `app/ui/test/elsewhere.test.mjs` | good |
@@ -143,16 +143,17 @@ Needs: folders to open: several repositories side by side, an empty one, one wit
 | C23 | Rename, move or unplug a project's folder while Kural is open | It says that the folder isn't there, with Find it...; nothing hangs; chats and changes go on afterwards | protects | `app/host/projects/test/projects.test.js` | repaired, good |
 | C24 | Set Can edit, Context only and Ask first in the Explorer and in Manage project; ask for a change in each, also in Auto | Both places agree at once; Context only changes nothing until a card is allowed; Ask first brings its card in every mode | protects | `bridge/test/access.test.js`, `app/host/claude/test/policy2.test.js` | good |
 | C25 | Clear all chats of a project | The box names their number and the uncommitted work and says it can't be undone; Cancel keeps all; the files stay | protects | none | good |
-| C26 | Change the start command of an app in Manage project | The preview uses it | often | `app/host/projects/test/projects.test.js` | good |
+| C26 | Change the start command of an app in Preview (app list, or "Change command" when it stopped) | The preview uses it | often | `app/host/projects/test/projects.test.js` | good |
 | C27 | Work in a project with 100,000 files | Opening, typing and searching stay quick | rare | `app/host/projects/test/speed.test.js`, `app/host/quick/test/text.test.js` | good |
 | C28 | Open the search box from the chat, the editor and the terminal; Esc | It opens each time; the keyboard is back where it was | every day | `app/ui/test/spot.test.mjs` | good |
 | C29 | Find a file by a part of its name, also with :12 and L12-L14, by Enter and by mouse | The best one is first; it opens at the line or lines | every day | `app/ui/test/spot.test.mjs` | repaired, good |
 | C30 | Find words inside files, and a word said in a chat of another project | The file opens with the words marked; the chat opens at that place; what stands in secret files is not shown | often | `app/host/quick/test/text.test.js`, `app/ui/test/spot.test.mjs` | good |
 | C31 | Find a setting by everyday words | The right row is in sight | often | `app/ui/test/spot.test.mjs` | repaired, good |
-| C32 | Run commands: theme, zoom, split, pin, fork, close, reopen, review, computers, new chat as a role, one of the editor | They do the same as their buttons; what isn't possible now is not offered | often | `app/ui/test/spot.test.mjs` | repaired, good |
+| C32 | Run commands: theme, zoom, split, pin, fork, close, reopen, review, remote PCs, new chat as a role, one of the editor | They do the same as their buttons; what isn't possible now is not offered | often | `app/ui/test/spot.test.mjs` | repaired, good |
 | C33 | Ask "how do I change the font?" and "where do we read the config?", then a second question, then Continue in a chat | A short answer with a button or places; the chat takes the talk along | often | `app/host/quick/test/quick.test.js` | repaired, good |
 | C34 | Type nonsense, "( [ *" and a very long text; ask without network | A calm "Nothing found" or one sentence; it can be used further | rare | `app/ui/test/spot.test.mjs` | good |
 | C35 | Story, five projects and a hundred chats: read the tabs, answer the waiting one, find a chat of two months ago, pin, folder, two side by side, reorder, close and reopen, scroll 500 messages, restart | Each step under a second, nothing jumps, all as before after the restart | often | `app/ui/test/longchat.test.mjs`, `app/ui/test/panes.test.mjs`, `app/ui/test/elsewhere.test.mjs` | repaired, good |
+| C36 | Right click a folder of the project in the Explorer, Remove folder from project, then Undo; the same on a folder inside one, and with one folder left | It is gone at once from the Explorer and the project, nothing on disk changes, Undo brings it back; not offered inside a folder or for the last one | often | `bridge/test/access.test.js` | good |
 
 ## D. Chat: writing, sending, modes and questions
 
@@ -182,7 +183,7 @@ Needs: Claude and ChatGPT, real or stand-in; pictures, a 200 MB file, a log of 5
 | D20 | Let Enhance ask back: answer, skip, Don't enhance | The text comes, or the own words stay | often | `app/host/enhance/test/enhance.test.js` | good |
 | D21 | Enhance an empty box, a clear message, without network, stop it, and go to another chat meanwhile | The own words are untouched, one line says why; the result comes only in its own chat's box | rare | `app/host/enhance/test/enhance.test.js` | repaired, good |
 | D22 | Look at the ring and press Compact now: in a long chat, in an empty one, without network, and send a message meanwhile | It shows the parts; it is emptier afterwards and the chat still knows what matters; else one sentence; no message is lost | often | `app/host/claude/test/context.test.js` | repaired, good |
-| D23 | Choose Plan, ask for a big change, ask for changes to the plan, Build it | No file changes before; the old plan says that it was replaced; Build it can't be pressed twice; commands still ask unless in Auto | every day | `app/host/claude/test/chat.test.js` | good |
+| D23 | Choose Plan, ask for a big change, ask for changes to the plan, Build it | No code of the project changes before; commands run without a card, and what one changed there goes back; the old plan says that it was replaced; Build it can't be pressed twice; commands still ask unless in Auto | every day | `app/host/claude/test/chat.test.js`, `app/host/claude/test/plan.test.js` | good |
 | D24 | Switch to Auto for the first time and give a job with commands; then make a new chat | It is explained before it counts and Cancel leaves it; it works without ordinary cards; the new chat starts in Agent | protects | `app/host/claude/test/policy2.test.js` | good |
 | D25 | Change the mode in the middle of an answer | It counts from then on; a waiting card isn't lost; it is never freer than what was chosen | often | `app/host/claude/test/permissions.test.js` | repaired, good |
 | D26 | Change the model inside Claude, to ChatGPT and back; look at the menu with one signed out | The next answer comes from it and knows the talk; a quiet line says so; the signed-out one leads to signing in | often | `app/host/chatgpt/test/chat.test.js` | repaired, good |
@@ -192,9 +193,13 @@ Needs: Claude and ChatGPT, real or stand-in; pictures, a 200 MB file, a log of 5
 | D30 | Go back with the files after changing the same lines by hand | It says so first; nothing is overwritten without Undo anyway | protects | `app/host/changes/test/review.test.js`, `app/host/changes/test/after.test.js` | good |
 | D31 | Fork at the end, at a message and under an answer | A second chat knows everything up to there and says where it comes from; the first is unchanged | often | `app/host/claude/test/replies.test.js` | good |
 | D32 | Ask a Claude chat to search the web, in Agent, Plan and Auto | It asks where the mode asks; the answer names its sources | often | `app/host/claude/test/permissions.test.js` | good |
-| D33 | Ask for a picture in a Claude chat: yes, no, stop, a free account, ChatGPT and Gemini not signed in | The card shows what is sent, also in Auto; the picture is in the chat, large on a click, with Save; else a plain reason and the chat goes on | often | `app/host/ai/test/ai.test.js` | good |
+| D33 | Ask for a picture in a Claude chat: yes, no, stop, a free account, ChatGPT and Gemini not signed in | Signed in and with room, it is asked at once in every mode, and the line in the chat shows what is sent; a card only to add it, to sign in, for a used-up limit, and for a file that may hold a password or lies outside; the picture is in the chat, large on a click, with Save; else a plain reason and the chat goes on | often | `app/host/ai/test/ai.test.js` | good |
 | D34 | Do ordinary work in a ChatGPT chat: ask, change, card, plan, stop, undo | The same cards and the same behaviour | every day | `app/host/chatgpt/test/same.test.js` | good |
 | D35 | Send a picture and a long pasted text to ChatGPT | It knows both | often | `app/host/chatgpt/test/large.test.js` | good |
+| D36 | Choose another effort at the model, in the middle of a chat, then make a new chat | Only what the model has; it counts from the next message, the talk goes on; the box says it; the new chat begins with it; agents work as hard as their chat | often | `app/host/claude/test/effort.test.js`, `app/ui/test/effort.test.mjs` | good |
+| D37 | Switch Ultracode on and off | The highest usual effort, and back to the one before; Kural plans big work and shares it by itself; commands still ask | often | `app/host/claude/test/effort.test.js`, `app/ui/test/effort.test.mjs` | good |
+| D38 | Take an older model under More models, also one the account doesn't have | It answers under its exact name; else one sentence and a button to the usual model, which answers the same message | rare | `app/host/claude/test/effort.test.js`, `app/ui/test/effort.test.mjs` | good |
+| D39 | Use Kural with an older Claude Code | It starts; without efforts there is no Effort in the menu | rare | `app/host/claude/test/effort.test.js`, `app/ui/test/effort.test.mjs` | good |
 
 ## E. Chat: reading, list, tabs and panes
 
@@ -262,7 +267,7 @@ Needs: a stand-in address and board for a machine (never a real robot); a local 
 | F19 | Connect to a computer that shows another fingerprint | Nothing is sent; it is explained; it goes on only after the new one is accepted | protects | `app/host/devices/test/devices.test.js` | repaired, good |
 | F20 | Choose "Work on ..." in the + menu, ask something, press the cross | The box shows it; commands name it; files are not mixed up; after the cross only this computer | protects | `app/host/claude/test/computer.test.js` | good |
 | F21 | Turn "It can move something" on for a computer, then take it away | The held key is needed; taking it away asks "Can nothing move there?" | protects | `app/host/claude/test/computer.test.js` | good |
-| F22 | Open a terminal and the desktop of a computer; also without a program for desktops | The terminal is in Code with the computer's name; else it says what to install | often | `bridge/test/computers.test.js`, `app/host/devices/test/devices.test.js` | good |
+| F22 | Open a terminal and the desktop of a remote PC; also without a program for desktops | The terminal is in Code with its name; else it says what to install | often | `bridge/test/computers.test.js`, `app/host/devices/test/devices.test.js` | good |
 | F23 | Lose the connection during a command there | It says so and claims no success; trying again works | rare | `app/host/devices/test/devices.test.js` | repaired, good |
 | F24 | Rename, check, set up again and take out a computer, also while a chat uses it | The name changes everywhere; the chat stops there; the key is taken off or said to be still there | rare | `app/host/devices/test/devices.test.js` | good |
 | F25 | Use a role or a skill of the team that says "never ask" | Kural asks as always | protects | `app/host/roles/test/chat.test.js` | good |
@@ -290,7 +295,7 @@ Needs: Claude (a light model or a stand-in) and ChatGPT; a stand-in that says th
 | G12 | Give two agents work in the same file | One owner at a time; the lines of both are there; none blocks for ever | protects | `app/host/changes/test/agents.test.js` | good |
 | G13 | Close or kill Kural while they work, start, Continue | The lines say Stopped; what was finished is not done again | protects | `app/host/claude/test/agents.test.js` | good |
 | G14 | Undo the answer of several agents | The files are exactly as before | protects | `app/host/changes/test/agents.test.js` | good |
-| G15 | Ask for agents in Plan | They only read | protects | `app/host/claude/test/agents.test.js` | good |
+| G15 | Ask for agents in Plan | They run commands and leave the code as it is | protects | `app/host/claude/test/agents.test.js`, `app/host/claude/test/plan.test.js` | good |
 | G16 | Ask for agents with too little memory | Some wait and say why; the computer stays usable | rare | `app/host/claude/test/agents-many.test.js` | good |
 | G17 | Let ChatGPT lead agents | The same card and reports | often | `app/host/chatgpt/test/agents.test.js` | good |
 | G18 | Ask for "a critic and two explorers", then for a role that doesn't exist, and press Keep this role | The lines show the roles and each works like it; the kept one is under Roles | often | `app/host/roles/test/chat.test.js` | good |
@@ -298,16 +303,19 @@ Needs: Claude (a light model or a stand-in) and ChatGPT; a stand-in that says th
 | G20 | Begin a chat as Critic from the list, the plus and the search box | Sign and name at the box, tab, list and answers; the chat is named after it; it answers like it | often | `app/host/roles/test/chat.test.js`, `app/ui/test/roles.test.mjs` | good |
 | G21 | Try each ready-made role once | Each does what its line promises | often | `app/host/roles/test/roles.test.js` | not tried |
 | G22 | Give a running chat a role, change it, take it off | It counts from the next message, with a quiet line; the old mode and model come back | often | `app/host/roles/test/chat.test.js` | good |
-| G23 | Ask a role that only reads for a change, and try to choose Auto there | It changes nothing; the other modes can't be chosen and the reason is said | protects | `app/ui/test/roles.test.mjs`, `app/host/roles/test/roles.test.js` | good |
+| G23 | Give a chat a role that only reads and ask for a change; look at the modes | It says that it only reads and reports; the mode stays what he chose and all can be chosen | protects | `app/host/roles/test/chat.test.js` | good |
 | G24 | Make a role from one sentence, change it, Save and try it | Kural writes it, all of it can be changed, and it behaves so | often | `app/host/roles/test/roles.test.js` | good |
 | G25 | Make one from a sentence while signed out or offline, and stop it halfway | The own words stand in the form and can be saved | rare | `app/host/roles/test/roles.test.js` | good |
-| G26 | Make a role by hand: name, sign, colour, text, mode, model, how long it thinks; without a name, with a taken one, very long, Save twice | All of it counts; faults are said at the field; there is one role only | often | `app/host/roles/test/roles.test.js` | repaired, good |
+| G26 | Make a role by hand: name, sign, colour, text, model; without a name, with a taken one, very long, Save twice | All of it counts; faults are said at the field; there is one role only | often | `app/host/roles/test/roles.test.js` | repaired, good |
 | G27 | Leave the form half written | It is still there; Discard throws it away | protects | `app/ui/test/roles.test.mjs` | good |
 | G28 | Change a ready-made role, As it came, hide it, show it, copy it | Every menu follows at once | rare | `app/host/roles/test/roles.test.js` | good |
 | G29 | Delete a role that chats use, Undo | The chats that have it keep it, their box says that it was deleted, and another one can be taken; after Undo it is back everywhere | rare | `app/host/roles/test/roles.test.js`, `app/ui/test/chatbox.test.mjs` | repaired, good |
 | G30 | Put a role into the project; use one that came with a pull and one that changed later; try it in an untrusted folder | A readable file; it must be read first, and again after a change; never from an untrusted folder | protects | `app/host/roles/test/roles.test.js` | good |
 | G31 | Use a role that says it may do everything | Kural still asks | protects | `app/host/roles/test/chat.test.js` | good |
 | G32 | Story, a laptop with 8 GB: three projects with Code open, two chats, ten agents, typing, Tab completion, close two projects, an hour of rest, send | Typing is fluid; waiting is said; the memory goes down; the chat goes on | often | `app/host/claude/test/agents-many.test.js`, `app/frame/test/spare.test.js` | repaired, good |
+| G33 | Say "let two agents discuss this", "a role play with Maya, Sam and Arjun, I only watch", also with Claude and ChatGPT mixed, and with one whose limit is reached or whose program ends | They talk in turn by themselves, each with its own name, role and model; the one that can't go on leaves in one sentence; after 20 turns, the number he said, or when nobody has more to say it is over and the chat says in a sentence or two what came out | often | `app/host/claude/test/group.test.js`, `app/host/chatgpt/test/group.test.js` | new, good |
+| G34 | Watch agents talk with each other, scroll up, Show all of hundreds, search in it with Ctrl F | Who speaks and who writes now is clear; it follows only at the end; it stays quick; the search finds what is not shown | often | `app/ui/test/group.test.mjs` | good |
+| G35 | Write to the group while it runs: to everyone, to one of them, with @name, to Kural instead; attach a picture | It stands in the group at the right, with the name; a picture is refused in one sentence and nothing is lost; afterwards the box writes to Kural again | often | `app/ui/test/group.test.mjs` | good |
 
 ## H. Changes, review and commit
 
@@ -389,6 +397,8 @@ Needs: samples in Python, JavaScript, YAML, shell and Markdown, a 100 MB file, a
 | I32 | Take the offer of the faster model: sizes, stop, again, Ollama missing or not running, a full disk; decline it | One sentence and one button each; nothing without a click; Not now is respected | often | `app/ui/test/tabcard.test.mjs`, `app/host/quick/test/tab.test.js` | good |
 | I33 | Type in a .env | No suggestion, nothing is sent | protects | `app/host/quick/test/quick.test.js` | good |
 | I34 | Type while offline | Undisturbed, no message again and again | often | `app/host/quick/test/tab.test.js` | good |
+| I35 | Type `git `, `git commit -m "` and "push this to main" in the terminal; take one with Tab, run another line with Enter | The list stands at once with what begins like that; Kural's line comes in by itself; Tab only writes, Enter runs what was typed | every day | `bridge/test/terminal.test.js`, `app/host/quick/test/line.test.js` | good |
+| I36 | In the terminal type a line with a password, use a remote PC's terminal and ssh, then turn off In the terminal, too | Nothing of Kural's is suggested or sent; switched off, the list doesn't come at all | protects | `bridge/test/terminal.test.js`, `app/host/quick/test/line.test.js` | |
 
 ## J. Preview, Design and the AI in the browser
 
@@ -425,7 +435,7 @@ Needs: a small web app and a plain HTML page, one app with errors in the page, o
 | J27 | Type in the editor, close the panel and go to another project while it works in the page | It goes on; no letter goes into the page; nothing jumps | protects | `app/frame/test/gate.test.js` | good |
 | J28 | Let it read a page that holds an order to the AI | It isn't followed, and it is told | protects | `app/host/browser/test/browser.test.js` | repaired, good |
 | J29 | Open a page that wants the camera, the place, notices, printing or a file of the computer | It gets nothing | protects | `app/frame/test/gate.test.js` | good |
-| J30 | Let it use the browser in Plan | It only looks | protects | `app/host/claude/test/browser-policy.test.js` | good |
+| J30 | Let it use the browser in Plan | The rules of Agent: the project's own app is free, a website has its yes, sending asks | protects | `app/host/claude/test/browser-policy.test.js` | good |
 | J31 | Let it open a page in the local network with a button that moves a machine (stand-in) | The held key each time, also in Auto; "It is only a website" can be chosen | protects | `app/host/claude/test/browser-policy.test.js` | good |
 | J32 | Open a page that is down, slow, missing or has a bad certificate, and one offline | A plain reason in the panel and the chat; it doesn't claim to have seen it | often | `app/host/browser/test/browser.test.js` | repaired, good |
 | J33 | Sign in on a website in Kural's page, restart Kural | Signed out | protects | `app/frame/test/fresh.test.js` | good |
@@ -482,10 +492,10 @@ Needs: a project with .kural/rules, .cursor/rules, CLAUDE.md, AGENTS.md and its 
 | L4 | Turn a rule off, change it, remove it, Undo, with a chat open | The next message follows | often | `app/host/rules/test/rules.test.js` | good |
 | L5 | Use Make it a rule at a message; Cancel | The words are filled in and can be changed; Cancel keeps nothing | often | `app/ui/test/rules.test.mjs`, `app/ui/test/chatbox.test.mjs` | good |
 | L6 | See which rules an answer was given | The menu lists them, a click leads there | rare | `app/ui/test/chatbox.test.mjs` | good |
-| L7 | Say the same correction again | "Keep this as a rule?" comes once at most; nothing is kept without a yes | rare | `app/host/rules/test/rules.test.js` | good |
+| L7 | Say the same correction again | "Keep this as a rule?" comes by itself once at most; nothing is kept without a click | rare | `app/host/rules/test/rules.test.js` | good |
 | L8 | Open a project with Cursor's rules, CLAUDE.md and AGENTS.md | They are shown, none twice; Claude and ChatGPT follow them | often | `app/host/rules/test/core.test.js` | good |
 | L9 | Pull a new or changed rule; open an untrusted folder with rules | It is shown first and doesn't count before; untrusted never | protects | `app/host/rules/test/rules.test.js` | good |
-| L10 | Make a rule for every project | It counts in all of them, for ChatGPT too | often | `app/host/rules/test/rules.test.js` | good |
+| L10 | Settings, Kural Rules: write a rule for all projects, take an example, change the order by dragging or with the arrow keys, delete with Undo | It counts in all of them in this order, for ChatGPT and agents too; a project shows one line that leads there | often | `app/host/rules/test/rules.test.js`, `app/ui/test/kuralrules.test.mjs` | good |
 | L11 | Make the same rule twice, a very long one and very many | It is there once; it says that they are long; the chats work | rare | `app/host/rules/test/core.test.js`, `app/host/rules/test/rules.test.js` | repaired, good |
 | L12 | Make, change and delete a shortcut, Undo; use a taken and an odd name | It is in the / list at once; a bad name is refused in words | often | `app/host/shortcuts/test/shortcuts.test.js` | good |
 | L13 | Use Save as shortcut at a message | The words are filled in, only a name is needed | often | `app/ui/test/shortcuts.test.mjs` | good |
@@ -501,8 +511,12 @@ Needs: a project with .kural/rules, .cursor/rules, CLAUDE.md, AGENTS.md and its 
 | L23 | Turn a skill off and on, change it, open its file, delete it, Undo; a taken name; one of a plugin | It counts from the next message; nothing is overwritten; the plugin's leads to the plugin | often | `app/host/skills/test/skills.test.js`, `app/ui/test/plugins.test.mjs` | good |
 | L24 | Look at a project's own skills in an untrusted folder | They don't count, and it says why | protects | `app/host/skills/test/skills.test.js` | good |
 | L25 | Use a skill in a ChatGPT chat | It works, or it says plainly that it doesn't | often | `app/host/skills/test/skills.test.js` | good |
+| L39 | Find a skill: by group, by words, offline, GitHub’s limit reached | The groups stand at once and without a network; one plain sentence and Try again when something can’t be asked | often | `app/host/skills/test/bring.test.js`, `app/ui/test/skills.test.mjs` | good |
+| L40 | Add skills from owner/repo, https, a folder in a repository, or SSH; one or several; for all projects or this one | He sees text, files and scripts first and ticks what he wants; his own Git and keys do it | often | `app/host/skills/test/bring.test.js` | good |
+| L41 | Add a skill with hooks, permissions of its own, a link out of its folder, a password file, 500 files or an address that begins with - | Nothing runs; hooks and permissions are left out, the rest is refused with a reason | protects | `app/host/skills/test/bring.test.js` | good |
+| L42 | A skill from elsewhere has something newer, and he changed it himself | Update shows what changed and that his own change goes; Undo brings it back | rare | `app/host/skills/test/bring.test.js` | good |
 | L26 | See the connectors' states, Look again | Works, needs signing in, off, or why it failed; the others still work | often | `app/host/skills/test/connectors.test.js` | repaired, good |
-| L27 | Add a connector from the short list, the public list and by hand; a wrong command; offline | It shows first what runs or is contacted, and says that it is not checked; a wrong one says why | often | `app/host/skills/test/connectors.test.js` | good |
+| L27 | Add a connector from the list, by typing a name only the public list has, and by hand; a wrong command; offline; a name nobody has | The public list is searched by itself; it shows first what runs or is contacted, and says that it is not checked; offline has Try again; nothing found offers Add by hand | often | `app/host/skills/test/connectors.test.js`, `app/ui/test/skills.test.mjs` | good |
 | L28 | Add a connector with a key; look for the key in Settings, the log and the chat | It is never shown again | protects | `app/host/skills/test/connectors.test.js` | good |
 | L29 | Sign in to a connector, cancel, let it expire | The browser opens, then it works in the open chat; Cancel leaves it as it was | often | `app/host/skills/test/connectors.test.js` | good |
 | L30 | Switch a connector off, take it out | It is gone from the next message on; taking out asks | often | `app/host/skills/test/connectors.test.js` | good |
@@ -514,3 +528,4 @@ Needs: a project with .kural/rules, .cursor/rules, CLAUDE.md, AGENTS.md and its 
 | L36 | Take a marketplace out | It says first what goes with it | rare | `app/ui/test/plugins.test.mjs` | good |
 | L37 | Look at ChatGPT's plugins | They stand apart; it says that Kural's chats run without them | rare | `app/host/plugins/test/plugins.test.js` | good |
 | L38 | Story, a team's repository: clone, trust, see its rules, roles and skills, Use it, the role Reviewer, a skill of the project, a new team rule, commit, push; a colleague changes it; pull, decide | Nothing counts before trust and before it was shown; the rule is a readable file; the change is shown before it counts | often | `app/host/rules/test/rules.test.js`, `app/host/roles/test/roles.test.js`, `app/host/skills/test/skills.test.js` | repaired, good |
+| L43 | Say "add this to the Kural rules", "from now on ..." or "change that rule" in a chat with Claude or ChatGPT | A card with the exact words: All projects or This project, or old and new words; only the click saves, and the next message follows it | often | `app/host/rules/test/rules.test.js`, `app/ui/test/kuralrules.test.mjs` | good |

@@ -22,8 +22,9 @@ export const doing = computed(() => (!T.on ? "" : T.speaks && !T.over ? "Speakin
 const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(/\.0$/, "")} GB` : `${Math.round(n / 1e6)} MB`);
 export const loaded = computed(() => (S.voice.total ? `${size(S.voice.got)} of ${size(S.voice.total)}` : `${Math.round(S.voice.load)} %`));
 export const filesSize = computed(() => (S.voice.total ? size(S.voice.total) : "1 GB"));
-/** The chat box is on the screen: it shows the conversation. Elsewhere the title bar does, and what must be read comes as a small message or in the Ctrl P box. */
-export const boxed = computed(() => S.page !== "settings" && !S.quick && !project.value.none && !!near.value && ((S.page === "chat" && !(S.narrow && S.right)) || (S.page === "code" && !S.hid && S.codeTab === "chat")));
+/** The chat box is on the screen: it shows the conversation. Elsewhere the title bar does, and what must be read comes as a small message or in the Ctrl P box.
+ *  A chat that is only just opened ("New chat as a critic") has its box in a moment: what was said waits for it. */
+export const boxed = computed(() => S.page !== "settings" && !S.quick && !project.value.none && (!!near.value || !!S.chats[S.chatId]) && ((S.page === "chat" && !(S.narrow && S.right)) || (S.page === "code" && !S.hid && S.codeTab === "chat")));
 
 export let mic, player;
 export const theMic = () => (parts(), mic);

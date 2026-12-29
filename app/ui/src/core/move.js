@@ -6,9 +6,9 @@ export const many = (n, one, more) => (n === 1 ? one : more.replace("#", n));
 const and = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l.at(-1)}` : l[0] || "");
 /** "cell-api, cell-panel and 3 more" */
 export const some = (l, n = 3) => and(l.length > n + 1 ? [...l.slice(0, n), `${l.length - n} more`] : l);
-export const NAME = { chats: "Chats", settings: "Editor settings and keys", extensions: "Extensions", devices: "Computers", roles: "Roles" };
+export const NAME = { chats: "Chats", settings: "Editor settings and keys", extensions: "Extensions", devices: "Remote PC", roles: "Roles" };
 /** "212 chats", for what came along. */
-export const COUNT = { chats: ["1 chat", "# chats"], settings: ["1 setting or key", "# settings and keys"], texts: ["1 shortcut for messages", "# shortcuts for messages"], extensions: ["1 extension", "# extensions"], devices: ["1 computer", "# computers"], roles: ["1 role", "# roles"] };
+export const COUNT = { chats: ["1 chat", "# chats"], settings: ["1 setting or key", "# settings and keys"], texts: ["1 shortcut", "# shortcuts"], extensions: ["1 extension", "# extensions"], devices: ["1 remote PC", "# remote PCs"], roles: ["1 role", "# roles"] };
 
 /** What can be brought over, each with a tick. f: the answer of import.look. off: it is there and can't be read. */
 export function rowsOf(f) {
@@ -16,12 +16,12 @@ export function rowsOf(f) {
   if (n.chats) add("chats", `${many(n.chats, n.chats < f.chats ? "1 new chat" : "1 chat", n.chats < f.chats ? "# new chats" : "# chats")}${!dirs ? "" : many(dirs, " of 1 project", " of # projects")}`, `${some(from.map((x) => x.name))}${no.chats ? ". More are there but can’t be read" : ""}`);
   else if (no.chats) add("chats", "Chats", "They are there but can’t be read", true);
   const bad = and([no.settings && "settings", no.keys && "keys"].filter(Boolean));
-  if (n.settings) add("settings", and([f.settings && many(f.settings, "1 setting", "# settings"), f.keys && many(f.keys, "1 keyboard shortcut", "# keyboard shortcuts"), f.texts && many(f.texts, "1 shortcut for messages", "# shortcuts for messages")].filter(Boolean)), `Of the editor. What you have set in Kural 2 stays.${bad ? ` The ${bad} can’t be read.` : ""}`);
+  if (n.settings) add("settings", and([f.settings && many(f.settings, "1 setting", "# settings"), f.keys && many(f.keys, "1 keyboard shortcut", "# keyboard shortcuts"), f.texts && many(f.texts, "1 shortcut", "# shortcuts")].filter(Boolean)), `Of the editor. What you have set in Kural 2 stays.${bad ? ` The ${bad} can’t be read.` : ""}`);
   else if (bad && !f.done) add("settings", NAME.settings, `The ${bad} are there but can’t be read`, true);
   if (n.extensions) add("extensions", many(n.extensions, "1 extension", "# extensions"), n.extensions === f.extensions.length ? some(f.extensions) : "");
   else if (no.extensions && !f.done) add("extensions", "Extensions", "Their list is there but can’t be read", true);
-  if (n.devices) add("devices", many(n.devices, "1 computer", "# computers"), `${some(f.devices)}. ${n.devices === 1 ? "It wants its" : "Each wants its"} password once more.`);
-  else if (no.database && !f.done) add("devices", "Computers", "The database of Kural 1.3, where they stand, can’t be read", true);
+  if (n.devices) add("devices", many(n.devices, "1 remote PC", "# remote PCs"), `${some(f.devices)}. ${n.devices === 1 ? "It wants its" : "Each wants its"} password once more.`);
+  else if (no.database && !f.done) add("devices", "Remote PC", "The database of Kural 1.3, where they stand, can’t be read", true);
   if (n.roles) add("roles", many(n.roles, "1 role of your own", "# roles of your own"), `${some(f.roles)}. ${n.roles === 1 ? "It was a preference" : "They were preferences"} in Kural 1.3.`);
   return out;
 }

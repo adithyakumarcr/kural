@@ -1,7 +1,7 @@
 // The tools of Kural itself for Claude (an MCP server, one per chat, made like devices/mcp.js): ask another AI, lead agents, and use the browser. It only passes the call on
 // to Kural (bridge.js), which does it when exactly this call was just let through. No login ever comes here.
-// Env: KURAL_AI_SOCKET (where Kural listens), KURAL_AI_TOKEN (which chat this is), KURAL_AI_LEAD (it may lead agents; Kural checks that itself, too), KURAL_AI_WEB (there is a browser).
-const net = require("net"), claudes = ({ input, ...t }) => ({ ...t, inputSchema: input }), AGENTS = require("../claude/policy/agents").TOOLS.map(claudes), PAGES = require("../browser/tools").TOOLS.map(claudes);
+// Env: KURAL_AI_SOCKET (where Kural listens), KURAL_AI_TOKEN (which chat this is), KURAL_AI_LEAD (it may lead agents; Kural checks that itself, too), KURAL_AI_WEB (there is a browser), KURAL_AI_CREW (it is an agent: it may write to the others).
+const net = require("net"), claudes = ({ input, ...t }) => ({ ...t, inputSchema: input }), AGENTS = require("../claude/policy/agents").TOOLS.map(claudes), CREW = require("../claude/policy/agents").CREW.map(claudes), PAGES = require("../browser/tools").TOOLS.map(claudes);
 const TOOL = {
   name: "ask_other_ai",
   description: "Ask another AI of the user, ChatGPT or Gemini, to do one task: to make or change a picture (photo, illustration, logo, icon as PNG), or what the user wants from it by name. " +
@@ -14,7 +14,7 @@ const TOOL = {
     files: { type: "array", items: { type: "string" }, description: "Absolute paths of the files it needs, e.g. the picture to change. Most tasks need none" },
   }, required: ["ai", "kind", "task", "why"] },
 };
-const TOOLS = [TOOL, ...(process.env.KURAL_AI_LEAD ? AGENTS : []), ...(process.env.KURAL_AI_WEB ? PAGES : [])];
+const TOOLS = [TOOL, ...(process.env.KURAL_AI_LEAD ? AGENTS : []), ...(process.env.KURAL_AI_CREW ? CREW : []), ...(process.env.KURAL_AI_WEB ? PAGES : [])];
 function ask(tool, args) {
   return new Promise((resolve) => {
     let buf = "", done = false; const end = (r) => { if (!done) { done = true; resolve(r); try { c.destroy(); } catch { /* closed */ } } }, c = net.connect(process.env.KURAL_AI_SOCKET || ""); c.setEncoding("utf8");

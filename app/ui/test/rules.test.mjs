@@ -17,7 +17,7 @@ test("a rule says when it holds and where", () => {
 
 test("the menu: one folder has three lines, several name each, and a folder he hasn't trusted takes no rule of the team", () => {
   const got = []; at(repo("a", "no")); let l = whose(r(), (w, x) => got.push([w, x])).filter((x) => x.t);
-  assert.deepEqual(l.map((x) => [x.t, !!x.on, !!x.off]), [["Only me", true, false], ["The team", false, true], ["In every project", false, false]]);
+  assert.deepEqual(l.map((x) => [x.t, !!x.on, !!x.off]), [["Only me", true, false], ["The team", false, true], ["All projects", false, false]]);
   at(repo("a"), repo("b", "no")); l = whose(r({ who: "team", repo: "a" }), (w, x) => got.push([w, x])).filter((x) => x.t);
   assert.deepEqual(l.filter((x) => x.on).map((x) => x.t), ["a"]); assert.deepEqual(l.filter((x) => x.off).map((x) => x.t), ["b"]);
   for (const x of l) if (!x.off) x.run(); assert.deepEqual(got, [["me", ""], ["me", "a"], ["me", "b"], ["team", "a"], ["every", ""]]);

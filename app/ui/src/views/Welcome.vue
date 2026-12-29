@@ -20,7 +20,7 @@ function keyboard() { S.showKeys = true; A.settingsPage("General"); }
         <h2 class="h2">Start</h2>
         <button class="row" @click="A.openFolder()"><Ic n="folder" /><span>Open folder...</span></button>
         <button class="row" @click="S.menu = null; S.dialog = { name: 'clone' }"><Ic n="git" /><span>Clone a repository...</span><span v-if="S.clone?.state === 'run'" class="end">{{ S.clone.pct }} %</span></button>
-        <button class="row" @click="A.settingsPage('Devices')"><Ic n="server" /><span>Connect to a computer...</span></button>
+        <button class="row" @click="A.settingsPage('Devices')"><Ic n="server" /><span>Connect to a remote PC...</span></button>
         <button v-if="S.import?.page" class="row" @click="M.open"><Ic n="download" /><span>Bring over from Kural 1.3...</span><span v-if="S.import.state === 'run'" class="end">{{ M.percent(S.import) }} %</span></button>
       </div>
       <div class="recent">

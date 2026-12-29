@@ -1,4 +1,4 @@
-// The preview without an app and with one that stopped, and the commands of a project.
+// The preview without an app and with one that stopped, and the command that starts it.
 import test from "node:test"; import assert from "node:assert/strict"; import { page } from "./page.mjs";
 const { Preview, Project, S, nextTick, draw } = await page("views/chat/Preview.vue", "views/Project.vue"), { whyOf } = await import("../src/core/words.js");
 window.kural = { frame: { call: async () => ({ ok: true }), on() {} } };
@@ -12,10 +12,12 @@ test("why an app stopped: its own words, not the number it ended with", () => {
 test("a port somebody else has: the reason is there although the app never said a word", async () => {
   begin([{ id: "web", repo: "web", cmd: "npm start", url: "http://localhost:3000/", at: "http://localhost:3000/", state: "crash", out: [], note: "Something else already uses port 3000." }]); const d = draw(Preview, {}); await nextTick(); assert.match(d.el.textContent, /Stopped with an error.*Something else already uses port 3000\..*Start again/s); d.end();
 });
-test("no app is known: the way to give its command is one click, and every folder has its line there", async () => {
-  begin([]); let d = draw(Preview, {}); await nextTick(); d.el.all("button").find((b) => /Add a command/.test(b.textContent)).click(); await nextTick(); assert.equal(S.page, "project"); d.end();
-  begin([{ id: "web", repo: "web", cmd: "npm start", url: "http://localhost:5173/", at: "", state: "run", out: [] }]); d = draw(Project, {}); await nextTick(); const f = (n) => d.el.all("input").find((i) => i.getAttribute("aria-label") === n); assert.ok(f("Command that starts notes")); assert.equal(f("Address of web").value ?? "", "", "the address it runs on now is none he gave"); d.end();
-  begin(["web/api", "web/panel"].map((id) => ({ id, repo: id, cmd: "npm run dev", url: "", at: "", state: "off", out: [] }))); d = draw(Project, {}); await nextTick(); for (const n of ["web", "web/api", "web/panel", "notes"]) assert.ok(f(`Command that starts ${n}`), n); d.end();
+test("no app is known: Preview asks for the command itself; a wrong one is changed there", async () => {
+  const sent = []; window.kural = { frame: { call: async () => ({ ok: true }), on() {} } };
+  begin([]); let d = draw(Preview, {}); await nextTick(); const f = (n) => d.el.all("input").find((i) => i.getAttribute("aria-label") === n), btn = (t) => d.el.all("button").find((b) => b.textContent.trim() === t);
+  assert.ok(f("Command that starts web")); assert.ok(f("Address of web")); assert.ok(btn("Start")); d.end();
+  begin([{ id: "web", repo: "web", cmd: "npm start", url: "", at: "", state: "crash", out: [], note: "The command wasn't found." }]); d = draw(Preview, {}); await nextTick(); btn("Change command").click(); await nextTick(); assert.equal(f("Command that starts web").value, "npm start"); btn("Cancel").click(); await nextTick(); assert.match(d.el.textContent, /Stopped with an error/); d.end();
+  d = draw(Project, {}); await nextTick(); assert.doesNotMatch(d.el.textContent, /Commands/); d.end();
 });
 test("the width of the right side is there again after the next start; nonsense isn't", async () => {
   const was = globalThis.localStorage, kept = { "kural.rightShare": "37.5" }; Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); } } });

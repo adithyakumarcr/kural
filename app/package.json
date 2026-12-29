@@ -1,7 +1,7 @@
 {
   "name": "kural-app",
   "private": true,
-  "version": "2.0.0-alpha.6",
+  "version": "2.0.0-alpha.7",
   "description": "Kural 2.0: its page (ui), its host process (host) and the messages between them (protocol)",
   "type": "module",
   "scripts": {

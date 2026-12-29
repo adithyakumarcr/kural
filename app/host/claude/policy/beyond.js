@@ -57,9 +57,12 @@ function targets(p, w) {
   if (/^(make|gmake|npm|pnpm|yarn|ninja|cmake)$/.test(p)) after(/^(-C|--prefix|--cwd|--dir|--directory)$/);
   if (!NOUT.test(p)) after(OUT); for (const x of l) { const m = OUTIS.exec(x.t); if (m && !/^([ef]?grep|rg|ag|find)$/.test(p)) out.push(cut(x, x.t.length - m[2].length)); } return out;
 }
+/** p lies in the folder for temporary files, and not in the part of it where a project is. */
+const TEMPS = () => [...new Set([os.tmpdir(), "/tmp", "/var/tmp"])];
+function temp(p, write) { const top = (f) => { for (const d of TEMPS()) if (within(f, [d])) { const r = path.relative(real(d), real(f)).split(path.sep)[0]; return r ? `${d} ${r}` : ""; } return null; }, t = top(p); return !!t && !write.some((w) => top(w) === t); }
 function outside(cmd, cwd, { write }) {
   // The folder for temporary files is nobody's work. (Unless the project itself lies there: then only what stands beside it.)
-  const TMP = [...new Set([os.tmpdir(), "/tmp", "/var/tmp"])], top = (p) => { for (const d of TMP) { if (!within(p, [d])) continue; const r = path.relative(real(d), real(p)).split(path.sep)[0]; return r ? `${d} ${r}` : ""; } return null; }, mine = new Set(write.map(top).filter(Boolean));
+  const TMP = TEMPS(), top = (p) => { for (const d of TMP) { if (!within(p, [d])) continue; const r = path.relative(real(d), real(p)).split(path.sep)[0]; return r ? `${d} ${r}` : ""; } return null; }, mine = new Set(write.map(top).filter(Boolean));
   const free = (p) => { if (DEV.test(p) || within(p, write)) return true; const t = top(p); return t !== null && !mine.has(t); }, g = starts(cmd, cwd, { files: true }), done = new Set(), at1 = new Map(), here = (at) => { if (!at1.has(at)) at1.set(at, free(at)); return at1.get(at); }, UNKNOWN = "Kural can’t tell where it writes.";
   const check = (v, at, file) => { for (const t of g.fill(v, at).l) for (const s of /\{[^{}]*,/.test(v.t) ? t.split(/\s+/) : [t]) { if (!s || /^[<>]/.test(v.t)) continue; if (/[$`]/.test(s) || (at === null && !path.isAbsolute(expand(s)))) { if (file) continue; return UNKNOWN; } const f = follow(at || "/", expand(s)); if (!free(f)) return `It changes ${home(real(f))}, outside this project.`; } return ""; };
   for (const { w, at, sure, cmd: c, bad, code, inline, file, fed } of g) {
@@ -97,4 +100,4 @@ function privateNames(cmd, cwd) {
   }
   return [...out.values()];
 }
-module.exports = { beyond, lookOutside, privateNames };
+module.exports = { beyond, lookOutside, privateNames, targets, temp };

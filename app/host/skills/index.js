@@ -5,7 +5,7 @@
 // which ones there are, and runs them like every other command, so that the policy sees them.
 // Event "skills" {}: another look at the lists is worth it.
 const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), files = require("../core/files");
-const F = require("./files"), C = require("./catalog"), N = require("./connect"), { within, real } = require("../claude/policy/paths"), { say } = require("../claude/title"), { calm } = require("../claude/prompt"), { findClaude, cleanEnv } = require("../claude/find"), { held, HELD } = require("../core/hold");
+const F = require("./files"), C = require("./catalog"), N = require("./connect"), bring = require("./bring"), { within, real } = require("../claude/policy/paths"), { say } = require("../claude/title"), { calm } = require("../claude/prompt"), { findClaude, cleanEnv } = require("../claude/find"), { held, HELD } = require("../core/hold");
 const WEEK = 7 * 864e5, FRESH = 60000, LONG = 40000;
 // Comes with Claude Code, but is about its own screen in a terminal
 const TERMINAL = new Set(["keybindings-help", "update-config", "fewer-permission-prompts", "plugin-authoring", "workflow-authoring", "loop"]);
@@ -67,7 +67,7 @@ module.exports = (ctx) => {
   }
 
   // ---------- the pages
-  const row = (x) => { const { body, dir: _, away: _a, ...r } = x; return { ...r, at: short(x.file), ...(S.off.includes(x.name) ? { off: true } : {}) }; };
+  const row = (x) => { const { body, dir: _, away: _a, ...r } = x; return { ...r, at: short(x.file), ...shop.of(x.id), ...(S.off.includes(x.name) ? { off: true } : {}) }; };
   const short = (f) => { const h = os.homedir(); return f === h || f.startsWith(h + path.sep) ? `~${f.slice(h.length)}` : f; };
   /** What comes with Claude Code: asked once for each version of it. */
   function built() {
@@ -91,8 +91,11 @@ module.exports = (ctx) => {
   /** Moved, also to another disk. A link stays a link: what it leads to is not his to lose. */
   function move(a, b) { fs.mkdirSync(path.dirname(b), { recursive: true, mode: 0o700 }); try { files.again(() => fs.renameSync(a, b)); } catch (e) { if (e.code !== "EXDEV") throw e; fs.cpSync(a, b, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false }); fs.rmSync(a, { recursive: true, force: true }); } }
   const gone = new Map();
-  function remove({ project, id }) { mayWrite(); const x = find(project, id); if (x.from === "plugin") throw ctx.no("plugin", "This one belongs to a plugin."); const from = x.old ? x.file : x.dir, n = `${Date.now()}-${++runs}`, to = path.join(bin, n, path.basename(from)); move(from, to); gone.set(n, { from, to, project, file: x.file }); wrote(project, x.file); return { undo: n }; }
-  function undo({ id }) { const x = gone.get(id); if (!x) throw ctx.no("gone", "It can’t be brought back any more."); if (fs.existsSync(x.from)) throw ctx.no("name", "There is a skill with this name again."); move(x.to, x.from); gone.delete(id); fs.rm(path.dirname(x.to), { recursive: true, force: true }, () => {}); wrote(x.project, x.file); return {}; }
+  function remove({ project, id }) { mayWrite(); const x = find(project, id); if (x.from === "plugin") throw ctx.no("plugin", "This one belongs to a plugin."); const from = x.old ? x.file : x.dir, n = `${Date.now()}-${++runs}`, to = path.join(bin, n, path.basename(from)); move(from, to); gone.set(n, { from, to, project, file: x.file, src: S.from?.[x.id] }); if (S.from?.[x.id]) { delete S.from[x.id]; save(); } wrote(project, x.file); return { undo: n }; }
+  function undo({ id }) { const x = gone.get(id); if (!x) throw ctx.no("gone", "It can’t be brought back any more."); if (x.swap) { if (fs.existsSync(x.from)) move(x.from, path.join(bin, `${Date.now()}-${++runs}`, path.basename(x.from))); } else if (fs.existsSync(x.from)) throw ctx.no("name", "There is a skill with this name again."); move(x.to, x.from); if (x.src) { (S.from ||= {})[x.file] = x.src; save(); } gone.delete(id); fs.rm(path.dirname(x.to), { recursive: true, force: true }, () => {}); wrote(x.project, x.file); return {}; }
+
+  /** From other places: ./bring.js */
+  const shop = bring(ctx, dir, { S, save, told, list, folder, place, mayWrite, move, gone, bin, wrote, on: (name) => { S.off = S.off.filter((n) => n !== name); } });
 
   // ---------- connectors
   const seen = new Map();      // the folder chats start in -> {at, map: name -> what Claude Code says, busy, l: the run that looks, t: why it can't say}
@@ -131,7 +134,8 @@ module.exports = (ctx) => {
   const found = new Map();      // what the registry said, by id: the page sends only the id back
   const offer = ({ asks, ...x }) => ({ id: x.id, name: x.name, say: x.say, by: x.by || "", what: C.what({ ...x, asks }), web: !!x.url, sign: !!x.sign, from: x.from || "", asks: (asks || []).map(({ key, t, secret, folder: f, link }) => ({ key, t, secret: !!secret, folder: !!f, link: link || "" })) });
   async function search({ q }) {
-    q = q.trim(); const l = C.known(q); if (!q) return { list: l.map(offer), more: [], t: "" }; try { const more = await C.search(q, opt.registry); if (found.size > 300) found.clear(); for (const x of more) found.set(x.id, x); return { list: l.map(offer), more: more.map(offer), t: "" }; } catch (e) { ctx.log(`registry: ${e.message}`); return { list: l.map(offer), more: [], t: "The public list can’t be reached now." }; }
+    q = q.trim(); const l = C.known(q); if (!q) return { list: l.map(offer), more: [], t: "" }; try { const more = await C.search(q, opt.registry); for (const x of more) found.set(x.id, x); while (found.size > 2000) found.delete(found.keys().next().value);      // (the page keeps what was found, so an older one can still be added)
+      return { list: l.map(offer), more: more.map(offer), t: "" }; } catch (e) { ctx.log(`registry: ${e.message}`); return { list: l.map(offer), more: [], t: "The public list can’t be reached now." }; }
   }
 
   return {
@@ -141,16 +145,16 @@ module.exports = (ctx) => {
     /** A file of a skill, which Code may open though it lies outside the project. */
     mine: (project, f) => list(project).some((x) => x.id === f),
     handlers: {
-      "skills.list": ({ project }) => { try { built(); } catch { /* no Claude Code: then nothing comes with it */ } const at = place(project), l = list(project); return { list: l.map(row), built: (S.built?.list || []).filter((b) => !l.some((x) => x.name === b.name)).map((b) => ({ id: `built:${b.name}`, from: "built", hand: true, ...b, ...(S.off.includes(b.name) ? { off: true } : {}) })), repos: at.repos.map((r) => r.id), strange: at.strange, home: short(path.join(F.home(env()), "skills")) }; },
+      "skills.list": ({ project, look }) => { if (look) shop.news(project).catch((e) => ctx.log(`skills: ${e.message}`)); try { built(); } catch { /* no Claude Code: then nothing comes with it */ } const at = place(project), l = list(project); return { list: l.map(row), built: (S.built?.list || []).filter((b) => !l.some((x) => x.name === b.name)).map((b) => ({ id: `built:${b.name}`, from: "built", hand: true, ...b, ...(S.off.includes(b.name) ? { off: true } : {}) })), repos: at.repos.map((r) => r.id), strange: at.strange, home: short(path.join(F.home(env()), "skills")) }; },
       "skills.set": ({ name, on }) => { S.off = [...S.off.filter((n) => n !== name), ...(on ? [] : [name])]; save(); told(); return {}; },
       "skills.read": ({ project, id }) => { const x = find(project, id); return { say: x.say, text: x.body.trim() }; },
       "skills.write": ({ t }) => { if (!t.trim()) throw ctx.no("empty", "Say in a sentence what it should do."); return write(t.slice(0, 4000)); },
-      "skills.save": keep, "skills.remove": remove, "skills.undo": undo,
+      "skills.save": keep, "skills.remove": remove, "skills.undo": undo, ...shop.handlers,
       "connectors.list": ({ project, look: l }) => { if (l) try { check(project, l === "again"); } catch (e) { if (!e.why) throw e; } return connectors(project); },
       "connectors.set": ({ project, name, on }) => { if (on) delete S.connectors[name]; else { const x = connectors(project).list.find((c) => c.name === name); if (!x) throw ctx.no("gone", "This connector isn’t there any more."); S.connectors[name] = { what: x.what, from: x.from, t: x.t, ...(x.plugin ? { plugin: x.plugin } : {}) }; } save(); if (on) anew(); told(); if (on) check(project, true); return {}; },
       "connectors.login": signIn, "connectors.cancel": () => { endLogin(); told(); return {}; }, "connectors.search": search, "connectors.add": add, "connectors.remove": takeOut,
     },
     start() { try { for (const n of fs.readdirSync(dir)) if (n !== "deleted") fs.rmSync(path.join(dir, n), { recursive: true, force: true }); for (const n of fs.readdirSync(bin)) if (Date.now() - parseInt(n, 10) > WEEK) fs.rmSync(path.join(bin, n), { recursive: true, force: true }); } catch { /* nothing there yet */ } },
-    stop() { off = true; endLogin(); },
+    stop() { off = true; endLogin(); shop.stop(); },
   };
 };

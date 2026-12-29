@@ -34,7 +34,7 @@ module.exports = (ctx) => {
   const flushLater = (id, x, ms = 0) => { if (x.t) return; ms ||= hold(); x.t = setTimeout(() => { try { flushOne(id, x); } catch (e) { if (!ctx.disk.failed(e)) ctx.log(`chat ${id}: ${e.message}`); flushLater(id, x, 3000); } }, ms); };
   function short(id, x) { flushOne(id, x); if (x.h !== null) { fs.closeSync(x.h); x.h = null; } files.write(file(id), JSON.stringify({ k: "all", n: x.n, chat: x.chat }) + "\n"); x.lines = 1; x.more = 0; }
   /** A chat nobody used for half an hour leaves the memory. It comes back from the disk. */
-  setInterval(() => { for (const [id, x] of open) if (x.chat.status === "idle" && !x.wait.length && !x.t && Date.now() - (x.used || 0) > 18e5) { if (x.h !== null) fs.closeSync(x.h); open.delete(id); } }, 6e5).unref();
+  setInterval(() => { for (const [id, x] of open) if (x.chat.status === "idle" && !x.wait.length && !x.t && Date.now() - (x.used || 0) > 18e5) { { if (x.loose) try { short(id, x); /* the number of its events, as the pages know it */ } catch { continue; } if (x.h !== null) fs.closeSync(x.h); open.delete(id); } } }, 6e5).unref();
   /** Many chats at once (1.x comes over) go to the pages together, four times a second: a message for each kept the window busy for minutes. As they stand then, not as they were made. */
   let crowd = [], soon = null; const told = () => { clearTimeout(soon); soon = null; const l = crowd.map((id) => S.chats[id]).filter(Boolean); crowd = []; if (l.length) ctx.emit("chat.metas", { list: l }); };
   function meta(x, many) { const m = metaOf(x.chat); const was = S.chats[m.id]; if (same(m, was)) return; if (!was) gen++; S.chats[m.id] = m; passing(was, m) ? saveSoon() : saveList(); if (many) { crowd.push(m.id); soon ||= setTimeout(told, HOLD); } else ctx.emit("chat.meta", { id: m.id, set: m }); }
@@ -45,6 +45,7 @@ module.exports = (ctx) => {
    *  waits in memory and is written later: a chat must be able to end. sure: then it throws instead, and nothing happened (a message of his). */
   function ev(c, e, sure = false, many = false) {
     const id = typeof c === "string" ? c : c.id, x = load(id); if (!x) throw ctx.no("gone", "This chat is not there any more."); e = structuredClone(e);
+    if (e.k === "live") { apply(x.chat, e); x.n++; x.loose = true; ctx.emit("chat.event", { id, n: x.n, e }); return x.chat; }      // what is being written this moment: only for the pages. The disk hears of the finished message
     if (e.k === "text" || e.k === "out" || (!sure && busy.size > 8 && calm(x, e)) || (e.k === "chat" && Object.keys(e.set).every((k) => k === "writing" || k === "tail"))) { x.wait.push(e); flushLater(id, x); } else { x.wait.push(e); try { flushOne(id, x); } catch (err) { const t = ctx.disk.failed(err); if (sure || !t) x.wait.pop(); if (x.wait.length) flushLater(id, x, 3000); if (sure || !t) throw t ? ctx.no("disk", t) : err; } }
     apply(x.chat, structuredClone(e)); x.n++; x.chat.status === "idle" ? busy.delete(id) : busy.add(id); ctx.emit("chat.event", { id, n: x.n, e }); ctx.fire("chat:event", id, e); if (e.k === "chat") meta(x, many); if (x.chat.status === "idle" ? x.lines > LONG || x.more > BIG : x.more > BIG * 6) try { short(id, x); } catch (err) { ctx.log(`chat ${id}: ${err.message}`); } return x.chat;
   }

@@ -86,7 +86,7 @@ const onUbuntu = async (t, name) => { const x = await setup(t), u = ubuntu(x, na
 
 test("Ubuntu: password first, then Kural closes, and only when it has gone the package is installed and Kural starts again", { skip: !tools }, async (t) => {
   const x = await onUbuntu(t); put(path.join(x.home, ".config/Kural 2/CachedProfilesData/a/extensions.builtin.cache"), "old"); await x.look(); x.call("install"); await until(() => x.closed.length === 1, "asked to close"); assert.equal(x.S().state, "close");
-  await new Promise((r) => setTimeout(r, 200)); assert.equal(x.u.did(), "", "nothing while Kural is open"); await x.gone(); await until(x.u.started, "Kural again");
+  await new Promise((r) => setTimeout(r, 200)); assert.equal(x.u.did(), "", "nothing while Kural is open"); await x.gone(); await until(x.u.started, "Kural again", 20000); await until(() => /started/.test(x.log()), "written down");
   assert.equal(x.u.did(), `-i ${sha(x.u.deb)}\n`); assert.equal(x.u.ran(), "", "his own folders: no flags"); assert.match(x.log(), /installed 2\.0\.0-beta\.1\n.*started/s); assert.ok(!fs.existsSync(path.join(x.data, "update")), "the download is cleared away"); assert.ok(!fs.existsSync(path.join(x.home, ".config/Kural 2/CachedProfilesData/a/extensions.builtin.cache")));
   await x.again({ version: NEW }); assert.equal(x.S().state, "", "it worked: nothing to say");
 });

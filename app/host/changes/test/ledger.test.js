@@ -38,7 +38,7 @@ test("while a command runs: his save and another chat are not the chat's; what G
 });
 test("his save between before and after a slow tool is his; unsaved text is saved first", async () => {
   const w = await start({ api: { "a.js": TEN } }), c = w.chat("Slow"), saved = [], paths = [w.abs("api/a.js")]; w.h.ctx.areas.projects.bridge.save = async (p, l) => { saved.push(...l); w.write("api/a.js", "unsaved\n" + TEN); return true; }; await w.C.before({ chat: c, turn: "t", paths, tool: "Edit" }); assert.deepEqual(saved, paths);
-  w.write("api/a.js", w.read("api/a.js") + "his\n"); w.h.ctx.fire("bridge:saved", { project: w.pid, path: "api/a.js" }); await new Promise((r) => setTimeout(r, 30)); w.put("api/a.js", "line 4", "K 4"); await w.C.after({ chat: c, turn: "t", paths }); w.h.ctx.areas.projects.bridge.save = async () => true;
+  w.write("api/a.js", w.read("api/a.js") + "his\n"); w.h.ctx.fire("bridge:saved", { project: w.pid, path: "api/a.js" }); await new Promise((r) => setTimeout(r, 400)); w.put("api/a.js", "line 4", "K 4"); await w.C.after({ chat: c, turn: "t", paths }); w.h.ctx.areas.projects.bridge.save = async () => true;
   assert.deepEqual((await w.C.turnEnd({ chat: c, turn: "t" })).files, [["api/a.js", 1, 1]]); await w.undo(c); assert.equal(w.read("api/a.js"), "unsaved\n" + TEN + "his\n"); await w.close();
 });
 test("a file he deleted, a new file he wrote in, a folder the chat made", async () => {

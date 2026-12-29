@@ -1,7 +1,7 @@
 // What stops the chats that run on ChatGPT, with the same outside as ../claude/account.js: one sentence with one button above the box, only in those chats
 // (state.faults with ai: "codex"). How his account stands comes from ../ai (state.ais.codex), which asks OpenAI's program; Kural never reads its login.
 const net = require("net"), { wrong } = require("../ai/codex"), clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), day = (t) => (new Date(t).toDateString() === new Date().toDateString() ? `at ${clock(t)}` : t - Date.now() < 6 * 864e5 ? `on ${new Date(t).toLocaleDateString("en-GB", { weekday: "long" })}, ${clock(t)}` : `on ${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`);
-const NET = /^\[(httpConnectionFailed|responseStreamConnectionFailed|responseStreamDisconnected)\]|ENOTFOUND|EAI_AGAIN|ECONN|ENETUNREACH|ETIMEDOUT|error sending request|dns error|network/i, BUSY = /^\[(serverOverloaded|internalServerError|rateLimitExceeded|responseTooManyFailedAttempts|\w+ (429|5\d\d))/;
+const NET = /^\[(httpConnectionFailed|responseStreamConnectionFailed|responseStreamDisconnected)\]|ENOTFOUND|EAI_AGAIN|ECONN|ENETUNREACH|ETIMEDOUT|error sending request|dns error|network/i, NOT_HIS = /model.{0,120}(is not supported|does not exist|not found|not have access)|not have access to.{0,20}model/i, BUSY = /^\[(serverOverloaded|internalServerError|rateLimitExceeded|responseTooManyFailedAttempts|\w+ (429|5\d\d))/;
 
 /** release(): what waited may go on. uses(): is there a chat on ChatGPT at all? waits(): does one wait? */
 module.exports = (ctx, { release, stopChat, uses, waits }) => {
@@ -27,12 +27,12 @@ module.exports = (ctx, { release, stopChat, uses, waits }) => {
   /** Every few seconds, not one long timer: the laptop may sleep over it. */
   async function watch() { if (looking || off) return; looking = true; try { if (away && (await reach())) away = false; else if (limit && !limit.ask && (limit.until || limit.at + 18e5) <= Date.now()) await A().look("codex"); else if (gone() && A().program("codex").bin) await A().look("codex"); } catch (e) { ctx.log(`chatgpt: ${e.message}`); } finally { looking = false; } draw(); }
   return {
-    blocked, draw, usage: (m) => A().heard.limits("codex", require("../ai/codex").limitsOf(m.codex)), program: () => A()?.program("codex") || { bin: "" }, models: () => s().models || [], known: () => s().state !== "look", t: () => ctx.S.faults.find((f) => f.ai === "codex")?.t || fault()?.t || "ChatGPT can’t be used just now.",
+    blocked, draw, usage: (m) => A().heard.limits("codex", require("../ai/codex").limitsOf(m.codex)), program: () => A()?.program("codex") || { bin: "" }, models: () => s().models || [], more: () => s().more || [], known: () => s().state !== "look", t: () => ctx.S.faults.find((f) => f.ai === "codex")?.t || fault()?.t || "ChatGPT can’t be used just now.",
     /** An answer failed. As in ../claude/account.js. text: "[codexErrorInfo] words" (process.js). */
     failed(text) {
       const raw = String(text || "").slice(0, 600), code = /^\[(\w+)[^\]]*\] /.exec(raw)?.[1] || "", said = raw.replace(/^\[[^\]]*\] /, ""), k = wrong({ message: said, codexErrorInfo: code || null }).kind; slowOne = null;
       if (k === "limit") { limit = null; A().heard.refused("codex"); draw(); return { why: "limit", t: this.t(), held: true, until: limit?.until || Date.now() + 18e5 }; } if (k === "login") { A().heard.out("codex"); draw(); return { why: "login", t: "ChatGPT needs you to sign in.", held: true }; }
-      if (NET.test(raw)) { away = true; draw(); return { why: "error", t: "No internet. Kural continues when you are back.", held: true }; } draw(); if (BUSY.test(raw)) return { why: "error", t: "ChatGPT doesn’t answer. Your message is kept.", raw: said }; if (code === "modelNotFound") return { why: "error", t: "Your account doesn’t have this model any more. Choose another one.", raw: said };
+      if (NET.test(raw)) { away = true; draw(); return { why: "error", t: "No internet. Kural continues when you are back.", held: true }; } draw(); if (BUSY.test(raw)) return { why: "error", t: "ChatGPT doesn’t answer. Your message is kept.", raw: said }; if (code === "modelNotFound" || NOT_HIS.test(said)) return { why: "model", t: "Your account doesn’t have this model.", raw: said };
       return { why: "error", t: said ? `ChatGPT stopped: ${said.split("\n")[0].slice(0, 200)}` : "ChatGPT stopped by itself.", raw: said };
     },
     asks: () => blocked() === "codex-limit" && !!limit.ask, yes() { limit = null; draw(); },

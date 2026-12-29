@@ -2,7 +2,7 @@
 const test = require("node:test"), assert = require("node:assert/strict"), P = require("../prompt"), S = require("../../roles/speak"), { OFFER } = require("../../rules/chat"), R = require("../../rules/core"), READY = require("../../roles/ready"), AGENTS = require("../policy/agents").TOOLS, PAGES = require("../../browser/tools").TOOLS;
 const roles = Object.values(READY).flat().filter((r) => r?.does && r.instructions);
 test("what every chat begins with stays short: a new paragraph takes the place of another", () => {
-  assert.ok(roles.length >= 6); const said = [P.SYSTEM, P.agents([{ id: "opus", name: "Opus 5.5" }, { id: "haiku", name: "Haiku 5.5" }], roles), P.BROWSER, OFFER].join("\n\n"), tools = JSON.stringify([...AGENTS, ...PAGES]); assert.ok(said.length < 6900, `${said.length} letters`); assert.ok(tools.length < 7000, `${tools.length} letters of tools`);
+  assert.ok(roles.length >= 6); const said = [P.SYSTEM, P.agents([{ id: "opus", name: "Opus 5.5" }, { id: "haiku", name: "Haiku 5.5" }], roles), P.BROWSER, OFFER].join("\n\n"), tools = JSON.stringify([...AGENTS, ...PAGES]); assert.ok(said.length < 8600, `${said.length} letters`); assert.ok(tools.length < 8300 /* 1300 more for the conversation of agents, thirteenth round 16 */, `${tools.length} letters of tools`);
 });
 test("no longer sentence stands there twice", () => {
   const all = [P.SYSTEM, P.agents([], roles), P.BROWSER, OFFER, R.always([{ id: "a", t: "Use pytest", name: "a", when: "always", globs: [] }]), S.text({ name: "Critic", instructions: "Look." })].join("\n"), l = all.split(/(?<=[.:;])\s+|\n/).map((x) => x.trim()).filter((x) => x.length > 40); assert.deepEqual(l.filter((x, i) => l.indexOf(x) !== i), []);

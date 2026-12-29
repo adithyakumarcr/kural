@@ -36,7 +36,9 @@ function limitsOf(r) { const l = {}; for (const w of [r?.primary, r?.secondary])
 /** "GPT-6-Luna" -> "GPT-6 Luna" */
 const calm = (n) => String(n || "").replace(/^(GPT-[\d.]+)-(?=\D)/i, "$1 ").replace(/(?<= .*)-/g, " ");
 /** What the menu shows of his account's models: [{id: "codex:gpt-6-luna", name, s}], the usual one first. */
-const modelsOf = (r) => (r?.data || []).filter((m) => !m.hidden && /^[\w.-]+$/.test(m.model || "")).sort((a, b) => !!b.isDefault - !!a.isDefault).map((m) => ({ id: `codex:${m.model}`, name: calm(m.displayName || m.model), s: String(m.description || "") }));
+const modelsOf = (r, hidden = false) => (r?.data || []).filter((m) => !!m.hidden === hidden && /^[\w.-]+$/.test(m.model || "") && !/(^|-)review$/.test(m.model) /* Codex's own, for checking */).sort((a, b) => !!b.isDefault - !!a.isDefault).map((m) => ({ id: `codex:${m.model}`, name: calm(m.displayName || m.model), s: String(m.description || ""), efforts: (m.supportedReasoningEfforts || []).map((e) => e?.reasoningEffort).filter((e) => /^[a-z]{1,12}$/.test(e || "")), usual: String(m.defaultReasoningEffort || ""), ...(m.isDefault ? { def: true } : {}) }));
+/** All of them: {models: his menu, more: those Codex itself doesn't show there, the older ones}. */
+async function list(s) { const data = []; let cursor = null; for (let i = 0; i < 5; i++) { const r = await s.ask("model/list", { includeHidden: true, ...(cursor ? { cursor } : {}) }); data.push(...(r.data || [])); if (!(cursor = r.nextCursor)) break; } return { models: modelsOf({ data }), more: modelsOf({ data }, true) }; }
 const PLAN = (p) => (!p || p === "unknown" ? "" : p[0].toUpperCase() + p.slice(1));
 
 /** Who is signed in, the plan, how much is used. Asks OpenAI's program, not the internet page. */
@@ -44,7 +46,7 @@ async function check(bin, env) {
   const v = await run(bin, ["--version"], { env }), version = /(\d+\.\d+\.\d+)/.exec(v.out)?.[1] || ""; if (!version) return { state: "bad", version: "", t: `codex does not start: ${oneLine(v.err || v.out) || "it said nothing"}` };
   const s = new Server(bin, env); try {
     await s.hello(); const a = (await s.ask("account/read", { refreshToken: false })).account; if (!a) return { state: "out", version, who: "", plan: "", limits: {} };
-    let r = null; let models = []; if (a.type === "chatgpt") try { r = (await s.ask("account/rateLimits/read", undefined)).rateLimits; } catch { /* then without */ } try { models = modelsOf(await s.ask("model/list", {})); } catch { /* then only as a helper */ } return { state: "ok", models, version, who: a.email || "", plan: a.type === "chatgpt" ? PLAN(a.planType || r?.planType) : "API key", limits: limitsOf(r) };
+    let r = null; let models = [], more = []; if (a.type === "chatgpt") try { r = (await s.ask("account/rateLimits/read", undefined)).rateLimits; } catch { /* then without */ } try { ({ models, more } = await list(s)); } catch { /* then only as a helper */ } return { state: "ok", models, more, version, who: a.email || "", plan: a.type === "chatgpt" ? PLAN(a.planType || r?.planType) : "API key", limits: limitsOf(r) };
   } catch (e) { return e.kind === "login" ? { state: "out", version, who: "", plan: "", limits: {} } : { state: "bad", version, t: e.t || e.message }; } finally { s.close(); }
 }
 /** OpenAI's page in his browser. url(address): Kural opens it. */

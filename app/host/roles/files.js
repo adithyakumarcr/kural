@@ -7,9 +7,9 @@ function parse(text, file) {
   const t = String(text).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), m = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(t), head = {};
   for (const l of (m?.[1] || "").split("\n")) { const x = /^\s*([\w-]+)\s*:\s*(.*?)\s*$/.exec(l); if (x) head[x[1].toLowerCase()] = x[2].replace(/^(["'])(.*)\1$/, "$2"); }
   const base = path.basename(file).replace(/\.md$/i, "").replace(/[-_]+/g, " ").trim(), name = head.name || base.charAt(0).toUpperCase() + base.slice(1), does = head.does || head.description || "";
-  return neat({ name, does, sign: head.sign || signFor(`${name} ${does}`), color: +(head.color || head.colour) || 1 + (name.length % 6), model: head.model, effort: head.effort?.toLowerCase(), mode: head.mode?.toLowerCase(), instructions: m ? t.slice(m[0].length) : t });
+  return neat({ name, does, sign: head.sign || signFor(`${name} ${does}`), color: +(head.color || head.colour) || 1 + (name.length % 6), model: head.model, instructions: m ? t.slice(m[0].length) : t });
 }
-const print = (r) => `---\n${[["name", r.name], ["does", r.does], ["sign", r.sign], ["color", r.color], ["model", r.model], ["effort", r.effort], ["mode", r.mode]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")}\n---\n${r.instructions}\n`;
+const print = (r) => `---\n${[["name", r.name], ["does", r.does], ["sign", r.sign], ["color", r.color], ["model", r.model]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")}\n---\n${r.instructions}\n`;
 const sumOf = (r) => crypto.createHash("sha256").update(JSON.stringify(r)).digest("hex").slice(0, 16);
 /** projects: S.projects -> the roles in their files, each with the sum of what stands in it. */
 function find(projects) {

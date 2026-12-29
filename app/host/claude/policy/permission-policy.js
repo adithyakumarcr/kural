@@ -9,12 +9,13 @@ const WIN = process.platform === "win32";
 const { isAtlassianRead } = require("./atlassian");
 const { plainRead, touches, secretAt } = require("./plain");
 const { lasting, into, boxNames, remote, machine, machines, where, BOX } = require("./far");
-const { beyond, lookOutside, privateNames } = require("./beyond");
+const { beyond, lookOutside, privateNames, targets, temp } = require("./beyond");
 const { changesMain, repo } = require("./main");
 const { onComputer } = require("./computer");
 const { isRule } = require("../../rules/core");
 const { onOther } = require("./other"), { onAgents } = require("./agents");
 const { onBrowser } = require("./browser");
+const { changesCode, goesOut, sends } = require("./plan");      // Plan: everything but the code of the project
 
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 const EDIT_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -61,11 +62,11 @@ function mainOf(input, repos) {
 }
 /** A connector that merges, or puts files into a repository on the server: main changes there, unless it names another branch (rules that don't bend, 3).
  *  Which branch is main there Kural reads from a clone in the project; where there is none, it asks. One that releases or starts a workflow acts for everybody: it asks each time, too. */
-function mainThere(tool, input = {}, repos = []) {
+function mainThere(tool, input = {}, repos = [], any = false) {      // any: true when it puts or merges files at all, on whatever branch
   const { server, name } = connectorTool(tool), t = [name, input.method, input.action, input.operation].filter((x) => typeof x === "string").join("_").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/merge_?request(s?)/g, "mr$1").slice(0, 300), git = /git|bitbucket|forgejo|azure.?devops|\bado\b/i.test(server) || ["repo", "repository", "repo_slug", "project_id", "repositoryId"].some((k) => k in input);
   if (/(^|_)(run|rerun|re_run|start|restart|trigger|dispatch|retry|play|queue|execute|launch)(_|$)/.test(t) && /(^|_)(workflows?|pipelines?|builds?|jobs?|dags?|deployments?)(_|$)/.test(t) && !/(^|_)(cancel|stop|delete|disable)(_|$)/.test(t)) return "It starts a workflow on the server."; if (/(^|_)(deploy|redeploy|promote|rollback)(_|$)/.test(t) || (/(^|_)create(_|$)/.test(t) && /(^|_)deployment(_|$)/.test(t))) return "It deploys something on the server."; if (/(^|_)create_pipeline$/.test(t)) return "It starts a workflow on the server."; if (!git) return "";
   if (/(^|_)(release|releases|publish|tags?)(_|$)/.test(t) && !/comment|note_|label/.test(t)) return "It changes a release or a tag on the server."; if (/pull_?request|(^|_)(pr|mr)(_|$)/.test(t) && (/^(completed|merged)$/i.test(String(input.status ?? input.state ?? "")) || ["autoComplete", "autoCompleteSetBy", "auto_merge", "autoMerge", "merge_when_pipeline_succeeds"].some((k) => input[k]))) return "It merges on the server.";
-  const merges = /(^|_)(merge|accept)(_|$)/.test(t) && /pull|(^|_)(pr|mr|branch|merge)(_|$)/.test(t), puts = /(^|_)(push|commit|create|update|delete|edit|put|write|upload|replace|remove|move|rename|revert)(_|$)/.test(t) && /(^|_)(files?|contents?|commits?|tree|refs?|branch|git_push)(_|$)/.test(t) && !/comment|status|check|pull_?request|(^|_)mrs?(_|$)/.test(t); if (!merges && !puts) return "";
+  const merges = /(^|_)(merge|accept)(_|$)/.test(t) && /pull|(^|_)(pr|mr|branch|merge)(_|$)/.test(t), puts = /(^|_)(push|commit|create|update|delete|edit|put|write|upload|replace|remove|move|rename|revert)(_|$)/.test(t) && /(^|_)(files?|contents?|commits?|tree|refs?|branch|git_push)(_|$)/.test(t) && !/comment|status|check|pull_?request|(^|_)mrs?(_|$)/.test(t); if (!merges && !puts) return ""; if (any) return true;
   const b = String(input[merges ? "base" : "branch"] ?? input[merges ? "target_branch" : "branch_name"] ?? input.branchName ?? input.ref ?? "").trim().replace(/^(refs\/)?heads\//, ""); if (merges && /pull|request|(^|_)(pr|mr)(_|$)/.test(t)) return "It merges on the server.";        /* (its number says where to, no word of the call does) */ const fresh = /create/.test(t) && /(^|_)branch(_|$)/.test(t), of = b && !fresh && !/^(main|master|trunk)$/i.test(b) ? mainOf(input, repos) : ""; if (of === null) return `Kural can’t tell whether ${b.slice(0, 100)} is the main branch there.`;
   return b && b !== of && !/^(main|master|trunk)$/i.test(b) ? "" : merges ? "It merges on the server." : `It changes ${b || "the main branch"} on the server.`;
 }
@@ -96,7 +97,7 @@ const allowedKinds = (allowAll) => Array.isArray(allowAll) ? allowAll : allowAll
 //   that keep an approval gate working (agy's hooks, Kural's launcher): writing one asks, even in Auto. Auto runs everything else.
 //   privateFolders: check the AI's looks into Desktop, Documents, Downloads, Music, Pictures… (on a Mac, where macOS asks).
 function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders, repos = [], plain = false, strange = [], known = null, watched = false, computer = null, agent = false, browser = null }) {
-  const call = arguments[0]; if (input.cwd) input = { ...input, cwd: expand(input.cwd) };
+  const call = arguments[0]; if (plain && mode === "plan") return inPlan(call); if (input.cwd) input = { ...input, cwd: expand(input.cwd) };
   // (Kural reads bash. Claude Code has this one on Windows only, and Kural doesn't offer it: it never runs unread.)
   if (plain && tool === "PowerShell") return { deny: true, message: "Kural doesn’t run PowerShell. Use Bash: it is Git Bash here." };
   // On Windows only Git Bash meets the guard in front of git and ssh: what cmd, node or Python start doesn't. So Auto asks there as Agent does.
@@ -105,7 +106,7 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   const mac = privateFolders ?? process.platform === "darwin"; privateFolders ??= mac || (plain && mode !== "auto");
   // The other computer this chat works on: a rule of its own, before any other could say yes. (computer: see ./computer.js)
   if (plain) { const there = onComputer(tool, input, mode, computer); if (there) return there; }
-  // Kural's own tool that asks another AI (ChatGPT, Gemini): always a card, in every mode (./other.js)
+  // Kural's own tool that asks another AI (ChatGPT, Gemini): at once, in every mode; a card for a secret file or one from outside (./other.js)
   if (plain) { const other = onOther(tool, input, { cwd, roots: [...readRoots, ...granted] }); if (other) return other; }
   // Agents of this chat: starting and leading them is no question by itself, what they do is (./agents.js). agent: the chat is one
   if (plain) { const team = onAgents(tool, input, agent); if (team) return team; }
@@ -217,6 +218,19 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   if (reads?.link && kinds.includes(kind)) return { ask: true, risky: { why: reads.t } };
   if (mode === "auto" || (onDevice ? !!device && allowAllDevice === device : !!kind && kinds.includes(kind))) return { allow: true };
   return { ask: true, ...(reads ? { reads: reads.t } : {}) };   // Agent mode: running commands asks you first.
+}
+
+/** Plan (2.0): what is seen to change the project's code is refused (./plan.js), and what a command changes there all the same is put back after it (../../changes/undo.js,
+ *  putBack). Everything else goes by the rules of Agent, only a plain command needs no card. What "Always" never covers asks here, too: machines, main, passwords,
+ *  what can't be undone, files outside. A file in the folder for temporary files is nobody's work: it is written without a question. */
+function inPlan(o) {
+  const { tool, input = {}, cwd = "/", writeRoots = [], readRoots = [], granted = [], strange = [], repos = [], allowAll = false } = o, agent = { ...o, mode: "agent" }, dirs = [...new Set([...writeRoots, ...repos.map((r) => r.dir)])];
+  const no = changesCode(tool, input.cwd ? { ...input, cwd: expand(input.cwd) } : input, { cwd, roots: dirs, strange, targets }); if (no) return { deny: true, planned: true, message: no };
+  const c = connectorTool(tool); if (c && mainThere(tool, input, repos, true) === true) return { deny: true, planned: true, message: `Plan changes no code, on the server neither (${tool}). Write it as a step of your plan.` };
+  const v = decide(agent); if (!v.ask) return v; const file = input.file_path || input.notebook_path;
+  if (EDIT_TOOLS.has(tool) && file && !v.private) { const f = path.resolve(cwd, expand(file)); if (temp(f, dirs) && !runsLater(f) && !isRule(f) && !o.guard?.(f)) return { allow: true }; }
+  if (tool !== "Bash" || (!allowedKinds(allowAll).includes("command") && (v.reads || sends(String(input.command || ""), input.cwd || cwd) || goesOut(String(input.command || ""), input.cwd || cwd, [...dirs, ...readRoots, ...granted.filter(Boolean)], (f) => temp(f, dirs) || temp(path.join(f, "x"), dirs))))) return v;      // (something outside the project, or it sends something: as in Agent)
+  return decide({ ...agent, allowAll: [...new Set([...allowedKinds(allowAll), "command"])] });
 }
 
 /** A page of another computer in his network: opening it can start something there. */

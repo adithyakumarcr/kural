@@ -75,4 +75,4 @@ function compose({ name, say, text, old = "" }) {
   const l = was.raw ? was.raw.split("\n") : [], at = l.findIndex((x) => /^description:/.test(x)); if (at < 0) l.push(say1); else { let n = at + 1; while (n < l.length && (/^[ \t]/.test(l[n]) || !l[n].trim())) n++; l.splice(at, n - at, say1); }
   return `---\n${l.join("\n")}\n---\n\n${body}`;
 }
-module.exports = { home, config, forDir, parse, read, scan, compose, nameOk, slug, json, write: files.write };
+module.exports = { home, config, forDir, parse, starts, read, scan, compose, nameOk, slug, json, write: files.write };

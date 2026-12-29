@@ -7,7 +7,7 @@ module.exports = (ctx) => {
   async function text(id) {
     const f = path.join(ctx.data, "chats", id, "events.jsonl"); let st; try { st = await fs.promises.stat(f); } catch { return null; } const key = `${st.size} ${st.mtimeMs}`, old = known.get(id); if (old?.key === key) return old;
     const { newChat, apply } = require("../../protocol/chat.mjs"); let c = newChat({ id }); for (const l of (await fs.promises.readFile(f, "utf8")).split("\n")) { if (!l) continue; try { const e = JSON.parse(l); if (e.k === "all") c = newChat(e.chat); else if (e.k !== "out") apply(c, e); } catch { /* a line that was cut off */ } }
-    const lines = c.items.flatMap((i) => (i.k === "me" || i.k === "ans" ? [i.t] : i.k === "plan" ? [i.text] : i.k === "term" ? [i.cmd] : [])).filter(Boolean).flatMap((t) => t.split("\n")).map((l) => l.trim()).filter(Boolean), x = { key, lines }; known.set(id, x); return x;
+    const lines = c.items.flatMap((i) => (i.k === "me" || i.k === "ans" ? [i.t] : i.k === "plan" ? [i.text] : i.k === "term" ? [i.cmd] : i.k === "group" ? i.list.map((m) => m.t) : [])).filter(Boolean).flatMap((t) => t.split("\n")).map((l) => l.trim()).filter(Boolean), x = { key, lines }; known.set(id, x); return x;
   }
   const part = (l, at, n) => { const from = Math.max(0, at - 40), t = l.slice(from, from + 120).trim(); return `${from ? "…" : ""}${t}${from + 120 < l.length ? "…" : ""}`; };
   let run = 0;

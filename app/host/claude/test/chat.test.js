@@ -267,3 +267,24 @@ test("what he began on the commit page stays with its chat over a restart; what 
   const w = place(t); let m = await make(t, { w }); await m.k.do("set", { set: { commit: { msg: { a: "fix: mine\n\nBecause.", b: 7 }, branch: "fix/mine", x: 1 } } }); assert.deepEqual(m.k.c().commit, { msg: { a: "fix: mine\n\nBecause." }, branch: "fix/mine" });
   await m.h.close(); m = await make(t, { w }); assert.deepEqual(m.k.c().commit, { msg: { a: "fix: mine\n\nBecause." }, branch: "fix/mine" }); await m.k.do("set", { set: { commit: {} } }); assert.equal(m.k.c().commit, null);
 });
+test("Stop also takes back a message that waits behind something Claude began by itself", async (t) => {
+  const m = await make(t), { k } = m; fs.mkdirSync(m.w.fake, { recursive: true }); m.flag("goes-on"); await k.do("set", { set: { mode: "auto" } }); await k.say("bg sleep 0.3"); await until(() => m.log().some((l) => l.self), "it goes on by itself");
+  await k.send("write stopped.txt MADE-AFTER-STOP"); await until(() => k.c().status === "run", "sent"); await wait(100); await k.do("stop"); await k.idle(); assert.equal(k.last("stop")?.why, "user"); await wait(600); assert.ok(!fs.existsSync(path.join(m.w.a, "stopped.txt"))); assert.equal(k.c().status, "idle"); assert.ok(!m.got().some((x) => /MADE-AFTER-STOP/.test(x)));
+});
+test("a command in the background that ends at once is over, while Kural still looks at what it changed too", async (t) => {
+  const { k } = await make(t, { real: true }); await k.do("set", { set: { mode: "auto" } }); await k.say("bg true"); await until(() => k.last("term").state === "ok", "over"); assert.ok(!k.c().behind);
+});
+test("Stop before Claude has read the message is quick, and a command in the background goes on", async (t) => {
+  const m = await make(t), { k } = m; await k.do("set", { set: { mode: "auto" } }); await k.say("bg sleep 30"); assert.equal(k.last("term").state, "run"); const p = m.ctx.areas.claude.chat(k.id).p; m.flag("late"); await k.send("write late.txt NO"); await wait(150); const t0 = Date.now(); await k.do("stop"); await k.idle(); assert.ok(Date.now() - t0 < 1800, `${Date.now() - t0} ms`);
+  await wait(1700); assert.ok(!fs.existsSync(path.join(m.w.a, "late.txt"))); assert.equal(k.last("term").state, "run"); assert.equal(m.ctx.areas.claude.chat(k.id).p, p); m.flag("late", false); fs.rmSync(path.join(m.w.fake, "late"), { force: true }); await k.say("hello"); assert.match(k.last("ans").t, /hello/);
+});
+const byItself = async (t, ...flags) => { const m = await make(t), { k } = m; fs.mkdirSync(m.w.fake, { recursive: true }); for (const f of ["goes-on", ...flags]) m.flag(f); await k.do("set", { set: { mode: "auto" } }); await k.say("bg sleep 0.3"); await until(() => m.log().some((l) => l.self), "it goes on by itself"); return m; };
+test("Stop takes it back too when Claude's own turn has already said something", async (t) => {
+  const m = await byItself(t, "talks"), { k } = m, c = () => m.ctx.areas.claude.chat(k.id).turn; await k.send("write stopped.txt NO"); await until(() => c()?.any && c().life === "queued", "it speaks"); await k.do("stop"); await k.idle(); await wait(1200); assert.ok(!fs.existsSync(path.join(m.w.a, "stopped.txt"))); assert.equal(k.c().status, "idle");
+});
+test("what Kural told Claude with a message that was taken back is told with the next one", async (t) => {
+  const m = await byItself(t), { k } = m; await k.do("set", { set: { mode: "plan" } }); await k.send("say first"); await wait(150); await k.do("stop"); await k.idle(); await k.say("say second"); const got = m.got().slice(1); assert.equal(got.length, 1); assert.match(got[0], /The mode is Plan now[\s\S]*say second/); await k.say("say third"); assert.equal(m.got().at(-1), "say third", "once");
+});
+test("what was stopped ends late: the next message has no error", async (t) => {
+  const m = await byItself(t, "lateend"), { k } = m; await k.send("say one"); await wait(150); await k.do("stop"); await k.say("say two"); assert.equal(k.last("ans").t.trim(), "two"); assert.deepEqual(k.c().items.filter((i) => i.k === "stop").map((i) => i.why), ["user"]);
+});

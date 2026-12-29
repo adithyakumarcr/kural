@@ -54,6 +54,11 @@
         "icon": "$(add)"
       },
       {
+        "command": "kuralBridge.removeFolder",
+        "title": "Remove folder from project",
+        "category": "Kural"
+      },
+      {
         "command": "kuralBridge.review",
         "title": "Review Kural's Changes",
         "category": "Kural"
@@ -92,7 +97,7 @@
       },
       {
         "command": "kuralBridge.computers",
-        "title": "Open a Terminal on a Computer",
+        "title": "Open a Terminal on a Remote PC",
         "category": "Kural"
       },
       {
@@ -325,6 +330,10 @@
           "when": "false"
         },
         {
+          "command": "kuralBridge.removeFolder",
+          "when": "false"
+        },
+        {
           "command": "kuralBridge.fix",
           "when": "false"
         },
@@ -410,6 +419,11 @@
           "command": "kuralBridge.addFolder",
           "group": "2_workspace@1",
           "when": "explorerResourceIsRoot"
+        },
+        {
+          "command": "kuralBridge.removeFolder",
+          "group": "2_workspace@2",
+          "when": "explorerResourceIsRoot && workspaceFolderCount > 1 && !listMultiSelection"
         },
         {
           "submenu": "kuralBridge.access",
@@ -530,6 +544,12 @@
       "chat.commandCenter.enabled": false,
       "diffEditor.codeLens": true,
       "editor.inlineSuggest.enabled": true,
+      "terminal.integrated.suggest.quickSuggestions": {
+        "commands": "on",
+        "arguments": "on",
+        "unknown": "on"
+      },
+      "terminal.integrated.suggest.suggestOnTriggerCharacters": true,
       "git.branchProtection": [
         "main",
         "master"
@@ -556,6 +576,7 @@
     "terminalQuickFixProvider",
     "codiconDecoration",
     "contribSourceControlInputBoxMenu",
-    "inlineCompletionsAdditions"
+    "inlineCompletionsAdditions",
+    "terminalCompletionProvider"
   ]
 }

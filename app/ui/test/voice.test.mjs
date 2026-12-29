@@ -56,6 +56,10 @@ test("pages by name: every one of them, and the rules of the project", async () 
 test("\"new chat as\": a role of the project he hasn't read is shown first, and he is told so", async () => {
   await clean(); const { doIt } = await import("../src/voice/does.js"), was = S.roles; S.roles = [{ id: "r1", name: "Welder", sign: "tools", color: 1, does: "", instructions: "x", from: "project", project: S.projectId, ask: true }]; const n = Object.keys(S.chats).length; assert.match(doIt("new", { role: "r1" }).t, /Read it first/); assert.equal(S.dialog.name, "role"); assert.equal(Object.keys(S.chats).length, n); S.dialog = null; assert.ok(doIt("new", { role: "nobody" }).no); { const id = S.projectId; S.projectId = ""; assert.match(doIt("new").no, /project first/); S.projectId = id; } S.roles = was; await clean();
 });
+test("what is said while a new chat only just opens waits for its box, and is no small message over it", async () => {
+  await clean(); const id = S.chatId, c = S.open[id]; assert.ok(V.boxed.value); delete S.open[id]; assert.equal(near.value, null); V.note("A new chat as Critic."); assert.equal(S.note?.text, "A new chat as Critic."); assert.equal(S.toast, null); S.open[id] = c; assert.equal(S.note?.text, "A new chat as Critic.");
+  S.page = "settings"; V.note("Done."); assert.equal(S.note, null); assert.equal(S.toast?.text, "Done.", "no box there: a small message"); await clean();
+});
 test("they speak over Kural: quieter, silent, or on it goes", async () => {
   await clean(); P.did = []; for (const k of ["duck", "pause", "go"]) fakePlayer[k] = () => P.did.push(k); await talks(); assert.equal(M.player, fakePlayer, "the microphone knows the loudspeaker"); const id = S.talk.id; for (const on of ["maybe", "yes", "no"]) h.emit("voice.hears", { id, on }); h.emit("voice.hears", { id: "other", on: "yes" }); await until(() => P.did.length === 3); assert.deepEqual(P.did, ["duck", "pause", "go"]); for (const k of ["duck", "pause", "go"]) fakePlayer[k] = noop;
 });

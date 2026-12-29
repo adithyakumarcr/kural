@@ -2,7 +2,7 @@
 // nothing: a command of Claude could read it. So a call runs only when the chat has just allowed exactly this one (may), once.
 const net = require("net"), os = require("os"), fs = require("fs"), path = require("path"), crypto = require("crypto"), { explain, broke } = require("./ssh");
 const WIN = process.platform === "win32", TOOLS = ["run_command", "read_file", "write_file", "list_dir"], BIG = 10 << 20;
-const no = (text) => ({ text, isError: true }), GONE = "This chat does not work on that computer any more.";
+const no = (text) => ({ text, isError: true }), GONE = "This chat does not work on that remote PC any more.";
 
 /** What Claude reads of a command. */
 /** A command that a signal ended has 128 and its number as the exit code, and not every shell says which one that was (a job's end is told by the shell, not by the command). Not 129: Git ends so after an option it doesn't know. */

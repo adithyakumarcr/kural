@@ -31,6 +31,8 @@ Kural 2.0 (the 1.x ones, 0100-0102 and 0200-0203, went with the Projects bar in 
   of folders in the editor (that is the project's page), no commands for the makers of VS Code.
 - `0140-ask`: the switch Search | Ask in the Search view, and the Ask page (`contrib/kural/browser/find.ts`; the questions
   themselves are the bridge's and the host's); `_kural.where` tells where a status bar item stands.
+- `0145-terminal`: the suggestions in the terminal are only what begins with what was typed; `_kural.terminal.suggest` brings the line of
+  Kural's model into the open list without changing what Enter does (`bridge/terminal.js`; without this patch it takes VS Code's Ctrl+Space).
 
 They are written by `scripts/app/patches.sh` from `build/vscode-src`: everything that differs from the state `fetch.sh` noted before
 Kural's patches. Every hunk needs a comment with the reason and Kural's name in it. The script writes nothing when a changed file

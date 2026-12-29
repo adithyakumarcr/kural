@@ -1,6 +1,5 @@
 // Roles: who answers in a chat, or what an agent is. A role is a name, a sign with a colour, what it does, and instructions; it may have a
-// model, an effort and a mode of its own. It only says how to work: what may run is decided by claude/policy alone, and its mode only makes a
-// chat stricter (speak.js, stricter).
+// model of its own. It only says how to work: what may run is decided by claude/policy alone.
 //   S.roles          all there are, for the pages: from "kural" (ready.js; changed, hidden), "mine", "project" (a file; ask: he has not read it yet)
 //   list({project})  the ones that may be used there            get(idOrName, {project})  one of them, or one made up from these words
 //   of(chat)         the role that speaks in a chat now         take(chat, id)            what chat.set keeps of the one he chose
@@ -11,7 +10,9 @@ const path = require("path"), crypto = require("crypto"), files = require("../co
 
 module.exports = (ctx) => {
   const { S } = ctx, file = path.join(ctx.data, "roles.json"), kept = { mine: [], ready: {}, hidden: [], seen: {}, old: [], ...files.readJson(file) }, gone = new Map(); let found = [], trusted = "", off = false;
-  const save = () => files.writeJson(file, kept), face = (r) => r && { id: r.id, name: r.name, sign: r.sign, color: r.color, ...(r.mode ? { mode: r.mode } : {}) };
+  const save = () => files.writeJson(file, kept), face = (r) => r && { id: r.id, name: r.name, sign: r.sign, color: r.color };
+  // what an older Kural kept of his (mode, effort) goes, once
+  if (kept.mine.concat(Object.values(kept.ready)).some((r) => "mode" in r || "effort" in r)) { kept.mine = kept.mine.map(N.unmoded); for (const id in kept.ready) kept.ready[id] = N.unmoded(kept.ready[id]); save(); }
   const some = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
   const ready = () => READY.map((r) => ({ ...some({ ...r, ...kept.ready[r.id] }), id: r.id, from: "kural", ...(kept.ready[r.id] ? { changed: true } : {}), ...(kept.hidden.includes(r.id) ? { hidden: true } : {}) }));
   const all = () => [...ready(), ...kept.mine.map((r) => ({ ...r, from: "mine" })), ...found.map((r) => (kept.seen[r.abs] === r.sum ? r : { ...r, ask: true }))], byId = (id) => all().find((r) => r.id === id);
@@ -28,7 +29,7 @@ module.exports = (ctx) => {
     return l.find((r) => r.id === t) || l.filter((r) => N.same(r.name, t) || N.same(r.name, bare)).sort((a, b) => rank[a.from] - rank[b.from])[0] || N.madeUp(t);
   }
   /** As it stands in the list now, so a change of its text counts everywhere; one that was deleted, or that a project changed since he read it, stays as he chose it. */
-  function of(c) { const kept = c?.acts || null, live = c?.role?.id && byId(c.role.id); return (live && !live.ask ? live : kept) || null; }
+  function of(c) { const kept = (c?.acts && (c.acts.from === "project" ? c.acts : N.unmoded(c.acts))) || null, live = c?.role?.id && byId(c.role.id); return (live && !live.ask ? live : kept) || null; }
   /** Is the model of a role still there? Its own AI's list says it; without that list (Kural has not heard from the AI yet) it counts as there. */
   const known = (m) => { const l = ((aiOf(m) === "codex" ? S.ais?.codex : S.claude)?.models || []).filter((x) => x?.id); return !l.length || l.some((x) => x.id === m); };
   /** id "": none. Its model comes with it, and the one from before comes back when it goes, unless he chose another one since. */
@@ -47,7 +48,7 @@ module.exports = (ctx) => {
     "role.save": ({ id, role }) => {
       const n = tidy(role), taken = () => ctx.no("name", `There is already a role called “${n.name}”.`); if (!id && names().some((x) => N.same(x, n.name))) throw taken(); if (!id) { const made = add(n); save(); draw(); return { id: made }; } const r = need(id); if (r.from === "project") throw ctx.no("wrong", "This role is a file of the project. Make a copy to change it.");
       if (names(id).some((x) => N.same(x, n.name))) throw taken();
-      if (r.from === "kural") { const { id: _, ...own } = READY.find((x) => x.id === id), was = N.neat(own); if (JSON.stringify(was) === JSON.stringify(n)) delete kept.ready[id]; else kept.ready[id] = { ...n, ...Object.fromEntries(["model", "effort", "mode"].map((k) => [k, n[k] || null])) }; }
+      if (r.from === "kural") { const { id: _, ...own } = READY.find((x) => x.id === id), was = N.neat(own); if (JSON.stringify(was) === JSON.stringify(n)) delete kept.ready[id]; else kept.ready[id] = { ...n, model: n.model || null }; }
       else kept.mine = kept.mine.map((x) => (x.id === id ? { id, ...n } : x)); save(); tell(id); return { id };
     },
     "role.delete": ({ id }) => { const i = kept.mine.findIndex((r) => r.id === id); if (i < 0) throw ctx.no("gone", "This role is not there any more."); gone.set(id, [kept.mine[i], i]); kept.mine.splice(i, 1); save(); draw(); return {}; },
@@ -82,5 +83,5 @@ module.exports = (ctx) => {
   }
   // a folder he trusts now, or doesn't any more
   ctx.on("state", (k) => { if (k !== "projects" || off) return; const key = JSON.stringify(S.projects.map((p) => [p.id, p.closed, (p.repos || []).map((r) => [r.dir, r.trust, r.missing])])); if (key !== trusted) { trusted = key; look(); } });
-  return { handlers, start: () => { found = F.find(S.projects); draw(); }, stop: () => { off = true; }, list, get, of, take, fromMoods, face, wear: (r) => ({ role: face(r), acts: copy(r) }), stricter: speak.stricter, keyOf: speak.keyOf, text: speak.text, over: speak.over };
+  return { handlers, start: () => { found = F.find(S.projects); draw(); }, stop: () => { off = true; }, list, get, of, take, fromMoods, face, wear: (r) => ({ role: face(r), acts: copy(r) }), keyOf: speak.keyOf, text: speak.text, over: speak.over };
 };

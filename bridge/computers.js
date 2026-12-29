@@ -13,15 +13,16 @@ function wrapped(name, file, args, env, { win = process.platform === "win32", co
   return { shellPath: comspec || "cmd.exe", shellArgs: `/d /v:on /s /c "${/^[\w.:\\-]+$/.test(file) ? file : `"${file}"`} !KURAL_SSH! & if errorlevel 255 (echo. & echo !KURAL_SAYS! & pause >nul) & exit 0"`, env: { ...env, KURAL_SSH: args.map(quoted).join(" "), KURAL_SAYS: says.replace("Press Enter", "Press any key") } };
 }
 
+const remote = new WeakSet();      // the terminals on another computer: nothing of Kural's suggests anything there (terminal.js)
 module.exports = (context, send) => {
   const file = path.join(path.dirname(infoFile(context.globalStorageUri.fsPath)), "devices.json"), item = vscode.window.createStatusBarItem("kural.computers", vscode.StatusBarAlignment.Left, 1000);
-  item.name = "Kural: Computers"; item.text = "$(remote)"; item.tooltip = "Open a terminal on a computer"; item.command = "kuralBridge.computers"; item.accessibilityInformation = { label: "Open a terminal on a computer", role: "button" };
+  item.name = "Kural: Remote PC"; item.text = "$(remote)"; item.tooltip = "Open a terminal on a remote PC"; item.command = "kuralBridge.computers"; item.accessibilityInformation = { label: "Open a terminal on a remote PC", role: "button" };
   const draw = () => { let n = 0; try { n = JSON.parse(fs.readFileSync(file, "utf8")).length; } catch { /* none yet */ } if (n) item.show(); else item.hide(); };
   fs.watchFile(file, { interval: 2000, persistent: false }, draw); draw();
   context.subscriptions.push(item, { dispose: () => fs.unwatchFile(file, draw) }, vscode.commands.registerCommand("kuralBridge.computers", () => { if (!send("do", { name: "devices" })) vscode.window.showInformationMessage("Kural is starting again. Try it in a moment."); }));
   return { messages: { shell({ name, file: shellPath, args, env, moves }) {
-    vscode.window.createTerminal({ name, ...wrapped(name, shellPath, args, env), isTransient: true, iconPath: new vscode.ThemeIcon("remote"),
-      ...(moves ? { color: new vscode.ThemeColor("terminal.ansiYellow"), message: `\x1b[33m${name.replace(/[\x00-\x1f\x7f]/g, "")} can move something. Only your Enter starts something there.\x1b[0m` } : {}) }).show();
+    const t = vscode.window.createTerminal({ name, ...wrapped(name, shellPath, args, env), isTransient: true, iconPath: new vscode.ThemeIcon("remote"),
+      ...(moves ? { color: new vscode.ThemeColor("terminal.ansiYellow"), message: `\x1b[33m${name.replace(/[\x00-\x1f\x7f]/g, "")} can move something. Only your Enter starts something there.\x1b[0m` } : {}) }); remote.add(t); t.show();
   } } };
 };
-module.exports.wrapped = wrapped;
+Object.assign(module.exports, { wrapped, remote });

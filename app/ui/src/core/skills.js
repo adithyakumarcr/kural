@@ -22,4 +22,6 @@ export const onGpt = (c) => aiOf(c?.model) === "codex";
 export const decide = () => { const p = S.projects.find((x) => x.id === S.projectId), r = p?.repos.find((x) => x.trust !== "yes" && !x.missing); if (r) S.dialog = { name: "trust", project: p.id, repo: r.id }; };
 /** The skill he is writing. It outlives the page: Settings closes with one key, and what he wrote is still there when he comes back. n: which wish it belongs to, on: the page is open, kept: a new one that waits while he changes another. */
 export const blank = () => ({ step: "", id: "", wish: "", name: "", say: "", text: "", repo: "", busy: false, err: "" }), D = reactive(blank()), W = { n: 0, on: false, kept: null };
-export const newSkill = () => { S.newSkill = true; A.settingsPage("Skills"); };
+/** Find skills: open instead of his own (on), what he looks for, the address he typed. They outlive the page, too. */
+export const Find = reactive({ on: false, q: "", adr: false, at: "" });
+export const newSkill = () => { Find.on = false; S.newSkill = true; A.settingsPage("Skills"); };

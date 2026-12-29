@@ -57,6 +57,12 @@ function detect(dir, up = dir) {
   } catch { /* no package.json, or a broken one */ }
   return fs.existsSync(path.join(dir, "index.html")) ? { cmd: "", url: "", static: true } : null;
 }
+/** The one that is a web page comes first, the server behind it last: the preview and the AI's browser take the first. By its folder's name and by what it is built with. */
+const PAGE = /^(web|website|webapp|frontend|front|client|ui|app|site|www)$/i, SERVER = /^(api|server|backend|back|service|worker)$/i, BUILT = ["vite", "next", "react-scripts", "svelte", "@sveltejs/kit", "astro", "nuxt", "gatsby", "@angular/core", "@vue/cli-service"];
+function pageLike(dir) {
+  const words = path.basename(dir).split(/[-_.\s]+/), server = words.some((w) => SERVER.test(w)); let n = server ? -2 : words.some((w) => PAGE.test(w)) ? 1 : 0;
+  try { const p = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")); if (BUILT.some((b) => p.dependencies?.[b] || p.devDependencies?.[b])) n += 2; } catch { /* its name says it */ } return n;
+}
 /** The apps in the folders right below a repository that has none at its top: [{name, found}]. Only those that say themselves how they start: a page alone is
  *  mostly a report or an example there. A link may lead out of the folder he trusts, so none is followed. */
 const NOISE = /^(\.|(node_modules|vendor|dist|build|out|target|coverage|venv|__pycache__)$)/i;
@@ -67,8 +73,8 @@ function below(dir) {
   try {
     let off = []; try { off = fs.readFileSync(path.join(dir, ".gitignore"), "utf8").split(/\r?\n/).map((l) => l.trim().replace(/^\/|\/$/g, "")); } catch { /* none */ }
     const names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !NOISE.test(e.name) && !off.includes(e.name)).map((e) => e.name).sort().slice(0, 100), out = [];
-    for (const name of names) { const found = detect(path.join(dir, name), dir); if (found?.cmd) out.push({ name, found }); if (out.length > 11) break; }
-    return out;
+    for (const name of names) { const found = detect(path.join(dir, name), dir); if (found?.cmd) out.push({ name, found, page: pageLike(path.join(dir, name)) }); }
+    return out.sort((a, b) => b.page - a.page).slice(0, 12).map(({ name, found }) => ({ name, found }));
   } catch { return []; }
 }
 

@@ -137,7 +137,7 @@ module.exports = async (ctx) => {
   const access = (project) => ({ folders: (model.get(project)?.repos || []).filter((r) => !r.missing).map((r) => ({ dir: r.dir, access: r.access, trusted: r.trust === "yes" })) });
   const sendAccess = (project, again) => { const a = access(project), s = JSON.stringify(a); if (!again && signed.get(project) === s) return; signed.set(project, s); bridge.send(project, "access", a); };
   ctx.on("state", (key) => { if (key === "projects") for (const p of ctx.S.projects) if (bridge.connected(p.id)) sendAccess(p.id); });
-  const tabMessage = () => ({ on: ctx.S.prefs.tab !== false, by: ctx.S.prefs.tabBy || "auto", engine: ctx.S.tab?.engine || "claude", local: ctx.S.tab?.local || "" });
+  const tabMessage = () => ({ on: ctx.S.prefs.tab !== false, term: ctx.S.prefs.tab !== false && ctx.S.prefs.tabTerm !== false, by: ctx.S.prefs.tabBy || "auto", engine: ctx.S.tab?.engine || "claude", local: ctx.S.tab?.local || "" });
   const sendTab = (project) => bridge.send(project, "tab", tabMessage());
   let toldTab = "";
   ctx.on("state", (key) => { if (key !== "prefs" && key !== "tab") return; const s = JSON.stringify(tabMessage()); if (s === toldTab) return; toldTab = s; for (const p of ctx.S.projects) if (bridge.connected(p.id)) sendTab(p.id); });
@@ -181,7 +181,10 @@ module.exports = async (ctx) => {
       if (add || more.length) ctx.chats.set(c, { draft: { text: d.text && add ? `${d.text}\n${add}` : d.text || add, chips: [...(d.chips || []), ...more] }, dn: (c.dn || 0) + 1 });
       ctx.emit("go", { project, chat: c.id, to: "box" });
     },
-    do(project, { name }) { ctx.emit("do", { name, project }); },      // chosen in a menu of Code: the page does it
+    do(project, { name, dir }) {      // chosen in a menu of Code: the page does it
+      const r = name === "removeFolder" && model.get(project)?.repos.find((x) => samePlace(x.dir, dir || "")); if (name === "removeFolder" && !r) return;
+      ctx.emit("do", { name, project, ...(r ? { repo: r.id } : {}) });
+    },
     // a folder that isn't trusted asks for that first, in the page
     access(project, a) {
       const r = model.get(project)?.repos.find((x) => samePlace(x.dir, a.dir)); if (!r) return;
@@ -204,6 +207,7 @@ module.exports = async (ctx) => {
     // Ctrl+K and Tab: app/host/quick answers
     "ai.edit"(project, a) { ctx.areas.quick?.edit(project, a); },
     "ai.tab"(project, a) { ctx.areas.quick?.tab(project, a); },
+    "ai.line"(project, a) { ctx.areas.quick?.line(project, a); },
     "ai.stop"(project, a) { ctx.areas.quick?.cancel(project, a.a); },
     "ai.warm"(project, a) { ctx.areas.quick?.warm(project, a); },
     "tab.way"(project, a) { ctx.areas.quick?.tabDo(a.by); },

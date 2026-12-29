@@ -20,7 +20,7 @@ test("a chat is deleted: its words go too, also those of the window before, and 
 });
 test("once the host is late the page keeps his newest words at once: what it takes at the last moment is never replaced by older ones", async () => {
   const { createDrafts } = await import("../src/core/drafts.js"); let text = "hel"; const host = [], d = createDrafts({ kept: makeKept(), send: (id, x) => (host.push(x.text), new Promise(() => {})) }), type = (t) => { text = t; d.changed("c", () => ({ text, chips: [] })); };
-  type("hel"); await wait(750); assert.equal(stored().c.draft.text, "hel"); type("hello world"); await until(() => host.length === 2); assert.equal(makeKept().back("c", { items: [], draft: { text: host[1], chips: [] } }).text, "hello world"); delete disk["kural.kept"];
+  type("hel"); await until(() => stored().c?.draft.text === "hel"); type("hello world"); await until(() => host.length === 2); assert.equal(makeKept().back("c", { items: [], draft: { text: host[1], chips: [] } }).text, "hello world"); delete disk["kural.kept"];
 });
 test("closed while the host hung: the words are in the box again and with the host, and the page forgets them", async (t) => {
   const D = fs.mkdtempSync(path.join(os.tmpdir(), "kural-c-")); fs.mkdirSync(path.join(D, "r")); fs.writeFileSync(path.join(D, "r/a.txt"), "x"); const h = await createHost({ data: path.join(D, "data"), areas: ["projects"], log: no }); let hang = false; const held = []; t.after(() => { fs.rmSync(D, { recursive: true, force: true }); setTimeout(() => process.exit(process.exitCode || 0), 200).unref(); });

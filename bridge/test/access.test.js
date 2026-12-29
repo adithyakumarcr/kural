@@ -37,3 +37,10 @@ test("on Windows VS Code writes the drive small, the host large: the signs, the 
   } finally { vscode.Uri.file = was; }
   const { samePlace } = require("../../app/host/projects/paths"), { win32, posix } = require("path"); assert.ok(samePlace("C:\\work\\api", "c:\\work\\api", win32)); assert.ok(!samePlace("C:\\work\\api", "c:\\work\\api2", win32)); assert.ok(!samePlace("/p/Api", "/p/api", posix)); assert.ok(!samePlace("/p/api", undefined, posix));
 });
+
+test("Remove folder from project: its place goes to the host, only for a folder of the project", async () => {
+  vscode.workspace = { workspaceFolders: [] }; sent.length = 0; await require("../explorer")({ subscriptions: [], workspaceState: { get: () => true } }, (name, args) => sent.push([name, args]));
+  commands.get("kuralBridge.removeFolder")(vscode.Uri.file("/p/api")); assert.deepEqual(sent, [["do", { name: "removeFolder", dir: at("/p/api") }]]);
+  vscode.window = { ...vscode.window, showWorkspaceFolderPick: async () => ({ uri: vscode.Uri.file("/p/web") }) }; await commands.get("kuralBridge.removeFolder")({}); assert.deepEqual(sent[1], ["do", { name: "removeFolder", dir: at("/p/web") }], "on the empty place it asks which");
+  const m = require("../package.json").contributes.menus, i = m["explorer/context"].find((x) => x.command === "kuralBridge.removeFolder"); assert.match(i.when, /explorerResourceIsRoot/); assert.equal(m.commandPalette.find((x) => x.command === "kuralBridge.removeFolder").when, "false");
+});

@@ -73,6 +73,16 @@ module.exports = (o = {}, log = () => {}) => {
       return { error: ctl.signal.reason === "slow" ? "no answer in time" : e.message };
     } finally { clearTimeout(late); signal.removeEventListener("abort", stop); if (current === ctl) current = null; }
   }
+  /** One line of a terminal (line.js): it goes on writing from `prompt` up to the end of the line. -> {text} | {error} | {cancelled} */
+  async function line(model, prompt, signal) {
+    if (signal.aborted) return { cancelled: true };
+    const ctl = only(), stop = () => ctl.abort(), late = setTimeout(() => ctl.abort("slow"), 6000); signal.addEventListener("abort", stop);
+    try {
+      const r = await call("/api/generate", { model, raw: true, stream: false, keep_alive: KEEP_ALIVE, prompt, options: { ...F.options(false), num_predict: 72 } }, ctl.signal);
+      return r.ok ? { text: String((await r.json()).response || "") } : { error: `Ollama answered ${r.status}` };
+    } catch (e) { return ctl.signal.aborted && ctl.signal.reason !== "slow" ? { cancelled: true } : { error: ctl.signal.reason === "slow" ? "no answer in time" : e.message }; }
+    finally { clearTimeout(late); signal.removeEventListener("abort", stop); if (current === ctl) current = null; }
+  }
   /** Loads the model and reads this file's beginning into it, before the first key. Never in the way of a suggestion. */
   async function warm(model, ask) {
     if (current) return;
@@ -118,7 +128,7 @@ module.exports = (o = {}, log = () => {}) => {
     if (process.platform === "darwin") return Promise.resolve(apple(process.arch, os.totalmem()));
     return new Promise((done) => execFile("nvidia-smi", ["--query-gpu=memory.free", "--format=csv,noheader,nounits"], { timeout: 3000, windowsHide: true }, (e, out) => done(!e && Math.max(...String(out).trim().split("\n").map(Number)) >= ROOM)));
   }
-  return { look, complete, warm, unload, pull, start, roomy, stop: () => current?.abort() };
+  return { look, complete, line, warm, unload, pull, start, roomy, stop: () => current?.abort() };
 };
 module.exports.MODELS = MODELS;
 module.exports.WAYS = ["auto", "local", "claude", "off"];

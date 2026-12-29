@@ -1,0 +1,13 @@
+// Claude and ChatGPT talk with each other (../../claude/group.js), and one whose limit is reached leaves.
+const test = require("node:test"), assert = require("node:assert/strict"), { start, until } = require("./help");
+const go = (m, who, more = {}) => m.k.send(`call start_conversation ${JSON.stringify({ topic: "Tea", who, ...more })}`), g = (m) => m.k.last("group"), said = (m) => g(m).list.map((x) => `${g(m).who.find((w) => w.chat === x.by)?.t || x.by}: ${x.t}`);
+test("ChatGPT starts it, a Claude and a ChatGPT talk; its program goes on between the turns and has no tools for agents", async (t) => {
+  const m = await start(t, { make: { real: true } }); await go(m, [{ name: "Maya", model: "haiku" }, { name: "Sam" }], { turns: 4 }); await m.k.idle(); assert.equal(g(m).state, "done"); assert.deepEqual(said(m), ["Maya: Maya says 1", "Sam: Sam says 1", "Maya: Maya says 2", "Sam: Sam says 2"]); assert.deepEqual(g(m).who.map((w) => w.model), ["haiku", m.k.c().model]);
+  const sam = m.chats().filter((c) => /You take part in a conversation/.test(c.developerInstructions)); assert.equal(sam.length, 1); assert.ok(!sam[0].dynamicTools.some((x) => /agent|conversation|AskUser/.test(x.name))); assert.ok(m.got().some((x) => /The conversation about "Tea" is over/.test(x)));
+});
+test("a limit in the middle: with three the others go on, with two it pauses and Go on takes it up", async (t) => {
+  const m = await start(t, { model: false, make: { real: true } }); await m.k.do("set", { set: { model: "haiku" } }); const lead = (who, more) => m.k.send(`lead start_conversation ${JSON.stringify({ topic: "Tea", who, ...more })}`); m.f.flag("full");
+  await lead([{ name: "Ann" }, { name: "Gus", model: "gpt-6-luna" }, { name: "Bob" }], { turns: 3 }); await m.k.idle(); assert.equal(g(m).state, "done"); assert.deepEqual(said(m).filter((x) => !/^lead/.test(x)), ["Ann: Ann says 1", "Bob: Bob says 1", "Ann: Ann says 2"]); assert.match(g(m).who[1].out, /limit/i);
+  m.f.flag("full", false); await m.call("fault.act", { id: "codex-limit" }).catch(() => {}); await until(() => !m.ctx.S.ais.codex.full, "free"); m.f.flag("full");
+  await lead([{ name: "Eve" }, { name: "Jim", model: "gpt-6-luna" }], { turns: 4 }); await m.k.idle(); assert.equal(g(m).state, "pause"); assert.match(g(m).why, /limit/i); m.f.flag("full", false); await m.call("fault.act", { id: "codex-limit" }).catch(() => {}); await until(() => !m.ctx.S.ais.codex.full, "free"); await m.call("group.go", { chat: m.k.id, item: g(m).id }); await m.k.idle(); assert.equal(g(m).state, "done"); assert.equal(g(m).turns, 4); assert.ok(!g(m).who[1].out);
+});
