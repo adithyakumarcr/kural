@@ -39,6 +39,8 @@ module.exports = (ctx, store, L, U, forge) => {
     const key = `${id} ${repo}`; if (stands.has(key)) return; const dir = dirOf(id, repo), g = dir && await G.where(dir); if (!g) return; stands.add(key); try {
     const k = B.book(id), h = await G.branch(dir), m = await G.main(dir), set = (b) => { if (ctx.S.chats[id].branch !== b) ctx.chats.set(id, { branch: b }); }; if (h && h === ctx.S.chats[id].branch) return;
     if (h && !isMain(h, m) && !madeHere(dir, h, id)) { if (!ctx.S.chats[id].branch) set(h); B.line(k, { k: "st", repo, br: { name: h } }); return; }   // he stands on a branch of his own: the work goes there
+    // A stash, a pull or a switch changes files too, but nothing of it waits for a commit: he asked for that branch, so he stays on it (29 Dec 2026)
+    if (h) { const now = new Set(await G.changed(dir, g.pre)); if (![...L.openOf(k).keys()].some((p) => { const x = L.at(id, p); return x?.repo === repo && now.has(x.sub); })) { stands.delete(key); return; } }
     const name = await nameOf(id); set(name); if (!h || G.middle(g.gitDir) || chatsIn(dir, id).length || await G.tip(dir, `refs/heads/${name}`)) return;
     const from = await G.head(dir), r = await G.run(dir, [...NO_HOOKS, "switch", "-q", "-c", name]); if (r.code) return ctx.log(`branch ${name} in ${repo}: ${r.err.trim()}`); B.over(k, { k: "st", repo, br: { name, made: true, from: h, at: from } });
     } catch (e) { stands.delete(key); throw e; }

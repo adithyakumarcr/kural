@@ -6,6 +6,8 @@
   Python, because Kural can't watch there what they start.
 - **Run beside Copy.** A command in an answer runs with one click in the terminal at the bottom. A new terminal opens only
   when there is none, or when something is still running in yours.
+- **Stash, switch and pull leave you on the branch you asked for.** Kural made a new branch for the chat after them, although
+  there was nothing to commit. It still makes one when the chat changes code on `main`.
 - **The search box has a close button.**
 
 **Tested so far:** Kural's automatic tests on Ubuntu, a Mac and Windows, and a short look at the three changes on Ubuntu.
