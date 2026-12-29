@@ -4,6 +4,10 @@ import * as M from "../src/core/marks.js"; import "./page.mjs";
 const SRC = fileURLToPath(new URL("../src/", import.meta.url)), tick = (n = 5) => new Promise((r) => setTimeout(r, n));
 const mark = (o = {}) => ({ els: [], area: null, strokes: [], text: "", sets: {}, texts: [], order: null, pic: "", ...o }), el = (key, o = {}) => ({ key, id: key, name: `button “${key}”`, sel: "#" + key, html: "<b>", text: "page words", rect: { x: 1.4, y: 2, w: 3, h: 4 }, ...o });
 
+// ---------- the whole of core/design.js with a page of two elements. (Made before the first test: a run ends at once when its tests are done, and those after an await up here would never be asked.)
+const { build } = await import("vite"), entry = "\0design", code = ["design", "store", "actions"].map((n) => `export * as ${n} from ${JSON.stringify(SRC + `core/${n}.js`)};`).join("\n");
+const r = await build({ configFile: false, root: path.dirname(SRC), logLevel: "error", plugins: [{ name: "e", resolveId: (id) => (id === "design" ? entry : null), load: (id) => (id === entry ? code : null) }], define: { "process.env.NODE_ENV": '"production"' }, build: { write: false, minify: false, target: "esnext", rollupOptions: { input: "design", preserveEntrySignatures: "strict", output: { format: "es", codeSplitting: false } } } });
+const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kural-design-")), "d.mjs"); fs.writeFileSync(file, [r].flat()[0].output.find((x) => x.type === "chunk").code); const { design: K, store } = await import(pathToFileURL(file)); fs.rmSync(path.dirname(file), { recursive: true });
 test("numbers: what a field takes", () => {
   assert.equal(M.parse("16"), 16); assert.equal(M.parse("16px"), 16); assert.equal(M.parse("1,5"), 1.5); assert.equal(M.parse("50%"), null); assert.equal(M.parse("50%", { words: true }), "50%"); assert.equal(M.parse("auto", { words: true }), "auto"); assert.equal(M.parse("-4", { min: 0 }), 0); assert.equal(M.parse("9999", { max: 900 }), 900); assert.equal(M.parse("url(x)"), null); assert.equal(M.parse(""), null);
 });
@@ -32,10 +36,6 @@ test("the card stands clear of what it is about", () => {
   const all = M.beside({ x: 0, y: 0, w: 661, h: 2000 }, 300, 380, 661, 780, { x: 100, y: 100 }); assert.ok(all.x > 100 && all.x < 140);
 });
 
-// ---------- the whole of core/design.js with a page of two elements
-const { build } = await import("vite"), entry = "\0design", code = ["design", "store", "actions"].map((n) => `export * as ${n} from ${JSON.stringify(SRC + `core/${n}.js`)};`).join("\n");
-const r = await build({ configFile: false, root: path.dirname(SRC), logLevel: "error", plugins: [{ name: "e", resolveId: (id) => (id === "design" ? entry : null), load: (id) => (id === entry ? code : null) }], define: { "process.env.NODE_ENV": '"production"' }, build: { write: false, minify: false, target: "esnext", rollupOptions: { input: "design", preserveEntrySignatures: "strict", output: { format: "es", codeSplitting: false } } } });
-const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kural-design-")), "d.mjs"); fs.writeFileSync(file, [r].flat()[0].output.find((x) => x.type === "chunk").code); const { design: K, store } = await import(pathToFileURL(file)); fs.rmSync(path.dirname(file), { recursive: true });
 const D = K.D, calls = []; let told = null, now = {}, order = [1, 2];
 const look = (id) => ({ v: { w: 100, h: 40, pl: 12, pr: 12, pt: 12, pb: 12, fill: ["#1f6f6b", 1], ...(now[id] || {}) }, can: { size: true, text: true, at: order.indexOf(id), back: order.indexOf(id) > 0, on: order.indexOf(id) < 1, up: true } }), info = (id) => ({ id, key: id, name: `button “${id}”`, tag: "button", sel: `#b${id}`, html: "<button>", text: "x", path: [1], rect: { x: 10, y: 50 * id, w: 100, h: 40 }, ...look(id) });
 const PAGE = { at: (x, y) => (y < 45 ? null : { id: y < 95 ? 1 : 2, name: "b", rect: { x: 10, y: 50, w: 100, h: 40 } }), info: (ids) => ids.map(info), inside: () => [info(1), info(2)], palette: () => [{ hex: "#c4541f", name: "--brand" }], set: (ids, p, v) => ids.map((id) => { now[id] ||= {}; if (v === null) delete now[id][p]; else now[id][p] = v; return { id, ...look(id), rect: info(id).rect }; }),
@@ -74,7 +74,25 @@ test("hidden: the size it had stays in its fields", async () => {
 });
 test("the shortcut from inside the page goes to the one who listens, and to nobody after", () => { let n = 0; K.keyed(() => n++); told("key", { name: "design" }); told("key", { name: "other" }); assert.equal(n, 1); K.keyed(null); told("key", { name: "design" }); assert.equal(n, 1); });
 test("the AI's page: the same marks as on the app; Kural takes the page and nothing is lost, and nothing comes back by itself", async () => {
-  await begin(); const key = D.key; await K.pick(20, 60); D.m.text = "Wider"; let kept = 0; const un = K.atEnd(() => { kept++; K.draw({ k: "box", ink: "#f00", a: { x: 1, y: 1 }, b: { x: 9, y: 9 } }); });
-  told("design.state", { gone: true }); await tick(); assert.equal(D.on, false); assert.equal(kept, 1, "the line under his hand is kept"); un?.(); assert.equal(K.waits(key), D.marks.length); assert.ok(K.waits(key) >= 1); assert.ok(D.marks.some((m) => m.text === "Wider")); await tick(30); assert.equal(D.on, false);
+  await begin(); const key = D.key; await K.pick(20, 60); D.m.text = "Wider"; let kept = 0; K.atEnd(() => { kept++; K.draw({ k: "box", ink: "#f00", a: { x: 1, y: 1 }, b: { x: 9, y: 9 } }); });
+  told("design.state", { gone: true }); await tick(); assert.equal(D.on, false); assert.equal(kept, 1, "the line under his hand is kept"); K.atEnd(null); assert.equal(K.waits(key), D.marks.length); assert.ok(K.waits(key) >= 1); assert.ok(D.marks.some((m) => m.text === "Wider")); await tick(30); assert.equal(D.on, false);
   assert.equal(await K.start(key, "a"), true); assert.equal(D.of, "a"); assert.ok(D.marks.some((m) => m.text === "Wider")); await K.stop(); assert.equal(K.waits("nobody"), 0);
+});
+test("letting go of Shift ends what Shift does: Vue's @keyup.shift only hears other keys", () => {
+  const all = fs.readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith(".vue")).map((f) => [f, fs.readFileSync(path.join(SRC, f), "utf8")]); assert.deepEqual(all.filter(([, t]) => /@keyup\.(shift|ctrl|alt|meta)\b/.test(t)).map(([f]) => f), []);
+  assert.match(all.find(([f]) => f.endsWith("Design.vue"))[1], /@keydown\.esc\.prevent\.stop="drop"/, "Esc keeps the words he wrote on the page, like those of a note");
+  assert.match(all.find(([f]) => f.endsWith("Design.vue"))[1], /@keyup="\$event\.key === 'Shift' && \(through = false\)"/);
+});
+test("Shift and a click on a part that has a mark: its mark opens, or, while another one is written, he is told", async () => {
+  await begin(); await K.pick(20, 60); D.m.text = "Wider"; await K.settle(); const [m] = D.marks; await K.pick(20, 60, true); assert.equal(D.m.uid, m.uid); await K.pick(20, 110); D.m.text = "Calmer"; store.S.toast = null; const at = D.m.uid;
+  await K.pick(20, 60, true); assert.equal(D.m.uid, at); assert.match(store.S.toast.text, /^Mark 1 has this part already$/); store.S.toast = null; await K.settle(); await K.pick(20, 60); D.m.text = ""; await K.pick(20, 60, true); assert.equal(D.m, null, "nothing said about the only one: it is let go");
+});
+test("what waits in Design is there again after Kural was closed, tried again on the page, without the picture; what was sent isn't", async () => {
+  const was = globalThis.localStorage, kept = {}; Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } } });
+  try {
+    await begin(); const key = D.key; await K.pick(20, 60); D.m.text = "Wider"; K.set("pl", 30); await tick(); await K.settle(); await K.pick(20, 110); D.m.text = "Half a sent"; await tick(400); const o = JSON.parse(kept["kural.design.marks"])[key]; assert.deepEqual(o.marks.map((m) => [m.text, m.pic, m.els[0].id]), [["Wider", "", 0], ["Half a sent", "", 0]]);
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kural-design-")), "again.mjs"); fs.writeFileSync(f, [r].flat()[0].output.find((x) => x.type === "chunk").code); const { design: N, store: s2 } = await import(pathToFileURL(f)); fs.rmSync(path.dirname(f), { recursive: true }); s2.S.app = true;
+    assert.equal(N.waits(key), 2); now = {}; assert.equal(await N.start(key), true); told("design.state", { url: "http://localhost/", page: PAGE.where() }); await tick(20); assert.equal(now[1].pl, 30); assert.equal(N.D.marks[0].els[0].id, 1); await N.pick(20, 60); assert.equal(N.D.m.text, "Wider"); assert.equal(N.waiting(), 2);
+    await N.drop(N.D.m); await N.drop(N.D.marks[0]); await tick(400); assert.equal(JSON.parse(kept["kural.design.marks"] || "{}")[key], undefined, "nothing is left of what he threw away"); await N.stop();
+  } finally { globalThis.localStorage = was; }
 });

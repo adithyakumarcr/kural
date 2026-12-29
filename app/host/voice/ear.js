@@ -24,7 +24,7 @@ module.exports = ({ wake, names, steer = () => "", open, finish, early = () => {
   const close = (s) => { s.gone = true; if (cur === s) { cur = null; open(false); speech?.go(); } };
   const hears = (s, on) => { if (!s.gone && s.shown !== on) { s.shown = on; emit("voice.hears", { id: s.id, on }); } };
   const hints = async (s) => { const hot = await Promise.resolve(names(s)).catch(() => ""); if (cur === s && hot && s.h) s.h.send("hint", { hotwords: hot }); };
-  const result = async (s, t, sure) => { try { return await finish(s, t, sure > UNSURE); } catch (e) { log(`voice: ${e.stack}`); return { what: "bad", say: e.why ? e.message : "That didn’t work." }; } };
+  const result = async (s, t, sure) => { try { return await finish(s, t, sure > UNSURE, sure); } catch (e) { log(`voice: ${e.stack}`); return { what: "bad", say: e.why ? e.message : "That didn’t work." }; } };
   /** In a conversation: a sound that was no sentence. Kural goes on where it was. */
   function nothing(s) { const was = s.live; s.live = false; ahead(s, ""); s.parts = []; s.sure = 0; if (was) { words(s, { t: "", done: true, what: "none" }); if (!s.doing) open(false); } hears(s, "no"); speech?.go(); if (was) empty(s); }
   const ahead = (s, t) => { if (t || s.early) { s.early = t; early(s, t); } };

@@ -13,7 +13,7 @@ async function copy() {
 </script>
 <template>
   <figure class="cb"><figcaption><span class="t12 s2">{{ NAME[lang] || lang || "Text" }}</span><button class="btn q" aria-live="polite" @click="copy">{{ said || "Copy" }}</button></figcaption>
-    <pre class="mono scroll" tabindex="0"><div v-for="(l, i) in lines" :key="i"><span v-for="([k, s], j) in l" :key="j" :class="k">{{ s }}</span>{{ l.length ? "" : " " }}</div></pre></figure>
+    <pre class="mono scroll" tabindex="0"><div v-for="(l, i) in lines" :key="i"><span v-for="([k, s], j) in l" :key="j" :class="k">{{ s }}</span><br v-if="!l.length" /></div></pre></figure>
 </template>
 <style scoped>
 .cb{background:var(--fill);border-radius:6px;min-width:0;margin:4px 0}figcaption{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0 12px}figcaption .btn{height:24px;font-size:12px}

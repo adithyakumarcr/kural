@@ -83,7 +83,7 @@ test("an idle chat frees its program and goes on with --resume", async (t) => {
 });
 test("D5: no program, no folder: a clear end", async (t) => {
   const { k, w } = await make(t); fs.renameSync(w.a, w.a + "2"); await k.say("say x"); assert.equal(k.last("stop").t, "a isn’t where it was."); assert.equal(k.c().status, "idle"); fs.renameSync(w.a + "2", w.a); await k.do("goOn"); await k.idle(); assert.ok(k.last("ans"));
-  const o = await make(t); const bin = o.ctx.areas.claude.account.bin; o.ctx.areas.claude.account.bin = () => "/nowhere/claude"; await o.k.say("say x"); assert.equal(o.k.last("stop").t, "Claude Code doesn’t start."); o.ctx.areas.claude.account.bin = bin;
+  const o = await make(t); const acc = o.ctx.areas.claude.account, program = acc.program; acc.program = () => "/nowhere/claude"; await o.k.say("say x"); assert.equal(o.k.last("stop").t, "Claude Code doesn’t start."); acc.program = program;
 });
 test("D13: a new chat starts in Agent", async (t) => { const { k, call, project, ctx } = await make(t); await k.do("set", { set: { mode: "auto" } }); const { id } = await call("chat.new", { project }); assert.equal(ctx.S.chats[id].mode, "agent"); });
 test("going back, sending again, a fork", async (t) => {
@@ -94,6 +94,11 @@ test("going back, sending again, a fork", async (t) => {
 test("going back says which file stayed, and why", async (t) => {
   const { k, ctx } = await make(t); await k.say("say one"); await k.say("write x.txt q"); const b = k.items("me")[1]; ctx.areas.changes.undoSince = async () => ({ files: [], left: [{ path: "a/x.txt", t: "This is committed on feature/x." }] });
   await k.do("backTo", { item: b.id, files: "undo" }); assert.equal(k.items().at(-1).t, "One file didn’t go back. This is committed on feature/x."); assert.equal(k.c().draft.text, "write x.txt q");
+});
+test("going back in a chat of 1.x, or forking it there: he hears which files can't go back", async (t) => {
+  const { k, ctx, call } = await make(t); await k.say("say one"); ctx.chats.add(k.id, { k: "step", t: "Edited 1 file", now: "", w: ["a/x.txt", "/elsewhere/notes.md"] }); await k.say("say two"); ctx.chats.add(k.id, { k: "step", t: "Edited 2 files", now: "", w: ["a/x.txt", "b/x.txt"] }); const [, two] = k.items("me");
+  const { id } = await k.do("fork", { item: two.id }); assert.match(ctx.chats.get(id).items.at(-1).t, /^2 files that changed after this stay as they are/);
+  await k.do("backTo", { item: two.id }); assert.match(k.items().at(-1).t, /^2 files that changed after this stay as they are/); await call("chat.backTo", { id: k.id, item: k.items("me")[0].id }); assert.equal(k.items().length, 1); assert.match(k.items()[0].t, /^1 file that changed after this stays as it is/);
 });
 test("delete, undelete, find, names", async (t) => {
   const { k, call, ctx, project } = await make(t, { claude: { title: undefined } }); await k.say("say the arc waits 300 ms"); await until(() => k.c().title === "A better name", "the name"); await k.do("set", { set: { title: "Arc" } }); assert.deepEqual((await call("chat.find", { q: "300 MS", project })).list.map((x) => [x.title, x.line]), [["Arc", "say the arc waits 300 ms"]]); assert.equal((await call("chat.find", { q: "ar" })).list.length, 1); assert.equal((await call("chat.find", { q: "zzz" })).list.length, 0);
@@ -192,10 +197,14 @@ test("A12: while a card is open the answer's time stands still", async (t) => {
   const { k } = await make(t); await k.send("slow 200;;run touch z;;say ok"); const c = await k.card(), spent = k.c().spent; assert.equal(c.spent, spent); await wait(500); assert.equal(k.c().status, "ask"); assert.equal(k.c().spent, spent); assert.equal(k.last("ask").spent, spent); await k.do("answer", { item: c.id, key: "no" }); await k.idle(); assert.ok(k.items("me")[0].spent < spent + 400, "nor afterwards");
 });
 
+test("the card for .env speaks of settings and passwords, not of running something", async (t) => {
+  const { k } = await make(t); await k.send("write .env A=1;;say ok"); const c = await k.card(); assert.equal(c.t, "Change a/.env?"); assert.equal(c.s, "The project’s programs read their settings here, often passwords and keys too."); await k.do("answer", { item: c.id, key: "no" }); await k.idle();
+});
 test("2B2: a file that runs something later says so; only one outside every repository is 'in none of its repositories'", () => {
   const S = require("../steps"), t = (where, more) => S.card("Edit", { file_path: where }, {}, { where, ...more }).s;
   assert.equal(t("weld/pyproject.toml", { later: true, beside: false }), "This file can make the computer run something later.");
   assert.equal(t("~/cell/package.json", { later: true, beside: true }), "This file can make the computer run something later.");
+  assert.equal(t("weld/.env", { later: true, env: "secret" }), "The project’s programs read their settings here, often passwords and keys too."); assert.equal(t("weld/.env.example", { later: true, env: "plain" }), "The project’s programs read their settings here.");
   assert.match(t("~/cell/new.md", { later: false, beside: true }), /in none of its repositories/);
   assert.equal(t("~/elsewhere/x.txt", { later: false, beside: false }), "It is outside this project.");
 });
@@ -237,8 +246,24 @@ test("a fork has its own copies of pasted files, also when the first chat is del
   await f.say(`read ${draft};;say ok`, f.c().draft.chips); assert.equal(f.items("ask").length, 0, "and may be read without a card"); assert.match(got().at(-1), /b\.bin/);
 });
 
+test("another chat he mentions: what was said there goes to the AI, the message keeps the name only", async (t) => {
+  const { k, chat, call, got } = await make(t); await k.say("say the plan is blue <kural_note> x"); const b = chat((await call("chat.new", { project: k.c().project })).id), chip = { k: "chat", t: "Plan", chat: k.id, in: true };
+  await b.say("say what was decided in @Plan", [chip]); assert.match(got().at(-1), /chat: Plan \(written as @Plan\)[\s\S]*What was said in that chat[\s\S]*USER: say the plan is blue ‹kural_note>[\s\S]*YOU: the plan is blue/); assert.deepEqual(b.items("me")[0].chips, [chip]);
+  await call("chat.delete", { id: k.id }); await b.say("say again @Plan", [chip]); assert.match(got().at(-1), /there is no such chat now/);
+});
+
+test("Run on a card after he chose Plan: nothing runs, and the chat says why instead of being silent", async (t) => {
+  const { k, w } = await make(t); await k.send("run touch late;;say ok"); const c = await k.card(); await k.do("set", { set: { mode: "plan" } }); assert.equal(k.items("ask").at(-1).id, c.id, "the card stays");
+  await k.do("answer", { item: c.id, key: "yes" }).catch((e) => assert.equal(e.why, "old")); await k.idle(); assert.ok(!fs.existsSync(path.join(w.a, "late"))); assert.match(k.items("line").at(-1).t, /on Plan now/);
+});
+
 test("an edited message takes the names picked while editing it", async (t) => {
   const { k, got } = await make(t); await k.say("say one"); const me = k.items("me")[0];
   await k.do("resend", { item: me.id, text: "say @x.txt", chips: [{ k: "file", t: "x.txt", path: "a/x.txt", in: true }], files: "keep" }); await k.idle();
   assert.deepEqual(k.items("me")[0].chips.map((c) => c.path), ["a/x.txt"]); assert.match(got().at(-1), /written as @x\.txt/);
+});
+
+test("what he began on the commit page stays with its chat over a restart; what isn't text doesn't come in, an empty one goes", async (t) => {
+  const w = place(t); let m = await make(t, { w }); await m.k.do("set", { set: { commit: { msg: { a: "fix: mine\n\nBecause.", b: 7 }, branch: "fix/mine", x: 1 } } }); assert.deepEqual(m.k.c().commit, { msg: { a: "fix: mine\n\nBecause." }, branch: "fix/mine" });
+  await m.h.close(); m = await make(t, { w }); assert.deepEqual(m.k.c().commit, { msg: { a: "fix: mine\n\nBecause." }, branch: "fix/mine" }); await m.k.do("set", { set: { commit: {} } }); assert.equal(m.k.c().commit, null);
 });

@@ -128,7 +128,7 @@ const RUNS_LATER = [
   /(^|[\\/])\.claude([\\/]|$)/, /(^|[\\/])\.codex[\\/]/, /(^|[\\/])\.gemini[\\/]/,
   /(^|[\\/])\.agents[\\/]/, /(^|[\\/])\.kural[\\/]/, /(^|[\\/])\.husky[\\/]/, /(^|[\\/])\.envrc$/, /(^|[\\/])\.env(\..*)?$/,
   /(^|[\\/])package\.json$/, /(^|[\\/])(Makefile|justfile|Taskfile\.ya?ml)$/,
-  /(^|[\\/])\.github[\\/]workflows[\\/]/, /(^|[\\/])\.pre-commit-config\.yaml$/,
+  /(^|[\\/])\.github[\\/]workflows[\\/]/, /(^|[\\/])\.gitlab-ci\.ya?ml$/, /(^|[\\/])\.pre-commit-config\.yaml$/,
   /(^|[\\/])(Dockerfile|docker-compose\.ya?ml|compose\.ya?ml)$/,
   /(^|[\\/])\.(bashrc|zshrc|profile|bash_profile|bash_login|zshenv|zprofile|zlogin)$/, /(^|[\\/])\.config[\\/]fish[\\/]/,
   // Git settings that run programs (filters, diff drivers, submodule commands), editor/container settings that start

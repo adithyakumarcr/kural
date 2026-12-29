@@ -44,6 +44,17 @@ function lock(f, { platform = process.platform, run, kill = process.kill } = {})
   catch (e) { if (e.code !== "EEXIST") throw e; const [pid, ...was] = fs.readFileSync(f, "utf8").trim().split(" "); if (+pid && +pid !== process.pid && alive(+pid, was.join(" "))) throw new Error(`Kural already runs on this folder (process ${pid})`); again(() => fs.unlinkSync(f)); }
   throw new Error("The folder is in use");
 }
-/** Remembers what was asked for until the host has done with this turn of its loop, and no longer: what the disk says is asked once in one go, and anew after every wait. */
-function breath() { const m = new Map(); return (key, make) => { let v = m.get(key); if (v === undefined) { v = make(); if (!m.size) setImmediate(() => m.clear()); m.set(key, v); } return v; }; }
-module.exports = { breath, dying, readJson, write, writeJson, later, lock, born, began, again, againSoon, junk };
+/** Remembers what was asked for until the host has done with this turn of its loop, and no longer: what the disk says is asked once in one go, and anew after every wait.
+ *  look: inside of look() it holds for a quarter of a second instead. A look at 900 files waits some thousand times, and asked Git's files and the folders anew after each. */
+function breath({ look: long } = {}) {
+  const m = new Map(); return (key, make) => { const s = long ? looking.getStore() : null, l = s && !s.over ? s.of(m) : m; let v = l.get(key); if (v === undefined) { v = make(); if (l === m && !m.size) setImmediate(() => m.clear()); l.set(key, v); } return v; };
+}
+const looking = new (require("async_hooks").AsyncLocalStorage)();
+/** Runs f, which only says how things stand and writes nothing of his. What moves meanwhile is seen after a quarter of a second at most, and whoever says that it moved starts another look. */
+function look(f) {
+  if (looking.getStore()?.over === false) return f(); const maps = new Map(), s = { over: false, at: Date.now(), of: (m) => { if (Date.now() - s.at > 250) { maps.clear(); s.at = Date.now(); } let l = maps.get(m); if (!l) maps.set(m, (l = new Map())); return l; } };
+  return looking.run(s, async () => { try { return await f(); } finally { s.over = true; maps.clear(); } });
+}
+/** For work that a look only starts: it asks for itself. */
+const apart = (f) => looking.run(undefined, f);
+module.exports = { breath, look, apart, dying, readJson, write, writeJson, later, lock, born, began, again, againSoon, junk };

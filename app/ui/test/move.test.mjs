@@ -2,9 +2,9 @@
 import test from "node:test"; import assert from "node:assert/strict";
 import { page } from "./page.mjs"; window.kural = { frame: { on() {}, call: async () => ({}) } };
 const later = setTimeout; globalThis.setTimeout = (f, ms, ...a) => { const t = later(f, ms, ...a); if (ms > 5000) t.unref(); return t; };      // a toast and an open question don't keep the test alive
-const { Dialogs, Settings, Welcome, AppMenu, Line, S, move: M, actions: A, nextTick, draw } = await page("views/Dialogs.vue", "views/Settings.vue", "views/Welcome.vue", "core/AppMenu.vue", "core/Line.vue");
+const { Dialogs, Settings, Welcome, AppMenu, Line, QuickBox, S, move: M, actions: A, nextTick, draw } = await page("views/Dialogs.vue", "views/Settings.vue", "views/Welcome.vue", "core/AppMenu.vue", "core/Line.vue", "core/QuickBox.vue");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const sent = [], wait = () => new Promise((r) => setTimeout(r, 20)); let back; A.boot(); A.call.use({ send: (m) => { sent.push([m.name, m.args]); if (m.name !== "app.hello") setTimeout(() => back?.({ r: m.c, v: { ok: true, v: {} } })); }, on: (f) => (back = f) });
+const sent = [], wait = () => new Promise((r) => setTimeout(r, 20)); let back, now = null; A.boot(); A.call.use({ send: (m) => { sent.push([m.name, m.args]); if (m.name !== "app.hello") setTimeout(() => back?.({ r: m.c, v: { ok: true, v: {}, ...(m.name === "import.look" ? now : {}) } })); }, on: (f) => (back = f) });
 const last = (n) => sent.findLast(([x]) => x === n)?.[1], button = (el, t) => el.all("button").find((b) => b.textContent.includes(t));
 const found = { have: true, version: "1.3.0", chats: 214, folders: ["a", "b", "c", "d", "e"].map((name) => ({ name, dir: `/w/${name}`, chats: 1, fresh: 1 })), settings: 4, keys: 1, extensions: ["x.y"], devices: ["pi"], roles: [], done: 0, unread: {}, fresh: { chats: 214, settings: 5, extensions: 1, devices: 1, roles: 0 } };
 S.app = false; S.os = "ubuntu"; M.startMove();
@@ -44,4 +44,9 @@ test("a double click on Bring over or Try again doesn't press what stands there 
   const d = draw(Dialogs, {}); S.dialog = { name: "move" }; S.import = { state: "later", page: true, found }; await wait(); const run = { state: "run", page: true, all: ["chats"], what: "chats", n: 0, of: 2, done: {} };
   S.import = run; await nextTick(); button(d.el, "in the background").click(); assert.equal(S.dialog?.name, "move"); await sleep(550); S.import = { state: "done", page: false, all: ["chats", "settings"], done: { chats: 2, settings: 4, texts: 2 }, hands: [], left: [] }; await nextTick(); assert.match(d.el.textContent, /2 chats, 4 settings and keys and 2 shortcuts for messages\./);
   button(d.el, "Done").click(); assert.equal(S.dialog?.name, "move", "it was just done"); await sleep(550); button(d.el, "Show my projects").click(); await nextTick(); assert.deepEqual([S.dialog, S.page], [null, "welcome"]); await wait(); assert.deepEqual(last("import.do"), { what: "done" }); d.end();
+});
+test("once it is over the search box has nothing of 1.3 either, unless something new was written there", async () => {
+  const d = draw(QuickBox, {}), ask = async () => { S.quick = {}; await wait(); const i = d.el.all("input")[0]; i.value = "kural 1.3"; i.fire("input"); await wait(); await wait(); const has = /Bring over from Kural 1\.3/.test(d.el.textContent); S.quick = null; await nextTick(); return has; };
+  S.dialog = null; S.import = { state: "over", page: false }; now = { ...found, fresh: {} }; assert.equal(await ask(), false); now = { ...found, fresh: { chats: 1 } }; assert.equal(await ask(), true); now = null; assert.equal(await ask(), false);
+  S.import = { state: "later", page: true, found }; assert.equal(await ask(), true); S.import = null; d.end();
 });

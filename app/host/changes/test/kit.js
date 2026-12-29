@@ -7,7 +7,7 @@ function repo(dir, files) { fs.mkdirSync(dir, { recursive: true }); git(dir, "in
 /** files: {repo: {path: text}} */
 async function start(repos, { options, data = tmp(), top = tmp(), log, trust = true } = {}) {
   const made = Object.entries(repos).map(([n, f]) => (fs.existsSync(path.join(top, n)) ? path.join(top, n) : repo(path.join(top, n), f))), logs = [], h = await createHost({ data, areas: ["projects", "changes"], options, log: (t) => { logs.push(t); if (log || process.env.LOG) console.log(t); } }), H = h.handlers;
-  let pid = h.ctx.S.projects[0]?.id; if (!pid) pid = (await H["project.add"]({ folders: made, name: "Cell" })).id; if (trust) await H["project.trust"]({ id: pid, yes: true }); h.ctx.save.now(); await h.ctx.areas.changes.recover(); await h.ctx.areas.changes.rested(); const C = h.ctx.areas.changes, of = (f) => path.join(top, f), read = (f) => { try { return fs.readFileSync(of(f), "utf8"); } catch { return null; } }; let turn = 0;
+  let pid = h.ctx.S.projects[0]?.id; if (!pid) pid = (await H["project.add"]({ folders: made, name: "Cell" })).id; if (trust) await H["project.trust"]({ id: pid, yes: true }); h.ctx.save.now(); await h.ctx.areas.changes.recover(); await h.ctx.areas.changes.rested(); h.ctx.areas.projects.bridge.connected = () => true; /* as if an editor of it were open */ const C = h.ctx.areas.changes, of = (f) => path.join(top, f), read = (f) => { try { return fs.readFileSync(of(f), "utf8"); } catch { return null; } }; let turn = 0;
   return {
     h, H, C, data, top, pid, logs, read, dir: (r) => path.join(top, r), abs: of, S: h.ctx.S,
     chat: (title = "New chat", said) => { const c = h.ctx.chats.create({ project: pid, title }); h.ctx.chats.add(c, { k: "me", t: said || title }); return c.id; },

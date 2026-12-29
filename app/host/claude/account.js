@@ -29,7 +29,7 @@ const RANK = ["claude", "login", "limit", "offline", "slow"], STOPS = new Set(["
 
 /** release(now): what stopped the chats is over. now: it is the limit itself, or he said "Continue now"; not only an answer of another one that worked. */
 module.exports = (ctx, { release, stopChat }) => {
-  const opt = ctx.options.claude || {}, bin = () => findClaude(opt.bin), env = () => cleanEnv(opt.env), saved = path.join(ctx.data, "claude.json"), acts = {}; let off = false, checking = null, working = false, login = null, tries = 0, limit = null;
+  const T = process.env, opt = { ...(T.KURAL_TEST_COPY && T.KURAL_TEST_CLAUDE_INSTALL ? { install: ["/bin/sh", ["-c", T.KURAL_TEST_CLAUDE_INSTALL]] } : {}), ...ctx.options.claude }, bin = () => findClaude(opt.bin), env = () => cleanEnv(opt.env), saved = path.join(ctx.data, "claude.json"), acts = {}; let off = false, checking = null, working = false, login = null, tries = 0, limit = null;
   const every = {}, repeat = (k, ms, f) => { clearInterval(every[k]); if (ms) { every[k] = setInterval(f, ms); every[k].unref?.(); } };
   const run = (args, ms = 15000) => { const b = bin(); return b ? runs(b, args, { cwd: os.tmpdir(), env: env(), ms }) : Promise.resolve({ code: 1, out: "", err: "missing" }); };
   /** His own Claude Code, in a test copy: it is neither updated nor signed in or out. */
@@ -52,14 +52,30 @@ module.exports = (ctx, { release, stopChat }) => {
   /** He may put it there himself, in a terminal: Kural goes on by itself then. Too old, or it doesn't start: when its file is another one (nothing is started to see that). */
   const waits = (there) => repeat("claude", opt.poll || 5000, () => { if (there()) check(); }), its = () => { try { const f = bin(), s = fs.statSync(f); return `${f} ${s.size} ${s.mtimeMs}`; } catch { return ""; } }, mended = (was = its()) => waits(() => its() !== was);
   function tooOld(version, t = "") { claude({ state: "old", version }); fault("claude", { t: "Claude Code is too old for this Kural.", button: "Update", raw: t || `Claude Code ${version}. Kural needs ${OLDEST} or newer.` }, update); mended(); }
+  let poor = null;      // his account has no paid plan: what Claude Code said about it
   function out(raw = "") {
-    claude({ state: "out" }); if (login) return; fault("login", { t: "Claude needs you to sign in.", button: "Sign in", ...(raw ? { raw } : {}) }, signIn);
+    poor = null; claude({ state: "out" }); if (login) return; fault("login", { t: "Claude needs you to sign in.", button: "Sign in", ...(raw ? { raw } : {}) }, signIn);
     repeat("login", opt.poll || 20000, async () => { if (!login && has("login") && (await auth())?.loggedIn) check(); });      // he may sign in in a terminal
   }
+  /** Signed in, but without a paid plan. Another account, or the same one with a plan by now (told apart by what Claude Code says about it), and the chats go on. */
+  function noPlan(raw) {
+    poor = raw || " "; if (login) return; const was = `${ctx.S.claude.who} ${ctx.S.claude.plan}`; fault("login", { t: "This account has no Claude Code. It needs a paid plan.", button: "Use another account", raw }, signIn);
+    repeat("login", opt.poll || 20000, async () => { const a = !login && has("login") && (await auth()); if (a?.loggedIn && `${a.email || ""} ${planOf(a)}` !== was) { poor = null; check(); } });
+  }
+
+  /** What was used up belongs to the account that is gone. */
+  function forget() { ctx.set("usage", null); keepUsage(); if (has("limit")) { fs.rmSync(limitFile, { force: true }); fault("limit", null); } }
 
   // ---------- the check
   const auth = async () => { const r = await run(["auth", "status", "--json"]); try { const j = JSON.parse(r.out.trim()); return typeof j.loggedIn === "boolean" ? j : null; } catch { return null; } };
-  const modelsOf = (r) => { const l = (r?.models || []).filter((m) => /^(opus|sonnet|haiku|fable)$/.test(m.value)).map((m) => ({ id: m.value, name: m.displayName || m.value, s: m.description || "" })); return l.length ? l : null; };
+  const planOf = (a) => (a?.subscriptionType ? a.subscriptionType[0].toUpperCase() + a.subscriptionType.slice(1) : a?.authMethod && /api_?key/i.test(a.authMethod) ? "API key" : "");
+  /** The first one is the one that answers a chat without a model: Claude's own default, if it says which that is. */
+  const modelsOf = (r) => {
+    const OURS = /\b(opus|sonnet|haiku|fable)\b/i, d = (r?.models || []).find((m) => m.value === "default") || {}, usual = [d.resolvedModel, d.description, d.displayName].map((t) => OURS.exec(t || "")?.[1].toLowerCase()).find(Boolean);
+    const l = (r?.models || []).filter((m) => /^(opus|sonnet|haiku|fable)$/.test(m.value)).map((m) => ({ id: m.value, name: m.displayName || m.value, s: m.description || "" })); return l.length ? l.sort((a, b) => (b.id === usual) - (a.id === usual)) : null;
+  };
+  /** What Claude is asked for: the model of the chat, or "" (its default) when his Claude doesn't have that one any more. */
+  const modelFor = (id) => { const l = ctx.S.claude.models; return !l.length || l === BASIC || l.some((m) => m.id === id) ? id : ""; };
   /** The models of his Claude Code, from its answer to `initialize`. No request to Claude. */
   const models = () => new Promise((done) => {
     const p = new Claude({ bin: bin(), cwd: os.tmpdir(), tmp: path.join(ctx.data, "claude-tmp", "look"), model: "haiku", safe: true, env: opt.env }, { exit: () => done(null) }).start();
@@ -73,9 +89,10 @@ module.exports = (ctx, { release, stopChat }) => {
     if (!version) { claude({ state: "missing", version: "" }); fault("claude", { t: "Claude Code doesn’t start.", button: "Try again", raw: (v.err || v.out).slice(-600) }, check); return mended(); }
     if (older(version, OLDEST)) return tooOld(version); if (WIN && !bash()) { claude({ state: "missing", version }); fault("claude", { t: NEEDS, button: "Try again" }, check); return waits(bash); }
     const a = await auth(); if (off) return; if (a?.loggedIn === false) { claude({ version }); out(); return fault("claude", null); }
-    const plan = a?.subscriptionType ? a.subscriptionType[0].toUpperCase() + a.subscriptionType.slice(1) : a?.authMethod && /api_?key/i.test(a.authMethod) ? "API key" : "";
-    claude({ state: "ok", version, who: a?.email || "", plan, t: "", models: ctx.S.claude.models.length ? ctx.S.claude.models : BASIC }); fault("claude", null); if (a) fault("login", null); knows();
-    const key = `${version} ${plan}`, old = files.readJson(saved, true); let l = old?.key === key ? old.models : null; if (!l && (l = await models()) && !off) files.writeJson(saved, { key, models: l }); if (l && !off) claude({ models: l });
+    const plan = planOf(a);
+    if (ctx.S.claude.who && a?.email && a.email !== ctx.S.claude.who) forget();
+    claude({ state: "ok", version, who: a?.email || "", plan, t: "", models: ctx.S.claude.models.length ? ctx.S.claude.models : BASIC }); fault("claude", null); if (a && !poor) fault("login", null); knows();
+    const key = `${version} ${plan} first`, old = files.readJson(saved, true); let l = old?.key === key ? old.models : null; if (!l && (l = await models()) && !off) files.writeJson(saved, { key, models: l }); if (l && !off) claude({ models: l });
   }
 
   // ---------- the buttons
@@ -100,7 +117,7 @@ module.exports = (ctx, { release, stopChat }) => {
   async function signIn() {
     if (login) return; if (his()) return fault("login", { t: HELD, button: "Sign in" }, signIn); const p = (login = spawn(bin(), ["auth", "login"], { browser: true, cwd: os.tmpdir(), env: env(), stdio: ["ignore", "pipe", "pipe"] })); let raw = "", stopped = false; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { raw = (raw + d).slice(-2000); });
     fault("login", { tone: "grey", t: "Waiting for your browser.", button: "Cancel" }, () => { stopped = true; end(p); }); const t = setTimeout(() => end(p), 600000), code = await new Promise((r) => { p.on("error", () => r(1)); p.on("close", r); }); clearTimeout(t); login = null; if (off) return;
-    if (code === 0) await check(); if (ctx.S.claude.state === "ok" && !has("login")) return; if (stopped) return out(); fault("login", { t: "The sign-in didn’t work.", button: "Try again", raw: raw.replace(/https?:\S+/g, "(address)") }, signIn);
+    if (code === 0) { poor = null; await check(); } if (ctx.S.claude.state === "ok" && !has("login")) return; if (stopped) return poor ? noPlan(poor) : out(); fault("login", { t: "The sign-in didn’t work.", button: "Try again", raw: raw.replace(/https?:\S+/g, "(address)") }, signIn);
   }
 
   // ---------- limit, internet, slow
@@ -120,7 +137,7 @@ module.exports = (ctx, { release, stopChat }) => {
   /** wait: it goes on by itself. Kept on disk: the limit does not end when Kural closes. */
   function lasts(until, long, wait, raw = "") {
     files.writeJson(limitFile, { until, long, wait }); const free = () => { fs.rmSync(limitFile, { force: true }); fault("limit", null, null, true); }, ask = () => fault("limit", { t: "Your limit is free again. Continue?", button: "Continue" }, free);
-    fault("limit", { t: long ? `This week is used up. Free again on ${day(until)}.` : wait ? `Claude’s 5 hours are used up. Kural continues at ${clock(until)}.` : `Claude’s 5 hours are used up. Free again at ${clock(until)}.`, button: "Continue now", raw, until }, free);
+    fault("limit", { t: long ? `This week is used up. Free again on ${day(until)}.` : wait ? `Claude’s 5 hours are used up. Kural continues at ${clock(until)}.` : `Claude’s 5 hours are used up. Free again at ${clock(until)}.`, button: "Continue now", raw, until, ...(wait ? { self: true } : {}) }, free);
     // looked at every few seconds, not one long timer: the laptop may sleep over it. Then it asks instead of starting by itself
     const look = () => { const late = Date.now() - until; if (late < 0) return; if (!wait || late > 10 * 60000) { repeat("limit", 0); ask(); } else free(); }; repeat("limit", opt.poll || 15000, look); look();
   }
@@ -141,13 +158,19 @@ module.exports = (ctx, { release, stopChat }) => {
     if (k === "limit") { const until = limited(raw); return { why: "limit", t: ctx.S.faults.find((f) => f.id === "limit")?.t, held: true, until }; }
     if (k === "login") { out(raw); return { why: "login", t: "Claude needs you to sign in.", held: true }; }
     if (k === "offline") { offline(raw); return { why: "error", t: "No internet. Kural continues when you are back.", held: true }; }
-    if (k === "blocked") return { why: "error", t: "This network doesn’t let Kural reach Claude.", raw }; if (k === "plan") return { why: "error", t: "This account has no Claude Code. It needs a paid plan.", raw };
+    if (k === "blocked") return { why: "error", t: "This network doesn’t let Kural reach Claude.", raw }; if (k === "plan") { noPlan(raw); return { why: "error", t: "This account has no Claude Code.", held: true, raw }; }
     if (k === "busy") return { why: "error", t: "Claude doesn’t answer. Your message is kept.", raw }; return { why: "error", t: raw ? `Claude stopped: ${raw.split("\n")[0].slice(0, 200)}` : "Claude stopped by itself.", raw };
   }
   return {
-    bin, env: opt.env, blocked, check, failed, again, usage, tooOld, modelsOf, signIn: () => { if (!login) signIn().catch((e) => ctx.log(`sign in: ${e.stack}`)); },
+    /** "Continue" in a chat while his account has no plan: he may have one by now, so it is tried. */
+    retry() { if (!poor || login) return false; poor = null; fault("login", null); return true; },
+    /** What a chat starts. When the chosen one (KURAL_CLAUDE) is gone, it is still that one, never whichever `claude` is in PATH: a test copy would use the account of whoever tests. */
+    program: () => bin() || opt.bin || process.env.KURAL_CLAUDE || "claude",
+    bin, env: opt.env, blocked, check, failed, again, usage, tooOld, modelsOf, modelFor, signIn: () => { if (!login) signIn().catch((e) => ctx.log(`sign in: ${e.stack}`)); },
     /** Claude Code's own sign-out: his terminal is signed out with it. */
-    async signOut() { if (his()) throw ctx.no("test", HELD); const r = await run(["auth", "logout"], 30000), a = await auth(); if (a?.loggedIn) throw ctx.no("signout", `Claude Code did not sign out. ${(r.err || r.out).trim().split("\n").pop().slice(0, 200)}`.trim()); claude({ who: "", plan: "" }); ctx.set("usage", null); keepUsage(); if (has("limit")) { fs.rmSync(limitFile, { force: true }); fault("limit", null); } out(); },
+    async signOut() { if (his()) throw ctx.no("test", HELD); const r = await run(["auth", "logout"], 30000), a = await auth(); if (a?.loggedIn) throw ctx.no("signout", `Claude Code did not sign out. ${(r.err || r.out).trim().split("\n").pop().slice(0, 200)}`.trim()); claude({ who: "", plan: "" }); forget(); out(); },
+    /** The week's limit is free again and Kural asks whether to go on. yes(): he does, in all his chats. */
+    asks: () => blocked() === "limit" && ctx.S.faults.find((f) => f.id === "limit").button === "Continue", yes() { acts.limit(); },
     /** An answer worked: no limit, nothing slow. */
     ok() { tries = 0; fault("slow", null); if (has("limit")) { fs.rmSync(limitFile, { force: true }); fault("limit", null); } fault("offline", null); },
     slow(chat, m) { fault("slow", { tone: "grey", chat, t: m.error_status == null ? "No internet. Kural keeps trying." : "Claude is slow right now. Kural keeps trying.", button: "Stop" }, () => stopChat(chat)); },

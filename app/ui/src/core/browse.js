@@ -17,5 +17,6 @@ export function lineOf(c, p) {
   if (!c || !p) return null; const run = c.status !== "idle", i = c.items.findLast((x) => x.k === "page"), live = run && i && LIVE.includes(i.state), type = c.items.find((x) => x.k === "ask" && x.page === "type" && !x.done && !x.off);
   if (type) return { t: `${type.t.replace(/ on [^]*$/, "")}. Kural doesn’t see it.`, does: "goon" }; if (run && p.hand === "person") return { t: "You have the page. Kural waits.", does: "goon" }; if (p.error && !p.loading) return { t: failed(p.error), does: "again", bad: true };
   if (c.status === "ask" || (live && i.state === "waits")) return { t: "Waits for your answer in the chat." }; if (live && i.state === "works") return { t: i.steps.at(-1) || "Works in the page", does: "stop", run: true };
+  if (p.loading && !p.title) return { t: "Loading", run: true };
   const n = p.app && !run ? (p.errors || []).length : 0; return n ? { t: `${n} ${n > 1 ? "errors" : "error"} in the page`, more: p.errors.join("\n"), does: "fix", n, bad: true } : null;
 }

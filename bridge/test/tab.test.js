@@ -71,3 +71,21 @@ test("with Claude a click asks only after a longer rest, and an empty answer is 
   k.d.version = 2; on.changed({ document: k.d, contentChanges: [{}], reason: 1 }); assert.deepEqual(await k.provide(new Position(3, 15), false), []); assert.equal(k.asked.length, 1);
   k.d.version = 3; on.changed({ document: k.d, contentChanges: [{}] }); k.provide(new Position(3, 15), false); await wait(100); assert.equal(k.asked.length, 1); await wait(80); assert.equal(k.asked.length, 2, "typing: after a pause");
 });
+test("he types on into the suggestion: the bracket the editor closes by itself isn't there a second time", async () => {
+  const { closed } = require("../tab"); assert.equal(closed("'area', area(10, 20));", ")"), 20); assert.equal(closed("area', x(1));", "')"), 11); assert.equal(closed("f(1)", ")"), -1); assert.equal(closed("\n  return x;\n}", "}"), 13);
+  const type = async (k, line, character, text) => { k.d.text = text; k.d.version++; on.changed({ document: k.d, contentChanges: [{}] }); return (await k.provide(new Position(line, character), false))[0]; };
+  const start = async (text, at, insert) => { const k = open(text), p = new Position(0, at), r = k.provide(p); await wait(40); k.asked.at(-1).done(insert); assert.ok((await r)[0].insertText.startsWith(insert)); return k; };
+  // console.log + "(" -> "()": the whole rest of the line is replaced
+  let k = await start("console.log", 11, "('area', area(10, 20));"), i = await type(k, 0, 12, "console.log()"); assert.equal(i.insertText, "'area', area(10, 20));"); assert.deepEqual([i.range.start.character, i.range.end.character], [12, 13]);
+  i = await type(k, 0, 13, "console.log('')"); assert.equal(i.insertText, "area', area(10, 20));"); assert.equal(i.range.end.character, 15);
+  // a "{" and Enter: the "}" stands on its own line already
+  k = await start("if (x) ", 7, "{\n  go();\n}"); i = await type(k, 0, 8, "if (x) {}"); assert.equal(i.insertText, "\n  go();\n}"); assert.equal(i.range.end.character, 9);
+  i = await type(k, 1, 2, "if (x) {\n  \n}"); assert.equal(i.insertText, "go();");
+  // a bracket that was there before stays
+  k = await start("f()", 2, "a, b"); i = await type(k, 0, 3, "f(a)"); assert.equal(i.insertText, ", b)"); assert.equal(i.range.end.character, 4);
+});
+
+test("typing in the middle of a word asks nothing: a suggestion would only tear the word apart; in front of a word it does", async () => {
+  const k = open("const rate = 2;"); assert.deepEqual(await k.provide(new Position(0, 2), false), []); assert.equal(k.asked.length, 0);
+  k.provide(new Position(0, 6), false); await wait(40); assert.equal(k.asked.length, 1);
+});

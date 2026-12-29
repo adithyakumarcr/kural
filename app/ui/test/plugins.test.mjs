@@ -23,8 +23,19 @@ test("a long description is short at first, so that what it runs is in sight; cl
   const box = draw({ render: () => h(P.PluginCard, { d: { ai: "claude", project: "p", p: plug("rust"), from: "Market", where: true } }) }), el = box.el; await rest(); assert.ok(btn(el, "Show all of it")); btn(el, "Show all of it").click(); await rest(); assert.equal(btn(el, "Show all of it"), undefined);
   S.toast = null; btn(el, "Install").click(); await rest(); box.end(); end(); await rest(); assert.match(S.toast?.text || "", /rust isn’t installed\. No network/); Object.assign(say, { "plugins.look": look, "plugins.do": did }); S.toast = null;
 });
+test("closed while it installs, and its marketplace wants to run a command first: he hears that it isn't installed", async () => {
+  const did = say["plugins.do"]; let end; say["plugins.do"] = () => new Promise((yes) => (end = () => yes({ confirm: { command: "make it", sha: "a" } })));
+  const box = draw({ render: () => h(P.PluginCard, { d: { ai: "claude", project: "p", p: plug("rust"), from: "Market", where: true } }) }); await rest(); S.toast = null; btn(box.el, "Install").click(); await rest(); box.end(); end(); await rest(); assert.match(S.toast?.text || "", /rust isn’t installed: it wants to run a command/); say["plugins.do"] = did; S.toast = null;
+});
 test("removed and taken back: as it was, also when it was off; a marketplace with plugins of his is not taken out by one click", async () => {
   confirm = false; HERE.on = false; const el = show(P.Plugins), pick = async (menu, row) => { el.all("button").find((b) => (b.title || b.attrs?.title) === menu).click(); await rest(); btn(el, row).click(); await rest(); }; await rest(); await pick("More for tools", "Remove"); assert.equal(last("plugins.do").what, "remove"); const n = asked.length; S.toast.undo(); await rest(); assert.deepEqual(asked.slice(n).filter((x) => x[0] === "plugins.do").map((x) => x[1].what), ["install", "off"]); HERE.on = true;
   btn(el, "Marketplaces").click(); await rest(); await pick("More for Market", "Take out"); assert.deepEqual([S.dialog.name, S.dialog.l], ["marketOut", ["tools"]]); assert.equal(last("plugins.market"), undefined); S.dialog.ok(); await rest(); assert.equal(last("plugins.market").what, "remove"); S.dialog = null;
 });
 test("a skill or a connector leads to its plugin", async () => { P.actions.showPlugin("tools"); assert.equal(S.settingsPage, "Plugins"); show(P.Plugins); await rest(); assert.equal(S.dialog?.p.key, "tools@m"); assert.equal(S.showPlugin, ""); });
+test("at the foot of the page: a fold comes into sight when it opens, and so does the reason an address wasn't taken", async () => {
+  const seen = [], el = show(P.Plugins), proto = Object.getPrototypeOf(el), had = proto.scrollIntoView, one = proto.querySelector, was = say["plugins.market"]; proto.scrollIntoView = function () { seen.push(this.className || this.getAttribute("class")); }; proto.querySelector = function (q) { return this.all(q)[0] || null; }; await rest();
+  try {
+    btn(el, "Marketplaces").click(); await rest(); assert.deepEqual(seen, ["unf"]); say["plugins.market"] = () => { throw Object.assign(new Error("There is no repository at that address."), { why: "program" }); };
+    const i = el.all("input").pop(); i.value = "acme/none"; i.fire("input"); await rest(); el.all("form")[0].fire("submit"); await rest(); assert.ok(el.textContent.includes("There is no repository")); assert.deepEqual(seen.slice(1), ["bad er"]);
+  } finally { say["plugins.market"] = was; proto.querySelector = one; if (had) proto.scrollIntoView = had; else delete proto.scrollIntoView; }
+});

@@ -22,6 +22,9 @@ test("written and read again it is the same, and what Kural doesn't know stays",
 test("names are short, for files on every system, and never twice", () => {
   assert.equal(R.nameOf("Always write tests with pytest"), "write-tests-pytest"); assert.equal(R.nameOf("Schreibe Grüße immer kurz."), "schreibe-grüße-immer-kurz"); assert.equal(R.nameOf("con"), "rule-con"); assert.equal(R.nameOf("!!!"), "rule"); assert.equal(R.nameOf("write tests pytest", ["Write-tests-pytest", "write-tests-pytest-2"]), "write-tests-pytest-3"); assert.match(R.nameOf("a/b\\c: d"), /^[\p{L}\p{N}-]+$/u);
 });
+test("a pattern of many stars from a repository holds nothing up", () => {
+  const t = Date.now(); for (const [g, p] of [[`${"**/a/".repeat(12)}x`, `${"a/".repeat(40)}b`], [`${"*a".repeat(14)}x.py`, `${"a".repeat(60)}.md`]]) assert.equal(R.matches(g, p), false); assert.ok(R.matches(`${"**/a/".repeat(12)}x`, `${"a/".repeat(12)}x`)); assert.ok(Date.now() - t < 5000);
+});
 test("patterns: a name in any folder, a path, folders, choices", () => {
   for (const [g, p, yes] of [["*.py", "a/b/c.py", true], ["*.py", "a.pyc", false], ["src/**", "src/a/b.ts", true], ["src/", "src/a.ts", true], ["src/*.ts", "src/a/b.ts", false], ["**/test_*.py", "x/test_a.py", true], ["*.{ts,vue}", "a/b.vue", true], ["a+b?.c", "a+bx.c", true], ["{x", "{x", true]]) assert.equal(R.matches(g, p), yes, `${g} ${p}`);
   assert.ok(R.hits(rule({ when: "files", globs: ["*.py"] }), ["api/x.py"])); assert.ok(!R.hits(rule({ repo: "web", when: "files", globs: ["*.py"] }), ["api/x.py"])); assert.ok(R.hits(rule({ when: "files", globs: ["api/src/**"] }), ["api/src/x.py"]));

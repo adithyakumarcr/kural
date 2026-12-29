@@ -9,6 +9,17 @@ const DEBOUNCE = 150, LOCAL = 15;
 // Claude costs something, so he must really stay.
 const REST = { local: 200, claude: 700 }, PLACED = "placed";
 const ENDS = /^\s*(\*\/|-->)?[\s)\]}"'`;:,]*$/;       // what may stand between the cursor and the end of the line: nothing, or what only closes
+const LETTER = /[\p{L}\p{N}_$]/u;
+
+/** The editor closes a bracket or a quote as soon as he types it. Where does this text close the same ones, in this order? The place of the last, or -1. */
+function closed(text, own) {
+  let i = 0, depth = 0;
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    if (!depth && c === own[i]) { if (++i === own.length) return k; } else if ("([{".includes(c)) depth++; else if (")]}".includes(c)) { if (!depth--) return -1; }
+  }
+  return -1;
+}
 
 module.exports = (context, ai, inline, status, send = () => {}, log = () => {}) => {
   const cache = new Map(), none = new Map(), edited = new Map(), undone = new Map(), around = require("./around")((d) => status.may(d));
@@ -27,12 +38,17 @@ module.exports = (context, ai, inline, status, send = () => {}, log = () => {}) 
   }
   let timer = null, open = null;     // open: the question that is being asked: {document, version, position, stop(), again()}
   const put = new vscode.EventEmitter();
-  let shown = null;                  // shown: { uri, start, before, insert } — typing what it shows keeps the rest up
+  let shown = null;                  // shown: { uri, start, before, after, insert } — typing what it shows keeps the rest up
+  /** -> {rest: what is still to come, over: how much behind the cursor it takes the place of} or null */
   function typeThrough(doc, offset, all) {
     if (!shown || shown.uri !== doc.uri.toString() || offset <= shown.start) return null;
     if (all.slice(Math.max(0, shown.start - 300), shown.start) !== shown.before) return null;
     const typed = all.slice(shown.start, offset); if (!shown.insert.startsWith(typed)) return null;
-    const rest = shown.insert.slice(typed.length); return rest.trim() ? rest : null;
+    let rest = shown.insert.slice(typed.length), over = 0; if (!rest.trim()) return null;
+    // the ")" that came by itself with his "(" isn't there a second time
+    const now = all.slice(offset), own = now.endsWith(shown.after) ? now.slice(0, now.length - shown.after.length) : "", signs = own.replace(/\s/g, "");
+    if (signs && /^[)\]}"'`]+$/.test(signs)) { const at = closed(rest, signs); if (at >= 0) { if (/\n/.test(own)) rest = rest.slice(0, at - signs.length + 1).trimEnd(); else over = own.length; } }
+    return rest.trim() ? { rest, over } : null;
   }
   const keep = (map, key, v) => { map.set(key, v); if (map.size > 200) map.delete(map.keys().next().value); };
   /** "Nothing fits here" holds until something in the file changes. While he types less time is taken for the answer, so it doesn't count for a click. */
@@ -73,8 +89,8 @@ module.exports = (context, ai, inline, status, send = () => {}, log = () => {}) 
   /** A file comes to the front, or he comes back to it: the cursor is where he left it, which counts as put there. */
   const back = (editor) => { if (editor && vscode.window.state?.focused) rest(editor); };
   // Text in the middle of a line only shows when the suggestion covers the rest of it: "cursor → end" := suggestion + rest.
-  function item(document, position, insert) {
-    const end = document.lineAt(position.line).range.end, rest = document.getText(new vscode.Range(position, end));
+  function item(document, position, insert, over = 0) {
+    const end = document.lineAt(position.line).range.end, rest = document.getText(new vscode.Range(position, end)).slice(over); if (over) return new vscode.InlineCompletionItem(insert + rest, new vscode.Range(position, end));
     return new vscode.InlineCompletionItem(insert + (rest && !rest.trim() && insert.startsWith(rest) ? "" : rest), new vscode.Range(position, rest ? end : position));
   }
 
@@ -91,10 +107,11 @@ module.exports = (context, ai, inline, status, send = () => {}, log = () => {}) 
         const path = pathOf(document.uri); if (!path || inline.busy() || !vscode.workspace.isTrusted || !status.may(document)) return [];
         if (typing && undone.get(document.uri.toString()) === document.version) return [];      // he takes something back: nothing new now
         const offset = document.offsetAt(position), all = document.getText();
+        if (typing && LETTER.test(all[offset - 1] || "") && LETTER.test(all[offset] || "")) return [];      // in the middle of a word: it would only tear it apart
         const key = `${document.uri}\0${all.slice(Math.max(0, offset - 300), offset)}\0${all.slice(offset, offset + 200)}`;
         if (cache.has(key)) return [item(document, position, cache.get(key))];
         if (nothing(key, document, placed) && ctx.triggerKind === vscode.InlineCompletionTriggerKind.Automatic) return [];
-        const rest = typeThrough(document, offset, all); if (rest) return [item(document, position, rest)];
+        const rest = typeThrough(document, offset, all); if (rest) return [item(document, position, rest.rest, rest.over)];
         if (!all.slice(0, offset).trim()) return [];
         const a = local() ? around.at(document, position) : { before: all.slice(Math.max(0, offset - 3000), offset), after: all.slice(offset, offset + 1000) };
         const r = await asked(document, position, typing ? pause() : 0, { path, ...a, ...(placed ? { calm: true } : {}) }, token);
@@ -102,7 +119,7 @@ module.exports = (context, ai, inline, status, send = () => {}, log = () => {}) 
         const insert = String(r.v?.text || "").trim() ? r.v.text : "";
         if (!insert) { keep(none, key, { version: document.version, placed }); return []; }
         keep(cache, key, insert);
-        shown = { uri: document.uri.toString(), start: offset, before: all.slice(Math.max(0, offset - 300), offset), insert };
+        shown = { uri: document.uri.toString(), start: offset, before: all.slice(Math.max(0, offset - 300), offset), after: all.slice(offset), insert };
         const typed = edited.get(document.uri.toString());
         log(`tab: ${Math.round(performance.now() - began)} ms${typed > began - 500 ? `, ${Math.round(performance.now() - typed)} ms after the key` : ""}, ${r.v.by === "local" ? "this computer" : "Claude"}`);
         return [item(document, position, insert)];
@@ -134,3 +151,4 @@ module.exports = (context, ai, inline, status, send = () => {}, log = () => {}) 
   );
   status.onHost?.(() => { cache.clear(); none.clear(); shown = null; warmed = ""; warm(vscode.window.activeTextEditor, 0); back(vscode.window.activeTextEditor); });
 };
+module.exports.closed = closed;

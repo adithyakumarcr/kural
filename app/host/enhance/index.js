@@ -5,7 +5,7 @@
 // the chat: the page puts the text into the box.
 // Events "enhance" {project, chat?, k: look (t: what it looks at) | ask (questions) | done (t) | clear | bad (t)}
 const fs = require("fs"), path = require("path");
-const { Claude } = require("../claude/process"), { findClaude } = require("../claude/find"), { chipsOf, story, calm } = require("../claude/prompt");
+const { kindOf } = require("../claude/account"), { Claude } = require("../claude/process"), { findClaude } = require("../claude/find"), { chipsOf, story, calm } = require("../claude/prompt");
 const { Repo } = require("./repo-tools"), { parse, check } = require("./answer"), { isSecret } = require("../core/secrets");
 
 const SERVER = "kural_repo", OURS = new RegExp(`^mcp__${SERVER}__(list_files|grep|read_file)$`);
@@ -63,7 +63,7 @@ module.exports = (ctx) => {
       if (last) emit(last);
       fs.rm(tmp, { recursive: true, force: true }, () => {});
     }
-    const failed = (err) => { ctx.log(`enhance: ${String(err).slice(-600)}`); end({ k: "bad", t: (err && account()?.failed?.(err)?.t) || "Claude couldn’t do it. Try again." }); };
+    const failed = (err) => { ctx.log(`enhance: ${String(err).slice(-600)}`); end({ k: "bad", t: (err && (kindOf(err) === "offline" ? "No internet. Your words are as they were." : account()?.failed?.(err)?.t)) || "Claude couldn’t do it. Try again." }); };
     function got(m) {
       if (over) return;
       if (m.type === "rate_limit_event") return account()?.usage?.(m);

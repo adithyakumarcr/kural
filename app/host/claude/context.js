@@ -13,4 +13,10 @@ function read(r) {
   }
   return { used: r.totalTokens, window: r.maxTokens, compactAt: r.isAutoCompactEnabled && r.autoCompactThreshold > 0 ? r.autoCompactThreshold : 0, parts: ORDER.filter((t) => sum[t]).map((t) => ({ t, n: sum[t] })) };
 }
-module.exports = { read };
+/** A program that has just taken a conversation up again doesn't know its window yet: until its first answer it says the one of the model (1M), not the one that
+ *  counts here (400K). Until then the window the chat had stays, with the new numbers in it. */
+function steady(now, was) {
+  if (!now || !(was?.window > 0) || was.window === now.window) return now; const of = (l, t) => (l || []).find((x) => x.t === t)?.n || 0, kept = of(was.parts, "Kept for compacting"), free = was.window - now.used - kept, own = { "Free space": free, "Kept for compacting": kept };
+  if (free < 0) return now; return { ...now, window: was.window, compactAt: was.compactAt || 0, parts: [...now.parts.filter((x) => !(x.t in own)), ...Object.entries(own).filter(([, n]) => n > 0).map(([t, n]) => ({ t, n }))] };
+}
+module.exports = { read, steady };

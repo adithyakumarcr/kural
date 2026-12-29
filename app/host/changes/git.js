@@ -32,7 +32,7 @@ const wheres = new Map(); function where(dir) {
   const n = { at: Date.now(), sig, good: false, v: where1(dir) }; wheres.set(dir, n); if (wheres.size > 200) wheres.delete(wheres.keys().next().value); return n.v.then((x) => { n.good = !!x && !x.pre; return x && { ...x }; });
 }
 /** One file as it is: which one, how big, from when. "-": none. */
-const mark = (f) => { try { const s = fs.statSync(f, { bigint: true }); return `${s.ino} ${s.size} ${s.mtimeNs}`; } catch (e) { return e.code === "ENOENT" || e.code === "ENOTDIR" ? "-" : ""; } }, disk = breath();
+const mark = (f) => { try { const s = fs.statSync(f, { bigint: true }); return `${s.ino} ${s.size} ${s.mtimeNs}`; } catch (e) { return e.code === "ENOENT" || e.code === "ENOTDIR" ? "-" : ""; } }, disk = breath({ look: true });
 /** The Git around this folder: {git, common}, or null. In a worktree and a submodule .git is a file that says where it is. */
 function own(dir) {
   try { for (let d = dir, up; ; d = up) { const f = path.join(d, ".git"), st = fs.statSync(f, { throwIfNoEntry: false }), git = st && (st.isFile() ? path.resolve(d, fs.readFileSync(f, "utf8").replace(/^gitdir:\s*/, "").trim()) : f); if (git && fs.existsSync(path.join(git, "HEAD"))) { let common = git; try { common = path.resolve(git, fs.readFileSync(path.join(git, "commondir"), "utf8").trim()); } catch (e) { if (e.code !== "ENOENT") return null; } return { git, common }; } if ((up = path.dirname(d)) === d) return null; } } catch { return null; }
@@ -75,7 +75,7 @@ async function around(dir, { top, pre }) {
 const middle = (gitDir) => [["MERGE_HEAD", "merge"], ["rebase-merge", "rebase"], ["rebase-apply", "rebase"], ["CHERRY_PICK_HEAD", "cherry-pick"], ["REVERT_HEAD", "revert"]].find(([f]) => fs.existsSync(path.join(gitDir, f)))?.[1] || "";
 /** The branch everything goes into: what the server says, else main or master. "" when there is no such thing. Three programs, and asked for every file of a look: the answer holds for two
     seconds, as long as Git's own files are the same. */
-const mains = new Map(); function main(dir) { const sig = sign(dir), h = mains.get(dir); if (sig && h?.sig === sig && Date.now() - h.at < 2000) return h.v; const v = main1(dir); mains.set(dir, { sig, at: Date.now(), v }); if (mains.size > 200) mains.delete(mains.keys().next().value); return v; }
+const mains = new Map(); function main(dir) { const sig = disk(`sign ${dir}`, () => sign(dir)), h = mains.get(dir); if (sig && h?.sig === sig && Date.now() - h.at < 2000) return h.v; const v = main1(dir); mains.set(dir, { sig, at: Date.now(), v }); if (mains.size > 200) mains.delete(mains.keys().next().value); return v; }
 async function main1(dir) {
   const r = await maybe(dir, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]); if (r) return r.replace(/^origin\//, ""); const all = (await maybe(dir, ["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"])).split("\n").map((b) => b.replace(/^origin\//, "")), set = await maybe(dir, ["config", "init.defaultBranch"]);
   return ["main", "master", "trunk", set].find((b) => b && all.includes(b)) || (all.length === 1 ? all[0] : "") || "";
@@ -85,13 +85,13 @@ async function main1(dir) {
 const entries = new Map();
 async function entry(dir, commit, p) {
   if (!commit) return null; const key = /^[0-9a-f]{40,64}$/.test(commit) && `${dir} ${commit} ${p}`; if (key && entries.has(key)) return entries.get(key);
-  const r = await run(dir, ["ls-tree", "-z", commit, "--", `:(top,literal)${p}`]), m = (r.code ? "" : r.out.toString()).match(/^(\d+) (\w+) ([0-9a-f]+)\t/), v = m && m[2] === "blob" ? { mode: m[1], sha: m[3] } : null; if (key && !r.code) { entries.set(key, v); if (entries.size > 5000) entries.delete(entries.keys().next().value); } return v;
+  const r = await run(dir, ["ls-tree", "-z", commit, "--", `:(top,literal)${p}`]), m = (r.code ? "" : r.out.toString()).match(/^(\d+) (\w+) ([0-9a-f]+)\t/), v = m && m[2] === "blob" ? { mode: m[1], sha: m[3] } : null; if (key && !r.code) { entries.set(key, v); if (entries.size > 40000) entries.delete(entries.keys().next().value); } return v;
 }
 /** entry() for many paths at once: then each of them is known. */
 async function entriesOf(dir, commit, l) {
   if (!/^[0-9a-f]{40,64}$/.test(commit)) return; const need = l.filter((p) => !entries.has(`${dir} ${commit} ${p}`)); if (need.length < 4 || need.length > 4000) return;
   for (let i = 0; i < need.length; i += 300) { const q = need.slice(i, i + 300), r = await run(dir, ["ls-tree", "-z", "--full-tree", commit, "--", ...q.map((p) => `:(top,literal)${p}`)]); if (r.code) return; const has = new Map(r.out.toString().split("\0").filter(Boolean).map((x) => { const [m, p] = [x.slice(0, x.indexOf("\t")).split(" "), x.slice(x.indexOf("\t") + 1)]; return [p, m[1] === "blob" ? { mode: m[0], sha: m[2] } : null]; })); for (const p of q) entries.set(`${dir} ${commit} ${p}`, has.get(p) || null); }
-  while (entries.size > 10000) entries.delete(entries.keys().next().value);
+  while (entries.size > 40000) entries.delete(entries.keys().next().value);
 }
 /** What these files are on the disk, as Git makes them: [[sha, path]] -> [Buffer or null]. The size Git says is the one before its filters, so a word that can't be there stands between them. */
 async function blobs(dir, l) {

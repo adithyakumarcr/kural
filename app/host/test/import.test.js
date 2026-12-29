@@ -75,6 +75,7 @@ test("a second time brings only what is new or went on, never a double, and leav
   const r = await run(h, ["chats"]); assert.equal(r.done.chats, 2); assert.equal(h.ctx.chats.all().length, n + 1);
   assert.equal(h.ctx.chats.get(id("one")).items.at(-1).t, "more"); assert.equal(h.ctx.chats.get(id("two")).items.at(-1).t, "said in 2.0");
   assert.ok(r.left.includes("1 chat was continued in 1.3 and in Kural 2: Chat two. The one of Kural 2 stayed as it is."), r.left.join("\n"));
+  h.ctx.chats.remove(id("five")); f.chat("five", { updatedAt: 9000 }); assert.equal((await h.handlers["import.look"]()).fresh.chats, 0, "deleted here, it isn't called new because 1.3 went on with it");
 });
 
 test("where 1.x is, JSONC, and model names", () => {

@@ -15,6 +15,11 @@ test("Undo in the chat says at once that it works, once is enough, and what stay
   await until(() => S.toast?.undo, "the way back"); assert.match(S.toast.text, /a\.py/); S.toast.undo(); await until(() => n("changes.redo"), "it goes back"); assert.deepEqual(says.findLast(([k]) => k === "changes.redo")[1], { id: "c1", item: "f1" }); d.end();
 });
 
+test("the question of an Undo goes when the same was undone in Changes meanwhile", async () => {
+  up({ ...open(chat([did])), "changes.undo": () => ({ ok: false, why: "ask", t: "You changed a.py.", paths: ["r/a.py"] }) }); await wait(30); const at = shallowRef(chat([did])), d = draw({ render: () => h(Items, { c: at.value }) }, {}); btn(d, "Undo").click(); await until(() => btn(d, "Undo anyway"), "it asks");
+  at.value = chat([{ ...did }]); await nextTick(); assert.ok(btn(d, "Undo anyway"), "nothing is different"); at.value = chat([{ ...did, undone: true }]); await nextTick(); await nextTick(); assert.ok(!btn(d, "Undo anyway")); assert.ok(btn(d, "Redo")); d.end();
+});
+
 test("the way back of an Undo stays the one of its chat, when he has gone to another chat by then", async () => {
   up({ ...open(chat([did])), "changes.undo": () => ({ files: ["r/b.py"], left: [{ path: "r/a.py", t: "Line 4 of a.py stays: you changed it since." }] }) }); await wait(30); const at = shallowRef(S.open.c1), d = draw({ render: () => h(Items, { c: at.value }) }, {}); S.toast = null; btn(d, "Undo").click(); await until(() => S.toast?.undo, "the way back");
   at.value = chat([{ ...did, id: "f9" }], { id: "c2" }); await nextTick(); S.toast.undo(); await wait(10); assert.deepEqual(says.findLast(([k]) => k === "changes.redo")[1], { id: "c1", item: "f1" }); d.end();
@@ -42,4 +47,33 @@ test("the host starts again under a commit: he reads whether it was made, never 
 });
 test("the plan of a commit is asked for again when the host starts again under it", async () => {
   up({ ...open(chat([did])), "commit.plan": () => null }); await wait(40); V.form = {}; V.busy = {}; const d = draw(Commit, { c: S.open.c1, sending: false }); await wait(20); up({ ...open(chat([did])), "commit.plan": () => plan }); await until(() => btn(d, "Commit"), "the plan"); assert.doesNotMatch(d.el.textContent, /starting again/); d.end();
+});
+
+test("the commit page says that it looks when the plan takes longer than a moment", async () => {
+  let go; up({ ...open(chat([did])), "commit.plan": () => new Promise((r) => { go = r; }) }); await wait(40); V.form = {}; V.busy = {}; V.commit = "c1"; const d = draw(Commit, { c: S.open.c1, sending: false }); await wait(100); assert.doesNotMatch(d.el.textContent, /Looking/); await until(() => /Looking at the repositories/.test(d.el.textContent), "it says so"); assert.ok(btn(d, "Cancel")); go(plan); await until(() => btn(d, "Commit"), "the page"); assert.doesNotMatch(d.el.textContent, /Looking/); d.end(); V.commit = "";
+});
+
+test("nothing chosen: the button is off and a line says why; a name Git doesn't allow is said, and he can try again", async () => {
+  const two = { ...plan, repos: [plan.repos[0], { ...plan.repos[0], repo: "q" }] }; up({ ...open(chat([did])), "commit.plan": () => two, "commit.run": () => ({ ok: false, why: "branch", t: "Git doesn’t allow this name for a branch." }) }); await wait(40); V.form = {}; V.busy = {}; V.commit = "c1"; const d = draw({ render: () => h(Commit, { c: S.open.c1, sending: !!V.busy.c1 }) }, {}), off = () => ![undefined, "false"].includes(btn(d, "Commit").attrs.disabled); await until(() => btn(d, "Commit"), "the page"); assert.ok(!off());
+  const boxes = () => d.el.all("button").filter((b) => b.attrs.role === "checkbox"); boxes()[0].click(); await nextTick(); assert.ok(!off()); boxes()[1].click(); await nextTick(); assert.ok(off()); assert.match(d.el.textContent, /No repository is chosen\./); boxes()[0].click(); await nextTick(); assert.doesNotMatch(d.el.textContent, /No repository/); btn(d, "Commit").click(); await until(() => /Git doesn’t allow/.test(d.el.textContent), "it says so"); assert.ok(!off()); d.end(); V.commit = "";
+});
+test("a commit straight to main never offers a pull request from main into main", async () => {
+  const p = { ...plan, what: "pr", repos: [{ ...plan.repos[0], base: "main", pr: true, remote: true }] }; up({ ...open(chat([did])), "commit.plan": () => p }); await wait(40); S.prefs.commit = ""; V.form = {}; V.busy = {}; V.commit = "c1"; const d = draw(Commit, { c: S.open.c1, sending: false }); await until(() => btn(d, "Commit and open a pull request"), "the page"); V.form.c1.branch = "main"; await nextTick(); assert.ok(btn(d, "Commit and push")); assert.doesNotMatch(d.el.textContent, /Pull request into/); d.end(); V.commit = "";
+});
+test("without gh the menu of Commit says what a pull request needs, and doesn't offer it", async () => {
+  up({ ...open(chat([did])), "commit.plan": () => ({ ...plan, what: "push", repos: [{ ...plan.repos[0], remote: true, need: "Needs GitHub’s gh, signed in: gh auth login" }] }) }); await wait(40); S.prefs.commit = ""; V.form = {}; V.busy = {}; V.commit = "c1"; const d = draw(Commit, { c: S.open.c1, sending: false }); await until(() => btn(d, "Commit and push"), "the page"); S.menu = "chg-how"; await nextTick(); const x = d.el.all("button").find((b) => /^Commit and open pull requests/.test(b.textContent)); assert.match(x.textContent, /gh auth login/); assert.ok(![undefined, "false"].includes(x.attrs.disabled)); S.menu = null; d.end(); V.commit = "";
+});
+
+test("what he wrote on the commit page goes to the host with its chat, comes back after a start, and is gone once it is committed", async () => {
+  const sets = () => says.filter(([k, a]) => k === "chat.set" && a.set.commit).map(([, a]) => a.set.commit), kept = { msg: { r: "fix: my own words\n\nBecause." }, branch: "fix/mine" };
+  up({ ...open(chat([did])), "commit.plan": () => plan }); await wait(40); V.form = {}; V.busy = {}; says.length = 0; let d = draw(Commit, { c: S.open.c1, sending: false }); await until(() => d.el.all("button").some((b) => b.attrs.title === "Change the message"), "the plan is there"); await wait(350); assert.deepEqual(sets(), [], "only looked at: nothing to keep");
+  V.form.c1.msg.r = kept.msg.r; V.form.c1.branch = kept.branch; await until(() => sets().length, "it is kept"); assert.deepEqual(sets(), [kept]); d.end();
+  up({ ...open(chat([did], { commit: kept })), "commit.plan": () => plan, "commit.run": () => ({ item: "x" }) }); await until(() => S.open.c1?.commit, "read anew"); V.form = {}; V.busy = {}; d = draw(Commit, { c: S.open.c1, sending: false }); await until(() => /fix: my own words/.test(d.el.textContent), "his words are back"); assert.equal(V.form.c1.branch, "fix/mine");
+  says.length = 0; const b = d.el.all("button").find((b) => /^Commit/.test(b.textContent.trim())); b.click(); await until(() => says.some(([k]) => k === "commit.run"), "it goes"); assert.equal(says.find(([k]) => k === "commit.run")[1].msgs.r, kept.msg.r); await until(() => !V.form.c1 || !V.form.c1.msg.r, "it is over"); assert.ok(!S.open.c1.commit); assert.deepEqual(sets().at(-1), {}); d.end();
+});
+test("hundreds of files: the first are there while the others are read, without a commit, an undo or a sum; then all of them", async () => {
+  const file = (i, o = {}) => ({ path: `r/f${i}.py`, add: 1, rem: 1, also: [], viewed: false, undone: false, v: "v" + i, ...o }), asked = []; let more; Object.assign(V, { id: "", files: [], ready: false, part: 0 });
+  up({ ...open(chat([did])), "changes.of": (a) => { asked.push(!!a.soon); return asked.length === 1 ? { files: [file(0), file(1)], mine: [], part: 3 } : new Promise((r) => { more = () => r({ files: [file(0), file(1), file(2, { his: true })], mine: [] }); }); }, "changes.diff": () => ({ path: "", before: "a\n", after: "b\n", isNew: false, gone: false, binary: false }) }); await wait(30); S.page = "code";
+  const d = draw(Changes, { chat: S.open.c1 }), shown = () => d.el.all(".fname").map(words); await until(() => shown().length, "the first files"); assert.ok(d.el.textContent.includes("2 of 3 files read")); assert.ok(!d.el.textContent.includes("Reading the changes")); assert.equal(btn(d, "Undo").attrs.disabled, "true"); assert.ok(!d.el.all("button").some((b) => /^Commit/.test(words(b)))); assert.ok(!d.el.textContent.includes("Look first"));
+  await until(() => more, "it asks for the others"); more(); await until(() => d.el.all("button").some((b) => /^Commit 3 files/.test(words(b))), "all are here"); assert.notEqual(btn(d, "Undo").attrs.disabled, "true"); assert.ok(d.el.textContent.includes("Look first")); assert.ok(!d.el.textContent.includes("files read")); assert.deepEqual(asked, [true, true]); d.end?.(); S.page = "chat";
 });

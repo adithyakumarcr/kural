@@ -76,4 +76,6 @@ class Pool {
     });
   }
 }
-module.exports = { Pool };
+/** Claude Code tries again ten times, for minutes and in silence. Whoever waits in front of a small box is told after some seconds. m: its api_retry */
+const given = (m) => (m.error_status == null ? m.attempt > 2 && "offline" : m.attempt > 4 && "busy");
+module.exports = { Pool, given };

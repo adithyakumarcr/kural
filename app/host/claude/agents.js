@@ -21,7 +21,7 @@ const took = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `
 const given = (spec) => { const p = fileKey(spec.replace(/[\\/]+$/, "")); if (!/[*?]/.test(spec)) return (f) => (f === p ? 2 : f.startsWith(p + path.sep) ? 1 : 0); const re = new RegExp(`^${same(spec).replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*(\/|\\\\)?/g, "\0").replace(/\*/g, "[^/\\\\]*").replace(/\?/g, "[^/\\\\]").replace(/\0/g, ".*")}$`); return (f) => (re.test(f) ? 1 : 0); };
 
 class Team {
-  constructor(chat) { this.k = chat; this.E = chat.E; this.yes = []; this.waits = new Set(); this.owns = new Map(); this.path = new Map() /* key -> as it is written: Macs and Windows say a name with capitals */; this.late = new Map(); this.where = new Map(); this.plans = []; /* [{id, f, is: given()}] the files each was given */ this.halting = 0; }
+  constructor(chat) { this.k = chat; this.E = chat.E; this.yes = []; this.waits = new Set(); this.owns = new Map(); this.last = new Map() /* key -> {id, at}: who changed it last, and when */; this.path = new Map() /* key -> as it is written: Macs and Windows say a name with capitals */; this.late = new Map(); this.where = new Map(); this.plans = []; /* [{id, f, is: given()}] the files each was given */ this.halting = 0; }
   get ctx() { return this.k.ctx; }
 
   // ---------- the item: one line for each
@@ -147,7 +147,7 @@ class Team {
   }
   /** One is over: when it was the last, or he waits for the next one, the one who leads goes on. */
   settle() {
-    if (this.halting) return; if (this.live().length) { this.sub(); if (this.untold().length) for (const w of [...this.waits]) if (w.next) w("done"); return; } this.owns.clear(); this.plans = []; for (const w of [...this.waits]) w("done"); const k = this.k, t = k.turn; if (t?.parked && !t.ended && !k.halting) this.wake(t);
+    if (this.halting) return; if (this.live().length) { this.sub(); if (this.untold().length) for (const w of [...this.waits]) if (w.next) w("done"); return; } this.owns.clear(); this.last.clear(); this.plans = []; for (const w of [...this.waits]) w("done"); const k = this.k, t = k.turn; if (t?.parked && !t.ended && !k.halting) this.wake(t);
   }
   /** The program of the leading chat ended its reply. true: the answer isn't over yet. */
   park(t) { if (this.live().length) { t.parked = true; this.sub(); return true; } if (!this.untold().length) return false; this.wake(t); return true; }
@@ -200,7 +200,10 @@ class Team {
   /** From now on it is its own, and what was said about it when it was taken counts no more. */
   got(x, f, file) { if (!this.owns.has(f)) { this.owns.set(f, x.id); this.path.set(f, real(file)); } if (x.refused?.size) { const name = `${x.named(x.where(file))} (`; for (const t of x.refused) if (t.startsWith(name)) x.refused.delete(t); } }
   /** After a command: what it changed is its own now; what was somebody else's is said in the report. */
-  trod(x, paths = []) { if (!this.live().length) return; for (const p of paths) { const abs = x.abs(p); if (!abs) continue; const f = fileKey(abs), o = this.whose(f); if (!o || o === x.id) this.got(x, f, abs); else x.trod?.add(p); } }
+  trod(x, paths = []) { if (!this.live().length) return; for (const p of paths) { const abs = x.abs(p); if (!abs) continue; const f = fileKey(abs), o = this.whose(f); this.did(x, [abs]); if (!o || o === x.id) this.got(x, f, abs); else x.trod?.add(p); } }
+  did(x, paths) { if (this.live().length) for (const p of paths) this.last.set(fileKey(p), { id: x.id, at: Date.now() }); }
+  /** Who changed one of these files after a card of x was made: "the agent “Tests”". "": nobody of them. */
+  by(x, paths, since) { for (const p of paths) { const o = this.last.get(fileKey(p)); if (o && o.id !== x.id && o.at >= since) return o.id === this.k.id ? "the chat that leads it" : `the agent “${this.row(o.id)?.t || "of before"}”`; } return ""; }
   /** A file tool that failed takes nothing: what was free before it (free) is free again. */
   free(paths) { return paths.map(fileKey).filter((f) => !this.owns.has(f)); }
   leave(x, keys = []) { for (const f of keys) if (this.owns.get(f) === x.id) this.owns.delete(f); }
@@ -215,7 +218,7 @@ class Team {
   /** All of them, or one. What they did stays. */
   async stop(id) { const l = this.live().filter((r) => !id || r.chat === id); for (const r of l) { const a = this.chatOf(r); if (r.state === "wait") { if (a) { a.set({ sub: "Stopped", agent: { ...a.c.agent, told: false, again: true } }); } this.change(r.chat, { state: "stopped", now: "", t0: 0, why: this.why || undefined }); } } await Promise.all(l.filter((r) => r.state !== "wait").map((r) => this.chatOf(r)?.stop())); this.settle(); }
   /** The answer of the leading chat ends: nobody works on. why: said on their lines when it wasn't he. */
-  async halt(why = "") { this.yes = []; for (const w of [...this.waits]) w("halt"); if (!this.live().length) { this.owns.clear(); this.plans = []; return; } this.halting++; this.why = why; try { await this.stop(); } finally { this.halting--; this.why = ""; this.owns.clear(); this.plans = []; for (const i of [...this.late.keys()]) this.show(i); } this.E.pump(); }
+  async halt(why = "") { this.yes = []; for (const w of [...this.waits]) w("halt"); if (!this.live().length) { this.owns.clear(); this.last.clear(); this.plans = []; return; } this.halting++; this.why = why; try { await this.stop(); } finally { this.halting--; this.why = ""; this.owns.clear(); this.last.clear(); this.plans = []; for (const i of [...this.late.keys()]) this.show(i); } this.E.pump(); }
   close() { this.yes = []; for (const w of [...this.waits]) w("halt"); for (const l of this.late.values()) clearTimeout(l.t); }
   /** The mode, a yes or a grant of the leading chat changed: it counts for them at once. */
   follow() { for (const r of this.live()) { const a = this.chatOf(r); if (!a) continue; a.set({ mode: this.mode(a) }); if (a.turn) a.again(); } }

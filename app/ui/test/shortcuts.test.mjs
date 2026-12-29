@@ -24,3 +24,16 @@ test("an emptied box forgets what a name was filled in with, and that it was the
   const kept = [{ k: "file", t: "a.py", in: true }, { k: "file", t: "b.py" }], l = [{ ...chipOf(list[0]), data: "Summarise a.py for Eva" }, { k: "skill", t: "usr", in: true }, ...kept];
   assert.deepEqual(anew(l), kept); assert.equal(anew(kept), kept); assert.equal(withTyped("/sum", anew(l), list).find((c) => c.k === "shortcut").data, list[0].text);
 });
+test("the form: what he had begun is there again, also only a name; closed, the keyboard is back where it was", async () => {
+  const { page } = await import("./page.mjs"), { Dialogs, ShortcutForm, S, draw, nextTick } = await page("views/Dialogs.vue", "views/ShortcutForm.vue"), names = (f) => f.el.all("input")[0];
+  const a = draw(ShortcutForm, { d: {} }); names(a).fire("input", { target: { value: "PRüf Summ" } }); a.end(); const b = draw(ShortcutForm, { d: {} }); assert.equal(names(b).value ?? names(b).attrs.value, "pruf-summ"); b.end();
+  const button = document.createElement("button"), d = draw(Dialogs, {}); S.page = "settings"; button.focus(); S.dialog = { name: "shortcut" }; await nextTick(); await nextTick(); document.activeElement = document.body; S.dialog = null; await nextTick(); await nextTick(); assert.equal(document.activeElement, button); d.end();
+});
+test("a message (Saved, Undo) never lies over the lists of / and @: they stand in the same place", async () => {
+  const { readFileSync } = await import("node:fs"), src = (n) => readFileSync(new URL(`../src/core/${n}.vue`, import.meta.url), "utf8"); assert.ok(src("Composer").includes(".box:has(.pop:not(.down))>.toast{visibility:hidden}"));
+  for (const n of ["SlashList", "AtList", "ShortcutCard"]) assert.match(src(n), /class="menu[^"]* pop\b[^"]*" :class="\{ down/, n);
+});
+test("the card of a shortcut that is closed again before it stood breaks nothing", async () => {
+  const { page } = await import("./page.mjs"), { ShortcutCard, S, draw } = await page("core/ShortcutCard.vue"), bad = [], seen = (e) => bad.push(String(e)); S.shortcuts = { list: [] };
+  process.on("unhandledRejection", seen); draw(ShortcutCard, { chip: { k: "shortcut", t: "sum", data: "Sum {file}", fill: true } }).end(); await new Promise((r) => setTimeout(r, 30)); process.off("unhandledRejection", seen); assert.deepEqual(bad, []);
+});

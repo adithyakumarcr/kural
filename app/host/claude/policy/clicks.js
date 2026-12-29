@@ -81,10 +81,11 @@ const PUBLISH_IN_COMPOSER = [
 // Asks first in Agent mode: hard to undo, or it sends a form somewhere.
 const COMMIT = [
   "submit", "submit form", "submit answers", "submit quiz", "confirm", "pay", "pay now", "buy", "buy now", "purchase", "order", "place order",
+  "place your order", "complete purchase", "complete your purchase", "complete order", "complete your order", "complete payment", "complete booking", "make payment", "make a payment", "submit payment", "withdraw", "cancel order", "close account", "erase",
   "checkout", "check out", "donate", "subscribe", "unsubscribe", "delete", "delete account", "remove", "discard", "sign out", "log out",
   "logout", "deactivate", "transfer", "book", "book now", "reserve", "accept", "accept all", "agree", "i agree", "sign up", "register", "enroll",
   "cancel subscription",
-  "einreichen", "bestätigen", "bezahlen", "kaufen", "jetzt kaufen", "bestellen", "zahlungspflichtig bestellen", "löschen", "entfernen",
+  "einreichen", "bestätigen", "bezahlen", "kaufen", "jetzt kaufen", "bestellen", "zahlungspflichtig bestellen", "kostenpflichtig bestellen", "kostenpflichtig buchen", "buchen", "löschen", "entfernen",
   "verwerfen", "abmelden", "abonnieren", "registrieren", "zustimmen", "akzeptieren", "alle akzeptieren",
   "soumettre", "valider", "confirmer", "payer", "acheter", "commander", "supprimer", "abandonner", "se déconnecter", "s'abonner", "accepter",
   "confirmar", "pagar", "comprar", "eliminar", "borrar", "descartar", "cerrar sesión", "suscribirse", "aceptar",
@@ -150,6 +151,13 @@ function later(label, composer) {
   const w = label.split(" "); for (let i = 1; i < w.length && i <= 4 && LEAD.has(w[i - 1]); i++) { const rest = w.slice(i).join(" "), v = LISTS.publish.find((p) => (p.length > 3 || CJK.test(p)) && startsWith(rest, p)) || (composer && !/^(create|submit|update|save|make)$/.test(w[i - 1]) && match(rest, LISTS.composer)); if (v) return v; }
   if (label.length <= 14 && CJK.test(label) && !UNDOES.test(label)) return LISTS.publish.find((p) => CJK.test(p) && label.endsWith(p)) || ""; return "";
 }
+// "Pay 40 EUR", "Pay with card", "40 € bezahlen", "Jetzt kaufen", "Yes, delete it", "Confirm and pay": an amount, and words that only lead up to it, change nothing about what the button does
+const BRIEF = ["pay", "buy"], MONEY = /(?<![\p{L}\p{M}\p{N}])(?:\d[\d ]*|eur|euros?|usd|dollars?|gbp|pounds?|chf|franken|inr|rupees?|jpy|yen|cny|sek|nok|dkk|pln|czk|cad|aud|brl)(?![\p{L}\p{M}\p{N}])/gu;
+const UPTO = new Set("and und et y e en i ve och og to zu then now yes oui sí sim sì tak evet да ok okay ja please bitte click tap press slide swipe hold continue proceed confirm bestätigen confirmer confirmar conferma save finish review jetzt ahora agora maintenant ora permanently endgültig definitively finally securely quick quickly instant i want agree accept submit".split(" "));
+function commits(label) {
+  const w = label.replace(MONEY, " ").replace(/\s+/g, " ").trim().split(" "); let first = null;
+  for (let i = 0; i < w.length && i <= 5; i++) { if (i && !UPTO.has(w[i - 1])) break; const rest = w.slice(i).join(" "), v = LISTS.commit.find((p) => startsWith(rest, p) || (BRIEF.includes(p) && rest.startsWith(`${p} `))); if (v && !light(v)) return v; first ||= v; } return first;
+}
 /** "Publish draft" publishes one, "Publish as draft" doesn't. ("Share draft" is one of 1.x's drafts.) */
 const outOfDraft = (label) => { const p = match(label, LISTS.publish), rest = p && label.slice(p.length).trim().replace(new RegExp(`^${RIGHT}`, "u"), ""); return !!p && ((p !== "share" && LISTS.draft.some((d) => startsWith(rest, d) || rest === `${d}s`)) || (CJK.test(p) && LISTS.draft.some((d) => rest === d))) ? p : later(label, false); };
 /** A sign alone that sends, or that likes something. */
@@ -181,7 +189,7 @@ function classifyLabel(text, { composer = false } = {}) {
   if (w) return { kind: "publish", word: w, react: true };
   w = match(label, LISTS.composer);
   if (w) return composer ? { kind: "publish", word: w } : { kind: "normal", word: w, ifComposer: true };
-  w = match(label, LISTS.commit);
+  w = commits(label);
   if (w) return { kind: "commit", word: w };
   return { kind: "normal" };
 }
@@ -292,7 +300,7 @@ const isSearchLabel = (text) => hasWord(text, WORDS.search), isMessageLabel = (t
 
 // ---------- which of the "commit" words only send a form or throw a text away. All others (pay, delete, accept, sign out) are asked about in the person's own app, too
 const LIGHT = new Set(["submit", "submit form", "submit answers", "submit quiz", "confirm", "discard", "sign up", "register", "enroll", "enter", "leave", "einreichen", "bestätigen", "verwerfen", "registrieren", "soumettre", "valider", "confirmer", "abandonner", "confirmar", "descartar", "conferma", "scarta", "indienen", "bevestigen",
-  "prześlij", "potwierdź", "odrzuć", "подтвердить", "提出", "破棄", "提交", "确认", "放弃", "제출", "जमा करें", "सबमिट करें", "पुष्टि करें", "சமர்ப்பி", "உறுதிப்படுத்து", "konfirmasi", "تأكيد"].map(norm)), light = (word) => LIGHT.has(norm(word)), GRAVE = LISTS.commit.filter((w) => !LIGHT.has(w) && (w.length > 3 || CJK.test(w)));
+  "prześlij", "potwierdź", "odrzuć", "подтвердить", "提出", "破棄", "提交", "确认", "放弃", "제출", "जमा करें", "सबमिट करें", "पुष्टि करें", "சமர்ப்பி", "உறுதிப்படுத்து", "konfirmasi", "تأكيد"].map(norm)), light = (word) => LIGHT.has(norm(word)), GRAVE = LISTS.commit.filter((w) => !LIGHT.has(w) && (w.length > 3 || BRIEF.includes(w) || CJK.test(w)));
 /** A word of paying, deleting, accepting or signing out anywhere in a sentence (a page's own question), or "". */
 const grave = (text) => { const t = norm(text); return GRAVE.find((w) => contains(t, w)) || ""; };
 

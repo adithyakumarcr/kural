@@ -13,13 +13,17 @@ async function gather(reader, named, usual) {
   for (const x of list(named)) if (typeof x === "string") { if (/\.json$/i.test(x) && !/^https?:/i.test(x)) await read(rel(x)); else out.other.push(x); } else if (x && typeof x === "object") out.had.push(x);
   for (const f of usual) if (has.has(f) || behind(f)) await read(f); return out;
 }
+/** Which steps or starts it is for, as Claude Code writes it ("Edit|Write", "mcp__github__.*", "startup"), in plain words. What Kural doesn't know stays as it is. */
+const STEP = { Edit: "it changes a file", Write: "it changes a file", MultiEdit: "it changes a file", NotebookEdit: "it changes a file", Read: "it reads a file", Glob: "it looks for files", Grep: "it searches in files", LS: "it looks for files", Bash: "it runs a command", PowerShell: "it runs a command", BashOutput: "it reads what a command says", WebFetch: "it opens a web page", WebSearch: "it searches the web", Task: "it starts an agent", Agent: "it starts an agent", Skill: "it uses a skill", TodoWrite: "it writes its to-do list", ExitPlanMode: "its plan is ready",
+  startup: "a chat is new", resume: "a chat goes on", clear: "a chat was emptied", compact: "a chat was shortened", manual: "you ask for it", auto: "it happens by itself", permission_prompt: "it asks you for something", idle_prompt: "it waits for you" };
+const only = (l) => { const said = [...new Set(l.flatMap((m) => m.replace(/^\^?\(?|\)?\$?$/g, "").split("|")).map((x) => { x = x.trim(); const c = /^mcp__(.*)$/.exec(x), n = c && c[1].replace(/__.*$/, "").replace(/[.*+?()[\]\\]+/g, ""); return Object.hasOwn(STEP, x) ? STEP[x] : c ? (n ? `it uses the connector ${n}` : "it uses a connector") : `“${x}” is used`; }))]; return `Only when ${said.length > 1 ? `${said.slice(0, -1).join(", ")} or ${said.at(-1)}` : said[0]}`; };
 const WHAT = { prompt: "a question to the AI", agent: "an agent" };
 function hooks(h, from = "") {
   const map = obj(h.hooks) ? h.hooks : h.modules ? {} : h, rows = [];
   for (const [event, groups] of Object.entries(map)) {
     if (!Array.isArray(groups)) continue; const runs = [], when = [];
     for (const g of groups) { if (!obj(g)) continue; if (typeof g.matcher === "string" && g.matcher && g.matcher !== "*") when.push(show(g.matcher, 120)); for (const x of list(g.hooks)) if (obj(x)) runs.push(x.command ? show([x.command, ...list(x.args).filter((a) => typeof a === "string")].join(" ")) : x.url ? show(x.url) : WHAT[x.type] || show(x.type || "something Kural doesn’t know", 60)); }
-    if (runs.length) rows.push({ name: show(event, 60), about: [when.length && `For ${[...new Set(when)].join(", ")}`, from].filter(Boolean).join(". "), detail: [...new Set(runs)].join("\n") });
+    if (runs.length) rows.push({ name: show(event, 60), about: [when.length && when.length === groups.filter(obj).length && only(when), from].filter(Boolean).join(". "), detail: [...new Set(runs)].join("\n") });
   }
   for (const m of list(h.modules)) rows.push({ name: "", about: "A program that sees every step and can change it", detail: show(typeof m === "string" ? m : JSON.stringify(m)) }); return rows;
 }
@@ -46,4 +50,4 @@ async function runs(reader, mans, texts = new Map(), lost = []) {
     ["Programs", bin.length ? [{ name: "", about: "The AI’s commands can call them by name", detail: bin.slice(0, 40).join("\n") + (bin.length > 40 ? `\nand ${bin.length - 40} more` : "") }] : []],
   ].filter(([, items]) => items.length).map(([kind, items]) => ({ kind, runs: true, items }));
 }
-module.exports = { runs, show };
+module.exports = { runs, show, only };

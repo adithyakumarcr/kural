@@ -8,7 +8,7 @@ function begin(d) { Object.assign(f, blank(), d ? { of: d.id, name: d.name, host
 const end = () => { Object.assign(f, blank()); form.value = false; };
 const ask = async (busy, name, args) => { f.busy = busy; f.err = ""; const r = await A.call(name, args); f.busy = ""; if (!r.ok) f.err = r.t || "That didn’t work."; return r; };
 const place = () => { const m = /^([^@\s]+)@(.+)$/.exec(f.host.trim()); if (m) { f.host = m[2]; f.user ||= m[1]; } };      // "pi@192.168.1.20" typed as the address
-async function look() { place(); if (!f.user.trim()) { f.err = "Give the name of the user there."; return into("[name=user]"); } const r = await ask("Looking for it", "device.look", { host: f.host.trim(), port: +f.port || 22 }); if (r.ok && form.value) { f.print = r.print; into(".yes"); } }
+async function look() { place(); if (!f.user.trim()) { f.err = "Give the name of the user there."; return into("[name=user]"); } const r = await ask("Looking for it", "device.look", { host: f.host.trim(), port: +f.port || 22, ...(f.of ? {} : { name: f.name.trim() }) }); if (r.ok && form.value) { f.print = r.print; into(".yes"); } else if (/with the name/.test(r.t)) into("[name=name]"); }
 async function connect() {
   const pw = f.password, r = f.of ? await ask("Connecting", "device.setUp", { id: f.of, password: pw, print: f.print }) : await ask("Connecting", "device.add", { name: f.name.trim(), host: f.host.trim(), port: +f.port || 22, user: f.user.trim(), ...(pw ? { password: pw } : {}), print: f.print, moves: f.moves });
   if (r.ok) return end(); f.print = ""; f.password = ""; into(/name/.test(r.t) && !/user name/.test(r.t) ? "[name=name]" : "[name=password]");
@@ -26,8 +26,8 @@ watch(() => S.addComputer, (on) => { if (on) { S.addComputer = false; begin(S.de
   <section ref="root" class="grp">
     <p v-if="!S.devices.length && !form" class="s2 lead">A robot’s board, a Raspberry Pi, a PC in the lab: open a terminal or the desktop there, and let a chat work on it over SSH.</p>
     <div v-for="d in S.devices" :key="d.id" class="set pc"><span class="dt"><input v-if="naming === d.id" v-model="name" class="field rn" maxlength="40" :aria-label="'New name of ' + d.name" @keydown.enter="named(d)" @keydown.esc.stop.prevent="naming = ''" @blur="named(d)" /><span v-else class="n1"><span class="ell">{{ d.name }}</span><span v-if="d.moves" class="tag mv" title="Every command waits until you hold a key">can move</span></span>
-        <small class="ell" :title="d.t || at(d)">{{ at(d) }}<template v-if="WORDS[d.state]"> · <span :class="{ no: d.state === 'changed' || d.state === 'off' }">{{ WORDS[d.state] }}</span></template></small></span>
-      <span class="end"><button v-if="d.state === 'setup'" class="btn" @click="begin(d)">Set up</button><template v-else><button class="btn" :aria-label="'Terminal on ' + d.name" @click="terminal(d)">Terminal</button><button class="btn" :aria-label="'Desktop of ' + d.name" @click="desktop(d)">Desktop</button></template>
+        <small class="ell" :title="d.t || at(d)">{{ at(d) }}<template v-if="WORDS[d.state]"> · <span :class="{ no: d.state === 'changed' || d.state === 'off' }">{{ WORDS[d.state] }}</span></template></small><small v-if="d.state === 'changed'" class="why">Its fingerprint is not the one you accepted, so nothing was sent. If you installed it new, set it up again and look at the new one.</small></span>
+      <span class="end"><button v-if="d.state === 'setup'" class="btn" @click="begin(d)">Set up</button><button v-else-if="d.state === 'changed'" class="btn" @click="forget(d)">Set up again...</button><template v-else><button class="btn" :aria-label="'Terminal on ' + d.name" @click="terminal(d)">Terminal</button><button class="btn" :aria-label="'Desktop of ' + d.name" @click="desktop(d)">Desktop</button></template>
         <Menu :name="'pc-' + d.id" :title="'More for ' + d.name" right :width="220" cls="ib" :items="more(d)"><Ic n="more" /></Menu></span></div>
     <form v-if="form" class="add" :class="{ first: !S.devices.length }" @submit.prevent="f.print ? connect() : look()"><h2 class="h2">{{ f.of ? `Set up ${f.name} again` : "Add a computer" }}</h2>
       <template v-if="!f.print"><template v-if="!f.of"><label><span>Name</span><input v-model="f.name" name="name" class="field" maxlength="40" placeholder="cell-robot" autocomplete="off" spellcheck="false" /></label>
@@ -43,7 +43,7 @@ watch(() => S.addComputer, (on) => { if (on) { S.addComputer = false; begin(S.de
   </section>
 </template>
 <style scoped>
-.lead{margin:0 0 16px;max-width:60ch}.dt{min-width:0;flex:1;display:grid}.dt small{color:var(--t3)}.no{color:var(--wait)}.rn{width:200px;max-width:100%}.pc{gap:12px}.mv{color:var(--wait)}
+.lead{margin:0 0 16px;max-width:60ch}.dt{min-width:0;flex:1;display:grid}.dt small{color:var(--t3)}.no{color:var(--wait)}.rn{width:200px;max-width:100%}.pc{gap:12px}.pc:has(.why){height:auto;padding:8px 0}.dt .why{max-width:60ch;line-height:16px}.mv{color:var(--wait)}
 .new{margin-top:16px}.add{display:grid;gap:10px;margin-top:24px;max-width:560px}.add.first{margin-top:0}.add .h2{margin:0 0 4px}.add p{margin:0}
 .add label,.ln{display:grid;grid-template-columns:148px minmax(0,1fr);align-items:start;line-height:28px}.add .field{width:100%}.add .pt{width:88px}.pw{display:grid;gap:4px;justify-items:start}.pw small{line-height:16px}.ln .sw{margin:6px 0}
 .pr{font-size:13px;overflow-wrap:anywhere;user-select:text}.pr+p .mono{overflow-wrap:anywhere;user-select:text}.err{color:var(--bad)}.do{display:flex;gap:8px;margin-top:6px}

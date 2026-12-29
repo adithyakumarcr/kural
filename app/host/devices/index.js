@@ -33,7 +33,7 @@ module.exports = (ctx) => {
   const bridge = require("./bridge")(ssh, { find: (id) => { const d = get(id); return d?.auth ? d : null; }, state, log: ctx.log });
   ctx.S.devices = shown();
   const handlers = {
-    "device.look": async ({ host, port }) => { const a = address({ host, port }); if (a.bad) throw no(a.bad); const l = await ssh.look({ ...a, user: a.user || "" }); if (!l.print) throw no(l.t, l.state); return { print: l.print, kind: l.kind }; },
+    "device.look": async ({ host, port, name }) => { if (name !== undefined) free(clean(name)); const a = address({ host, port }); if (a.bad) throw no(a.bad); const l = await ssh.look({ ...a, user: a.user || "" }); if (!l.print) throw no(l.t, l.state); return { print: l.print, kind: l.kind }; },
     "device.add": async ({ name, host, port, user, password, print, moves }) => {
       const a = address({ host, port, user }); if (a.bad || !a.user) throw no(a.bad || "Give the name of the user there."); const n = free(clean(name)), dev = { id: `d-${crypto.randomBytes(6).toString("hex")}`, name: n, host: a.host, port: a.port, user: a.user, moves: moves !== false }, l = await same(dev, print, !!password);
       ssh.pin(dev.id, l.lines); let r; try { r = await enter(dev, password); } catch (e) { ctx.log(`device: ${e.message}`); r = { state: "off", t: e.message }; } if (!r.ok) { ssh.forget(dev); throw no(r.t, r.state); } try { free(n); } catch (e) { ssh.forget(dev); throw e; }      // (the same button twice)

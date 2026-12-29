@@ -11,8 +11,11 @@ import { openFileOf } from "../core/here.js";
 import { MENUS } from "../kit/menus.js";
 
 const PAGES = ["Look", "AI", "Roles", "Skills", "Shortcuts", "Connectors", "Plugins", "Voice", "General"], MOST = 400;
-// not by voice at all: a card for a machine, what says which computers move something, voice mode's own button
+// not by voice at all: a card for a machine, what says which computers move something, voice mode's own button. Nor as something on the screen: the
+// answers of a permission card ("Read", "Open", "Change it"). They go through act.js, which says what it is about and wants a clear yes
 const NOT = '.ro,.vm,[data-voice="no"],[inert],[aria-hidden="true"]', CLICK = 'button,a[href],summary,input[type="checkbox"],input[type="radio"],[role="button"],[role="tab"],[role="option"],[role="switch"],[role="menuitem"],[role="treeitem"]';
+// nothing lies over it: at its top, its middle and its bottom one finds the card itself
+const uncovered = (el, r) => [r.top + 2, (r.top + r.bottom) / 2, r.bottom - 2].every((y) => el.contains(document.elementFromPoint(r.left + 6, y)));
 const words = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 90), seen = (el) => el.isConnected && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
 const name = (el) => words(el.getAttribute("aria-label") || (el.labels?.[0]?.innerText ?? "") || el.innerText || el.title);
 let list = [];
@@ -30,6 +33,10 @@ const box = () => (S.page === "chat" || S.page === "code" ? near.value : null);
 const inChat = () => S.page === "chat" || (S.page === "code" && !S.hid && S.codeTab === "chat"), step = (d) => { if (S.page !== "code") go("chat"); if (!S.projectId || tabs(rowsOf(S.projectId)).length < 2) return { no: "No other chat is open here." }; stepTab(d); };
 /** What has no key of its own (core/keys.js). -> nothing: done, {t}: done, and this is what it was, {no}: why not. */
 const MORE = {
+  /** The changes or the preview beside the chat, only when he says close: a mere "no" leaves them. */
+  side() {
+    if (S.page === "code" && !S.hid && S.codeTab && S.codeTab !== "chat") { const t = S.codeTab === "changes" ? "The changes are closed." : "The preview is closed."; S.codeTab = "chat"; return { t }; }
+    if (S.page !== "chat" || !S.right) return { no: "Nothing is open." }; const t = S.right === "changes" ? "The changes are closed." : "The preview is closed."; S.right = null; S.wide = false; return { t }; },
   /** One step back, as Esc does it: what lies over the page. Nothing there: {no}. */
   shut() {
     if (S.quick && !S.quick.talk) { S.quick = null; return { t: "The search is closed." }; } if (S.menu) { S.menu = null; return { t: "The menu is closed." }; }
@@ -46,8 +53,8 @@ const MORE = {
     const c = chat.value; if (!c?.id) return { no: "Open the chat first whose changes you mean." }; const r = await undoFiles(c, {}); if (r.why === "ask") { review(c.id); return { no: r.t }; } if (r.ok === false) return { no: r.t || "That didn’t work." };
     if (r.left?.length) return { no: leftOf(r) }; if (!r.files?.length) return { no: "Nothing is changed in this chat any more." }; const t = `${r.files.length} ${r.files.length === 1 ? "file is" : "files are"} as before.`; toast(t, () => redoFiles(c, {})); return { t: "The changes are undone." };
   },
-  /** Is the card that waits on the screen, the only one, all of it? */
-  sees() { const l = [...document.querySelectorAll(".asks")].filter(seen), r = l[0]?.getBoundingClientRect(); return l.length === 1 && inChat() && !floats(S.page) && !S.menu && chat.value?.status === "ask" && r.top >= 0 && r.bottom <= innerHeight ? { t: "yes" } : { no: "" }; },
+  /** Is the card that waits on the screen, the only one, all of it? Scrolled away it lies behind the box or the tabs, and still inside the window. */
+  sees() { const l = [...document.querySelectorAll(".asks")].filter(seen), r = l[0]?.getBoundingClientRect(); return l.length === 1 && inChat() && !floats(S.page) && !S.menu && chat.value?.status === "ask" && r.top >= 0 && r.bottom <= innerHeight && uncovered(l[0], r) ? { t: "yes" } : { no: "" }; },
 };
 export const DOES = {
   chat: ({ id }) => { id && S.chats[id] ? openChat(id, "chat") : go("chat"); },

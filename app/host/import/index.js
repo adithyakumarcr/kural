@@ -33,11 +33,11 @@ module.exports = (ctx) => {
   let running = null, ending = false;
 
   async function look() {
-    const o = from(), all = old.chats(o), folders = new Map(), mem = past(); let i = 0, news = 0, lost = 0;
+    const o = from(), all = old.chats(o), folders = new Map(), mem = past(), here = new Set(ctx.chats.all().map((m) => m.id)); let i = 0, news = 0, lost = 0;
     for (const c of all) {
       const m = old.json(c.meta) || old.json(c.file); if (!(++i % 20)) await breathe();
       const dir = old.foldersOf(m?.workspace)[0] || "", f = folders.get(dir) || { dir, name: dir ? called(m.workspace.name) || path.basename(dir) : "chats without a folder", chats: 0, fresh: 0 };
-      const was = known(mem, c), bad = mem.bad[c.id] && mem.bad[c.id] === old.sign(c.file) && (was || !old.opens(c.file));      // once he may read it, it is offered again
+      const was = known(mem, c) || (mem.chats[c.id] && !here.has(mem.chats[c.id].id)) /* he deleted it in 2.0: it stays deleted, whatever 1.3 has since */, bad = mem.bad[c.id] && mem.bad[c.id] === old.sign(c.file) && (was || !old.opens(c.file));      // once he may read it, it is offered again
       f.chats++; if (bad) lost++; else if (!was) { news++; f.fresh++; } folders.set(dir, f);
     }
     const db = old.database(o, tmp), mine = db.get("kural.kural") || {}, exts = old.extensions(o).filter((x) => !old.offs(db).has(x.id.toLowerCase()));

@@ -6,6 +6,10 @@ export const SIGNS = ["person", "telescope", "search", "eye", "law", "mortar", "
 const lines = computed(() => (S.look.mode, roleLines(A.theme()))); export const colorOf = (n) => lines.value[(n || 1) - 1] || lines.value[0];
 
 export const roleOf = (id) => S.roles.find((r) => r.id === id);
+/** The role of a chat that stands in no list any more. The chat keeps its text. */
+export const away = (id) => S.ready && !!id && !roleOf(id);
+/** What became of it: his own he deleted; one of the project is a file, which may be gone or in a folder that is not there now. */
+export const lostHow = (id, short) => (id.startsWith("p:") ? (short ? "not in the project" : "is not in the project any more") : short ? "deleted" : "was deleted");
 /** Those he can choose in this project: the ready made ones, his own, the project's. */
 export const usable = (pid = S.projectId) => S.roles.filter((r) => !r.hidden && (r.from !== "project" || r.project === pid));
 const face = (r) => ({ id: r.id, name: r.name, sign: r.sign, color: r.color, ...(r.mode ? { mode: r.mode } : {}) });
@@ -38,11 +42,13 @@ export const make = () => { begin(); A.settingsPage("Roles"); };
 // ---------- the one he writes. It stays here when he closes the settings: nothing he wrote is lost
 export const form = reactive({ on: false, id: "", words: "", busy: false, note: "", err: "", was: "", role: null });
 const EMPTY = { name: "", sign: "person", color: 1, does: "", instructions: "", model: "", effort: "", mode: "" };
+const another = (name) => { const has = new Set((S.roles || []).filter((x) => x.from !== "project").map((x) => x.name.toLowerCase())); let n = name; for (let i = 2; has.has(n.toLowerCase()); i++) n = `${name.slice(0, 27)} ${i}`; return n; };      // (a copy can be saved as it stands)
 export const dirty = () => form.on && !!form.role && JSON.stringify(form.role) !== form.was;
 /** r: change this one; with copy a new one that begins like it. Nothing: "What should it do?" */
 export function begin(r, copy) {
-  if (!r && form.on && !form.id) return; Object.assign(form, { on: true, id: r && !copy ? r.id : "", words: "", busy: false, note: "", err: "", role: r ? { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).filter((k) => r[k]).map((k) => [k, r[k]])) } : null }); form.was = r && !copy ? JSON.stringify(form.role) : "";
+  if (!r && form.on && !form.id) return; Object.assign(form, { on: true, id: r && !copy ? r.id : "", words: "", busy: false, note: "", err: "", role: r ? { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).filter((k) => r[k]).map((k) => [k, r[k]])) } : null }); if (r && copy) form.role.name = another(r.name); form.was = r && !copy ? JSON.stringify(form.role) : "";
 }
+watch(() => JSON.stringify(form.role), () => { form.err = ""; });      // he goes on writing: what was missing is old
 export const end = () => Object.assign(form, { on: false, id: "", words: "", role: null, note: "", err: "", busy: false });
 export const byHand = () => { form.role = { ...EMPTY, instructions: form.words.trim() }; form.note = ""; };
 /** He doesn't want to wait for it: his words stay. */

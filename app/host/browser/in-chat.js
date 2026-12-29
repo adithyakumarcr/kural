@@ -119,7 +119,7 @@ class Browse {
   }
   /** This piece of work is over: the AI writes text, or changes files. */
   over(state) {
-    const i = this.it, item = this.item; if (!i) { this.item = ""; this.acts = false; return null; } this.k.put(item, { state: state || (i.why ? "failed" : "done"), t: `${this.acts ? "Used" : "Looked at"} ${W.and(this.names.slice(-2))}`, ms: Date.now() - (this.t0 || Date.now()) }); this.item = ""; this.acts = false; const p = this.fresh === true ? this.pic(undefined, item) : null; this.fresh = null; return p;
+    const i = this.it, item = this.item; if (!i) { this.item = ""; this.acts = false; return null; } this.k.put(item, { state: state || (i.why ? "failed" : "done"), t: `${i.why && !i.pics.length && !this.acts ? "Couldn’t open" /* it never saw one */ : this.acts ? "Used" : "Looked at"} ${W.and(this.names.slice(-2))}`, ms: Date.now() - (this.t0 || Date.now()) }); this.item = ""; this.acts = false; const p = this.fresh === true ? this.pic(undefined, item) : null; this.fresh = null; return p;
   }
   /** The answer ended. The page stays, and is an ordinary page of theirs; ten minutes later it closes when nobody looks at it. An agent's closes with it. */
   end(stopped) {

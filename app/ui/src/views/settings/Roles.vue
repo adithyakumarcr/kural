@@ -18,10 +18,11 @@ const models = computed(() => { const g = groups(); return [{ t: "As the chat", 
 const arrow = (e, l, now, set) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); set(l[(l.indexOf(now) + d + l.length) % l.length]); nextTick(() => e.currentTarget?.querySelector?.("[aria-checked=true]")?.focus()); const g = e.target.parentElement; nextTick(() => g.querySelector("[aria-checked=true]")?.focus()); };
 const key = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); R.write(); } };
 watch(() => !!f.role, (on) => on && f.on && !f.id && into("[name=name]"));
+const once = (e) => { if (e.detail > 1 && e.target.closest(".opn")) { e.stopPropagation(); e.preventDefault(); } };      // the second click of a double click on Save hits the list that came in its place: no other role opens
 const esc = (e) => { if (S.menu || !f.on || R.dirty() || f.words.trim()) return; e.stopPropagation(); e.preventDefault(); R.end(); };
 </script>
 <template>
-  <section ref="root" class="grp" @keydown.esc="esc">
+  <section ref="root" class="grp" @keydown.esc="esc" @click.capture="once">
     <form v-if="f.on && !f.role" class="mk" @submit.prevent="R.write()"><label class="h2" for="role-words">What should it do?</label><textarea id="role-words" v-model="f.words" name="words" class="field big" maxlength="2000" placeholder="A strict examiner who asks me about this code until I really know it" :disabled="f.busy" @keydown="key" />
       <p v-if="f.err" class="err" role="alert">{{ f.err }}</p>
       <div class="do"><button class="btn p" :disabled="f.busy || !f.words.trim()">{{ f.busy ? "Kural is writing" : "Write it for me" }}</button><button type="button" class="btn q" :disabled="f.busy" @click="R.byHand()">I write it myself</button><button type="button" class="btn q" @click="f.busy ? R.halt() : R.end()">{{ f.busy ? "Stop" : "Cancel" }}</button></div></form>
@@ -45,7 +46,7 @@ const esc = (e) => { if (S.menu || !f.on || R.dirty() || f.words.trim()) return;
   </section>
 </template>
 <style scoped>
-.rl:not(:hover,:focus-within) .hid{opacity:0}.opn{display:flex;align-items:center;gap:12px;min-width:0;flex:1}.set .opn>.ci{color:inherit;flex:none;width:16px}.dt{display:grid;min-width:0}.dt small{color:var(--t3)}
+.rl:not(:hover,:focus-within) .hid{opacity:0}.opn{user-select:none;display:flex;align-items:center;gap:12px;min-width:0;flex:1}.set .opn>.ci{color:inherit;flex:none;width:16px}.dt{display:grid;min-width:0}.dt small{color:var(--t3)}
 .mk,.ed{display:grid;gap:12px}.mk .h2{margin:0}.mk textarea{min-height:84px;width:100%}.do{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.ed>.do{position:sticky;bottom:-1px;margin:0;padding:12px 0;background:var(--work)}.err{color:var(--bad);margin:0}.nt{margin:0}
 .ed label,.ln{display:grid;grid-template-columns:132px minmax(0,1fr);align-items:start;line-height:28px}.ed .field{width:100%}.ed .how{min-height:120px;max-height:260px;line-height:20px;field-sizing:content}.rn{display:flex;align-items:center;gap:10px}.rn .field{max-width:280px}.ln :deep(.seg),.ln :deep(.mroot){justify-self:start;margin-left:-8px}.ln :deep(.mroot>.btn){color:var(--t1)}.ln :deep(.mroot .ci){color:var(--t3)}
 .pick{display:grid;gap:4px}.cs,.ss{display:flex;flex-wrap:wrap;gap:2px;margin-left:-6px}.ss .ib.on,.cl.on{background:var(--sel);color:var(--t1)}.cl{width:28px;height:28px;border-radius:6px;display:grid;place-items:center}.cl:hover{background:var(--hov)}.cl i{width:14px;height:14px;border-radius:50%}

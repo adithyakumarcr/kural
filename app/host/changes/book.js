@@ -19,10 +19,11 @@
 //   by    the agent of this chat that did it (claude/agents.js). None: the chat itself
 //   st    wait (a tool runs) | open | undone | done (committed: c)
 // Lines: b begin, rb what stood there is somebody else's now, a finished, x nothing happened, r a whole record (commands), end the
-//   answer is over, mv he renamed a file and its records go along, u/ud undo begun/done, e/ed redo, v viewed, ok we are sure now, c/cd/cx/cb a commit: begun, done, not, taken back (said: his own message, for the next one),
+//   answer is over, mv he renamed a file and its records go along, u/ud undo begun/done, e/ed redo, v viewed, ok we are sure now, c/cd/cx/cb a commit: begun, done, not, taken back (said: his own message, for the next one), cm the same commit has another hash now (pull --rebase),
 //   st the branch the chat stands for in a repository, nm its name comes from the change now, kp places in the editor he has seen, or took back (past)
 const fs = require("fs"), path = require("path"), { again } = require("../core/files");
 const MOVES = new Set(["b", "x", "r", "mv", "ud", "ed"]);      // the lines after which a name has other records or moves than before
+const SEEN = new Set(["v", "kp", "end", "nm"]);      // what only says that he looked, or that an answer is over
 let last = 0; const next = () => (last = Math.max(last + 1, Date.now() * 1000));
 
 function take(k, l) {
@@ -33,26 +34,26 @@ function take(k, l) {
   else if (l.k === "u") k.undos.push({ u: l.n, op: l.op || l.n, files: l.files, ...(l.re ? { re: 1 } : {}), st: "wait" }); else if (l.k === "ud") { const u = k.undos.find((x) => x.u === l.u); u.files = u.files.filter((f) => l.ok.includes(f.p)); u.st = "done"; for (const f of u.files) { set(f.recs, "undone"); k.moves.push({ n: u.u, p: f.p, b: f.from, a: f.to }); } }
   else if (l.k === "e") k.redo = l; else if (l.k === "ed") { for (const q of k.redo.files) if (l.ok.includes(q.p)) { const u = k.undos.find((x) => x.u === q.u), f = u.files.find((x) => x.p === q.p); u.files = u.files.filter((x) => x !== f); set(f.recs, "open"); k.moves.push({ n: k.redo.n, p: q.p, b: q.was || q.to, a: q.is || q.from, re: f.recs }); } k.redo = null; }
   else if (l.k === "v") k.viewed[l.p] = l.on ? l.n : 0; else if (l.k === "st") k.stood[l.repo] = l.br; else if (l.k === "nm") k.named = true; else if (l.k === "kp") { for (const x of l.keys) k.kept.add(x); for (const x of l.past || []) k.past.add(x); }
-  else if (l.k === "c") k.commits.push({ ...l, id: l.n, st: "wait" }); else if (l.k === "cd") { const c = k.commits.find((x) => x.id === l.id); c.st = "done"; delete k.said[c.repo]; set(c.recs, "done", { c: c.hash }); } else if (l.k === "cx") k.commits = k.commits.filter((x) => x.id !== l.id); else if (l.k === "cb") { const c = k.commits.find((x) => x.id === l.id); c.st = "back"; if (l.said) k.said[c.repo] = l.said; for (const x of k.recs) if (c.recs.includes(x.r) && x.c === c.hash) { x.st = "open"; x.c = ""; } }
+  else if (l.k === "c") k.commits.push({ ...l, id: l.n, st: "wait" }); else if (l.k === "cd") { const c = k.commits.find((x) => x.id === l.id); c.st = "done"; delete k.said[c.repo]; set(c.recs, "done", { c: c.hash }); } else if (l.k === "cm") { const c = k.commits.find((x) => x.id === l.id); for (const x of k.recs) if (c.recs.includes(x.r) && x.c === c.hash) x.c = l.hash; Object.assign(c, { hash: l.hash, parent: l.parent, old: l.parent }); } else if (l.k === "cx") k.commits = k.commits.filter((x) => x.id !== l.id); else if (l.k === "cb") { const c = k.commits.find((x) => x.id === l.id); c.st = "back"; if (l.said) k.said[c.repo] = l.said; for (const x of k.recs) if (c.recs.includes(x.r) && x.c === c.hash) { x.st = "open"; x.c = ""; } }
 }
 
 /** Is what this record did taken back? By an undo, or by a record that took it back and still stands. */
 const gone = (k, x) => x.st === "undone" || k.recs.some((y) => y.of?.includes(x.r) && y.st !== "wait" && !gone(k, y));
 
 module.exports = (ctx) => {
-  const books = new Map(), dirty = new Set(), places = new Map(); let list = null, gen = -1; const file = (id) => path.join(ctx.data, "chats", id, "changes.jsonl"), alive = (id) => !!ctx.S.chats[id];
+  const books = new Map(), dirty = new Set(), places = new Map(); let list = null, gen = -1, turn = 0 /* one more with every line that can change what a file is made of */; const file = (id) => path.join(ctx.data, "chats", id, "changes.jsonl"), alive = (id) => !!ctx.S.chats[id];
   function book(id) {
     let k = books.get(id); if (k) return k; k = { id, recs: [], undos: [], moves: [], commits: [], viewed: {}, stood: {}, said: {}, kept: new Set(), past: new Set(), ended: new Set(), redo: null }; let t = ""; try { t = again(() => fs.readFileSync(file(id), "utf8")); } catch (e) { if (e.code !== "ENOENT") { ctx.log(`changes ${id}: ${e.message}`); return k; } /* it changed nothing yet. One that can't be read now is not kept as an empty one */ }
     if (t && !t.endsWith("\n")) fs.appendFileSync(file(id), "\n");      // the line that was being written when it crashed
-    for (const l of t.split("\n")) if (l) { let o; try { o = JSON.parse(l); } catch { continue; } try { take(k, o); } catch (e) { ctx.log(`changes ${id}: ${e.message}`); } } books.set(id, k); dirty.add(k); return k;
+    for (const l of t.split("\n")) if (l) { let o; try { o = JSON.parse(l); } catch { continue; } try { take(k, o); } catch (e) { ctx.log(`changes ${id}: ${e.message}`); } } books.set(id, k); dirty.add(k); turn++; return k;
   }
   /** safe: on the disk before it returns, also when the power goes. */
   function line(k, l, safe) {
-    if (!alive(k.id)) throw ctx.no("gone", "This chat is not there any more."); pay(k); raw(k, JSON.stringify(l) + "\n", safe); take(k, l); if (MOVES.has(l.k)) dirty.add(k); return l;
+    if (!alive(k.id)) throw ctx.no("gone", "This chat is not there any more."); pay(k); raw(k, JSON.stringify(l) + "\n", safe); take(k, l); if (!SEEN.has(l.k)) turn++; if (MOVES.has(l.k)) dirty.add(k); return l;
   }
   /** The last line of something that is over (ud, ed, x, a). When the disk refuses it, it counts all the same and is written before the next line, or when
    *  there is room: without it the next start would take the work for cut off and go on with it. */
-  function over(k, l, safe) { try { return line(k, l, safe); } catch (e) { if (e.why) throw e; if (!ctx.disk?.failed(e)) ctx.log(`changes ${k.id}: ${e.message}`); take(k, l); if (MOVES.has(l.k)) dirty.add(k); (k.owed ||= []).push(JSON.stringify(l) + "\n"); return l; } }
+  function over(k, l, safe) { try { return line(k, l, safe); } catch (e) { if (e.why) throw e; if (!ctx.disk?.failed(e)) ctx.log(`changes ${k.id}: ${e.message}`); take(k, l); turn++; if (MOVES.has(l.k)) dirty.add(k); (k.owed ||= []).push(JSON.stringify(l) + "\n"); return l; } }
   function pay(k) { if (k.owed) { raw(k, k.owed.join(""), true); k.owed = null; } }
   ctx.on?.("disk:free", () => { for (const k of books.values()) if (k.owed && alive(k.id)) try { pay(k); } catch (e) { ctx.disk?.failed(e); } });
   function raw(k, t, safe) {
@@ -67,12 +68,19 @@ module.exports = (ctx) => {
   }
   /** Every book, in the order of the chats. */
   function all() { if (list && gen === ctx.chats.gen) return list; const g = ctx.chats.gen, l = Object.keys(ctx.S.chats).map(book); l.forEach((k, i) => { k.pos = i; }); if (l.every((k) => books.get(k.id) === k)) { list = l; gen = g; } return l; }
+  function sorted() {
+    for (const k of dirty) { k.by = new Map(); const at = (q) => { const n = path.posix.normalize(q); let x = k.by.get(n); if (!x) { k.by.set(n, (x = { recs: [], moves: [] })); if (!places.has(n)) places.set(n, new Set()); places.get(n).add(k); } return x; }; for (const r of k.recs) at(r.p).recs.push(r); for (const m of k.moves) at(m.p).moves.push(m); } dirty.clear();
+  }
+  /** The records of one book under this name. */
+  const recsOf = (k, p) => { if (dirty.size) sorted(); return k.by?.get(p)?.recs || []; };
   /** What the books have under this name ("repo/path"), in the order of the chats: [{k, recs, moves}]. Found by the name and not by walking through the history, which grows for ever. */
   function under(p) {
-    all(); for (const k of dirty) { k.by = new Map(); const at = (q) => { const n = path.posix.normalize(q); let x = k.by.get(n); if (!x) { k.by.set(n, (x = { recs: [], moves: [] })); if (!places.has(n)) places.set(n, new Set()); places.get(n).add(k); } return x; }; for (const r of k.recs) at(r.p).recs.push(r); for (const m of k.moves) at(m.p).moves.push(m); } dirty.clear();
+    all(); sorted();
     const out = []; for (const k of places.get(p) || []) { const x = k.by.get(p); if (x && books.get(k.id) === k && alive(k.id)) out.push({ k, ...x }); } return out.sort((a, b) => a.k.pos - b.k.pos);
   }
   /** Its line could not be written: the record goes without one. */
-  const drop = (k, rec) => { k.recs = k.recs.filter((x) => x !== rec); dirty.add(k); };
-  return { gone, read, book, line, over, all, under, drop, next, alive, dir: (id) => path.dirname(file(id)), forget: (id) => { list = null; return books.delete(id); } };
+  const drop = (k, rec) => { k.recs = k.recs.filter((x) => x !== rec); dirty.add(k); turn++; };
+  /** A look at a chat takes a moment, and he can delete the chat meanwhile: whatever goes wrong then says only that. */
+  const still = async (id, f) => { try { return await f(); } catch (e) { throw alive(id) ? e : ctx.no("gone", "This chat is not there any more."); } };
+  return { get turn() { return turn; }, gone, still, read, book, line, over, all, under, recsOf, drop, next, alive, dir: (id) => path.dirname(file(id)), forget: (id) => { list = null; turn++; return books.delete(id); } };
 };

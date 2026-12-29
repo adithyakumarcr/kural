@@ -1,6 +1,6 @@
 // Small shared parts. Import them from here: import { Ic, Mark, Wave, Strokes, Acc, Sw, Seg, Kbd, Dot, Txt } from "../parts/index.js"
 import { h, computed } from "vue";
-import { CI, MARK } from "./icons.js";
+import { CI, MARK } from "./icons.js"; import { plainly } from "../core/words.js";
 const P = (name, props, render) => Object.assign((p, c) => render(p, c), { displayName: name, props });
 export const Ic = P("Ic", ["n", "s"], (p, { attrs }) => h("i", { ...attrs, class: ["ci", attrs.class], style: [p.s ? { fontSize: p.s + "px" } : null, attrs.style], "aria-hidden": "true" }, String.fromCodePoint(CI[p.n] || CI.file)));
 export const Mark = P("Mark", ["size", "a", "b"], (p) => h("svg", { width: p.size || 18, height: p.size || 18, viewBox: `0 0 ${MARK.box} ${MARK.box}`, style: { flex: "none" } }, ((p.size || 18) <= 20 ? MARK.small : MARK.p).map(([d, k]) => h("path", { d, fill: (k ? p.b : p.a) || p.a || "currentColor" }))));
@@ -16,4 +16,4 @@ export const Sw = Object.assign((p, { emit, attrs }) => h("button", { ...attrs, 
 // <Seg v-model="x" :o="[['dark','Dark'],['light','Light','iconName']]" />
 export const Seg = Object.assign((p, { emit }) => h("span", { class: "seg", role: "group" }, p.o.map(([v, t, i]) => h("button", { type: "button", class: p.modelValue === v ? "on" : "", "aria-pressed": p.modelValue === v, onClick: () => emit("update:modelValue", v) }, [i ? h(Ic, { n: i, s: 14 }) : null, t]))), { props: ["modelValue", "o"], emits: ["update:modelValue"] });
 // plain text with `code` parts, safe
-export const Txt = P("Txt", ["t"], (p) => h("span", String(p.t ?? "").split(/`([^`]+)`/).map((x, i) => (i % 2 ? h("span", { class: "mono" }, x) : x))));
+export const Txt = P("Txt", ["t"], (p) => h("span", plainly(p.t).split(/`([^`]+)`/).map((x, i) => (i % 2 ? h("span", { class: "mono" }, x) : x))));

@@ -55,6 +55,7 @@ test("a whole run: looks, writes, asks once, says when it is clear, stops; nothi
   const ask = await run("ask me"); assert.equal(ask.k, "ask"); assert.equal(ask.questions[0].opts.length, 2);
   const after = await run("ask me", { answers: { "Where should it apply?": "Everywhere" } }); assert.equal(after.t, "ask me, as you said: Everywhere");
   assert.equal((await run("fail now")).k, "bad");
+  fs.writeFileSync(path.join(fake, "offline"), ""); assert.deepEqual((({ k, t }) => [k, t])(await run("lower it")), ["bad", "No internet. Your words are as they were."]); fs.rmSync(path.join(fake, "offline"));      // (nothing goes on by itself here)
   const n = events.length; area.handlers["enhance.start"]({ project: "p", text: "slow one" }); area.handlers["enhance.stop"]({ project: "p" });
   await new Promise((ok) => setTimeout(ok, 300)); assert.deepEqual(events.slice(n).map((e) => e.k), ["look"]);
   assert.throws(() => area.handlers["enhance.start"]({ project: "p", text: "  " }), { why: "empty" });

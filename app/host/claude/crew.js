@@ -1,6 +1,6 @@
 // Which agent begins next, over all chats together (agents.js). There is no number that says how many work at once: they begin one shortly after the other, so that
 // the window stays fluid while a hundred programs start, and only when the computer's memory is really about to run out does the next one wait. It says so then.
-const os = require("os"), { execFile } = require("child_process"), { aiOf } = require("../ai/table"), MB = 2 ** 20;
+const os = require("os"), fs = require("fs"), { execFile } = require("child_process"), { aiOf } = require("../ai/table"), MB = 2 ** 20;
 /** How long between two starts, how long a program needs until its memory shows, and how much one takes (measured with real programs, generously). */
 const PACE = 100, SHOWS = 8000, SLOW = 20000, NEEDS = { claude: 350, codex: 150 };
 /** What stays free for everything else on this computer, in MB. */
@@ -8,6 +8,7 @@ const KEEP = Math.min(1536, Math.max(512, (os.totalmem() / MB) * 0.04));
 
 /** Free memory in MB. A Mac counts what it could free at once as used, so it is asked for its own answer (0 to 100). */
 function free() {
+  if (process.env.KURAL_TEST_FREE) try { return Promise.resolve(+fs.readFileSync(process.env.KURAL_TEST_FREE, "utf8")); } catch { /* the real one */ }      // a file with a number: a test copy with too little memory
   if (process.platform !== "darwin") return Promise.resolve(os.freemem() / MB);
   return new Promise((r) => execFile("/usr/sbin/sysctl", ["-n", "kern.memorystatus_level"], { timeout: 3000 }, (e, out) => { const n = parseInt(out, 10); r(!e && n >= 0 && n <= 100 ? (os.totalmem() / MB) * (n / 100) : Infinity); }));
 }

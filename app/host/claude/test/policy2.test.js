@@ -85,4 +85,11 @@ test("32: main is never changed without a question, in no mode, and Always doesn
 test("the card for a machine names everything else that is special", () => {
   const v = decide({ tool: "Bash", input: { command: "git push origin main && sudo rm -rf /srv && ssh robot reboot" }, mode: "auto", plain: true, repos, cwd: api, writeRoots: [api], readRoots: all, privateFolders: false }); assert.ok(v.remote); assert.match(v.risky.why, /another computer[\s\S]*main[\s\S]*administrator/);
 });
+test("gh and glab that merge, or change main on the server, ask in every mode, however it is written", () => {
+  const v = (command, mode) => decide({ tool: "Bash", input: { command }, mode, plain: true, repos: [{ id: "cell-api", dir: api, access: "edit" }], cwd: api, writeRoots: [api], readRoots: [api], privateFolders: false, allowAll: ["command"] });
+  for (const mode of ["agent", "auto"]) {
+    for (const c of ["gh pr -R acme/cell merge 3", "gh -R acme/cell pr merge 3 --squash", "glab mr accept 3", "gh api -X PUT repos/a/b/pulls/3/merge", "gh api -XPUT /repos/a/b/pulls/3/merge -f merge_method=squash", "gh api --method=PUT repos/a/b/contents/x.txt -f message=x", "gh api repos/a/b/merges -f base=main -f head=x", "gh api -X PATCH repos/a/b/git/refs/heads/main -f sha=x", "gh api repos/a/b/git/refs -f ref=refs/heads/main -f sha=x", "gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'", "glab api -X PUT projects/1/merge_requests/3/merge", "glab api projects/1/repository/commits -f branch=main"]) assert.equal(v(c, mode).main, true, `${mode}: ${c}`);
+    for (const c of ["gh api repos/a/b/pulls/3/merge", "gh api repos/a/b/pulls/3/comments -f body=merge", "gh api -X PUT repos/a/b/contents/x.txt -f branch=feat/x", "gh api -X PATCH repos/a/b/git/refs/heads/feat/x -f sha=x", "gh api graphql -f query='query{viewer{login}}'", "gh pr create -f --title merge", "gh pr -R acme/cell view 3"]) assert.equal(v(c, mode).allow, true, `${mode}: ${c}`);
+  }
+});
 test.after(() => fs.rmSync(base, { recursive: true, force: true }));

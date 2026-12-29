@@ -32,7 +32,7 @@ test("Kural starts on a full disk, and what a crash left is closed", async (t) =
   const w = place(t), one = await make(null, { w }); await one.k.say("say one"); await one.h.close(); w.ends.length = 0; const lock = require("../../core/files"), was = lock.lock; lock.lock = () => () => {}; const go = noRoom(w.data); t.after(() => { go(); lock.lock = was; }); const m = await make(t, { w }); assert.equal(m.chat(one.k.id).last("ans").t, "one");
 });
 test("the words", () => {
-  const e = (code, o = {}) => Object.assign(new Error(code), { code, ...o }); for (const [x, re] of [[e("ENOSPC"), /^The disk is full/], [e("EDQUOT"), /^The disk is full/], [e("EROFS"), /only be read/], ["OSError: [Errno 28] No space left on device", /^The disk is full/], [e("EACCES", { syscall: "open", path: "/k/data/x" }), /can’t write to its folder \(EACCES\)/]]) assert.match(words(x, "/k/data"), re);
+  const e = (code, o = {}) => Object.assign(new Error(code), { code, ...o }); for (const [x, re] of [[e("ENOSPC"), /^The disk is full/], [e("EDQUOT"), /^The disk is full/], [e("EROFS"), /only be read/], ["OSError: [Errno 28] No space left on device", /^The disk is full/], [e("EACCES", { syscall: "open", path: "/k/data/x" }), /can’t write to its folder \/k\/data \(EACCES\)/]]) assert.match(words(x, "/k/data"), re);
   for (const x of [e("EACCES", { syscall: "open", path: "/his/repo/x" }), e("EACCES", { syscall: "spawn", path: "/k/data/x2" }) && e("ENOENT"), new Error("boom"), null]) assert.equal(words(x, "/k/data"), "");
 });
 test("the disk refuses every single write of an answer in turn: it always ends, goes on, and nothing of it is lost (full-every.js)", async () => {

@@ -41,7 +41,7 @@ async function add() {
       <div v-for="(k, i) in f.keys" :key="i" class="ln"><span>{{ isWeb ? "Header" : "Variable" }}</span><span class="flex"><input v-model="k.n" class="field mono kn" :placeholder="isWeb ? 'Authorization' : 'API_KEY'" aria-label="Name of the key" autocomplete="off" spellcheck="false" /><input v-model="k.v" class="field mono grow" type="password" aria-label="The key" autocomplete="off" /><button type="button" class="ib" title="Take it off" aria-label="Take it off" @click="f.keys.splice(i, 1)"><Ic n="close" /></button></span></div>
       <div class="ln"><span /><span><button type="button" class="btn q ky" @click="f.keys.push({ n: '', v: '' })">Add a key</button></span></div>
       <p class="s3">{{ !f.at.trim() ? "An address is contacted. A command runs on this computer, each time a chat starts." : isWeb ? "Claude contacts this address." : "This command runs on this computer, each time a chat starts." }}</p><p v-if="f.err" class="bad" role="alert">{{ f.err }}</p><div class="do"><button class="btn p" :disabled="!ready || !!f.busy">{{ f.busy ? "Adding" : "Add" }}</button><button type="button" class="btn q" @click="back">Back</button></div></form>
-    <div v-else class="flex"><button class="btn new" @click="begin">Add a connector</button><span class="sp" /><button v-if="r?.list.length" class="btn q" :disabled="r.busy" @click="load('again')">{{ r.busy ? "Looking" : "Look again" }}</button></div></section>
+    <div v-else class="flex"><button class="btn new" @click="begin">Add a connector</button><span class="sp" /><button v-if="r?.list.length || r?.t" class="btn q" :disabled="r.busy" @click="load('again')">{{ r.busy ? "Looking" : "Look again" }}</button></div></section>
   <p v-if="r?.strange" class="s3 none tr">In a project whose authors you don’t trust, chats use no connectors. <button class="link" @click="decide">Decide</button></p>
   <p v-if="r?.t" class="s2 none tr" role="status">{{ r.t }}</p>
   <section v-for="g in groups" :key="g.f" class="grp"><h2 class="h2">{{ g.f === "own" ? "Your connectors" : g.t }}</h2><p v-if="!g.l.length" class="s3 none">None yet.</p>
@@ -54,6 +54,6 @@ async function add() {
 <style scoped>
 .dt{min-width:0;flex:1;display:grid;align-content:center}.dt small.wait{color:var(--wait)}.none{padding:4px 0}.tr{margin-top:16px}.more{display:grid;gap:8px}.more p,.add p{margin:0;overflow-wrap:anywhere}.what{user-select:text;overflow-wrap:anywhere;line-height:20px}
 .add{display:grid;gap:10px}.add .h2{margin:0}.add form.flex{gap:8px}.add label:not(.find),.ln{display:grid;grid-template-columns:148px minmax(0,1fr);align-items:start;line-height:28px}.add label:not(.find) .field{width:100%}.ln .what{padding:4px 0}.pw{display:grid;gap:4px;justify-items:start}.pw .link{line-height:16px;font-size:12px}.kn{width:150px}.ky{margin-left:-8px}.do{display:flex;gap:8px;margin-top:6px}
-.lst{max-height:min(260px,34vh);margin:0 -8px}.lst .row.two{padding:6px 8px}.lst .none{padding:4px 8px}.find input{outline:none}.hand{margin-left:-8px}
+.lst{max-height:min(260px,34vh);margin:0 -8px}.lst .row.two{padding:6px 8px;outline-offset:-2px}.lst .none{padding:4px 8px}.find input{outline:none}.hand{margin-left:-8px}
 @container (max-width:640px){.add label:not(.find),.ln{grid-template-columns:minmax(0,1fr);line-height:24px}}
 </style>

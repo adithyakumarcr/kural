@@ -1,6 +1,6 @@
 // `claude plugin ...` and `codex plugin ...` for the stand-ins fake-claude.js and fake-codex.js, in the shapes of Claude Code 2.1.358 and codex-cli 0.180.0.
 // base: a folder for its state. Its own marketplace ("claude-plugins-official") lies there as a folder; `marketplace add <folder>` takes any folder with a .claude-plugin/marketplace.json.
-// Nothing comes from the internet. "needs-command" is installed by a command that its marketplace names. The file "noplugins" in base: the list fails.
+// Nothing comes from the internet. "needs-command" is installed by a command that its marketplace names. The file "noplugins" in base: the list fails; "slow": an install takes 8 seconds. A marketplace whose name has "offline", "none" or an @ (SSH) fails as git does.
 const fs = require("fs"), path = require("path"), SHA = "a".repeat(64);
 const put = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof v === "string" ? v : JSON.stringify(v, null, 1)); }, load = (f, or) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return or; } }, out = (o, many) => process.stdout.write(`${JSON.stringify(o, null, many ? 2 : 0)}\n`);
 const md = (name, about, body = "Do it.") => `---\nname: ${name}\ndescription: ${about}\n---\n${body}\n`;
@@ -33,12 +33,12 @@ function claude(args, base) {
   }
   if (sub === "marketplace") {
     const [what, at] = w; if (what === "list") { out(Object.entries(st.markets).map(([name, root]) => ({ name, source: "directory", path: root, installLocation: root })), true); process.exit(0); }
-    if (what === "add") { const c = path.isAbsolute(at || "") && catalogue(at); if (!c) end({ command: "marketplace-add", message: `Failed to clone marketplace repository: ${at}` }, 1); st.markets[c.name] = at; st.save(); end({ command: "marketplace-add", marketplace: c.name }); }
+    if (what === "add") { const c = path.isAbsolute(at || "") && catalogue(at); if (!c) end({ command: "marketplace-add", message: `Failed to clone marketplace repository: ${/@/.test(at) ? "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository." : /offline/.test(at) ? `fatal: unable to access 'https://github.com/${at}.git/': Could not resolve host: github.com` : /none/.test(at) ? `remote: Repository not found.\nfatal: repository 'https://github.com/${at}.git/' not found` : at}` }, 1); st.markets[c.name] = at; st.save(); end({ command: "marketplace-add", marketplace: c.name }); }
     if (!st.markets[at]) end({ command: `marketplace-${what}`, message: `Marketplace '${at}' not found` }, 1); if (what === "remove") { delete st.markets[at]; for (const k of Object.keys(st.installed)) if (k.split("#")[0].endsWith(`@${at}`)) delete st.installed[k]; st.save(); } end({ command: `marketplace-${what}`, marketplace: at });
   }
   const scope = after(args, "--scope") || "user", here = fs.realpathSync(process.cwd()), id = w[0], key = scope === "user" ? id : `${id}#${scope}#${here}`, x = st.installed[key];
   if (id?.endsWith("@builtin")) { st.off = st.off.filter((y) => y !== id); if (sub === "disable") st.off.push(id); st.save(); end({ pluginId: id }); }
-  if (sub === "install") {
+  if (sub === "install") { if (fs.existsSync(path.join(base, "slow"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 8000);
     const p = all.find((y) => y.pluginId === id); if (!p) end({ plugin: id, message: `Plugin "${id}" not found in any configured marketplace`, failureCode: "not_found" }, 1);
     if (p.name === "needs-command" && after(args, "--accept-command") !== SHA) end({ plugin: id, message: "Confirm the command first", failureCode: "command_confirmation_required", shownCommand: { command: "npx -y @example/fetch-needs-command", sha256: SHA } }, 1);
     const to = path.join(base, "cache", ...id.split("@").reverse(), p.version); if (typeof p.source === "string") fs.cpSync(path.join(st.markets[p.marketplaceName], p.source), to, { recursive: true }); else folder(to, { name: p.name, version: p.version, about: p.description });

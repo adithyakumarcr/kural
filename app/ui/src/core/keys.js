@@ -30,9 +30,10 @@ export function run(name) {
   }
 }
 const boxed = () => S.dialog || asked.value;      // a question stands in the middle: no key goes past it
-/** Ctrl T, W, Shift T, Tab and \ are the chats', as in a browser, while the chat has the keyboard. Elsewhere Ctrl Tab goes through the projects. */
+/** F2, Ctrl T, W, Shift T, Tab and \ are the chats', as in a browser, while the chat has the keyboard. Elsewhere Ctrl Tab goes through the projects. */
 function rows(e, k) {
   const inChat = !S.quick && !project.value.none && (S.page === "chat" || (S.page === "code" && !S.hid && S.codeTab === "chat"));
+  if (k === "f2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { const el = document.activeElement; if (!inChat || boxed() || (el && el !== document.body && el.tagName !== "TEXTAREA")) return false; S.nameTab++; return true; }      // (a row or a tab with the keyboard names itself)
   if (k === "tab" && e.ctrlKey && !e.altKey) { if (!inChat || boxed() || tabs(A.rowsOf(S.projectId)).length < 2) return false; A.stepTab(e.shiftKey ? -1 : 1); return true; }
   if (!(S.os === "mac" ? e.metaKey : e.ctrlKey) || e.altKey) return false;
   const f = k === "t" ? (e.shiftKey ? A.reopenTab : () => A.newChat().then(A.toBox)) : k === "w" && !e.shiftKey ? () => A.closeTab() : (e.code === "Backslash" || k === "\\") && !e.shiftKey ? () => A.splitTab() : null;

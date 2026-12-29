@@ -24,9 +24,9 @@ test("the menu: no hidden ones, those of a project only there, each group under 
   await until(() => S.ready && chat.value?.id); S.roles = LIST; const t = (pid) => R.rows(pid, noop).map((x) => x.t || x.cap); assert.deepEqual(t("y"), ["Critic", "Yours", "Lawyer"]); assert.deepEqual(t("x"), ["Critic", "Yours", "Lawyer", "From the project", "One"]);
 });
 test("a role of the project is read first: nothing is chosen before his yes", () => { let went = 0; const c = {}; R.choose(c, "p:x:a/one.md", () => went++); assert.equal(c.role, undefined); assert.equal(went, 0); assert.equal(S.dialog.name, "role"); LIST[3].ask = false; S.dialog.then(); assert.equal(c.role.name, "One"); assert.equal(went, 1); LIST[3].ask = true; S.dialog = null; });
-test("a role he is writing stays when the settings close, and one he changes begins with what it is", () => {
+test("a role he is writing stays when the settings close, and one he changes begins with what it is", async () => {
   R.begin(); R.form.words = "a strict examiner"; R.byHand(); R.form.role.name = "Examiner"; R.begin(); assert.equal(R.form.role.name, "Examiner"); assert.ok(R.dirty()); R.end(); assert.ok(!R.dirty());
-  R.begin(LIST[0]); assert.equal(R.form.id, "critic"); assert.ok(!R.dirty()); R.form.role.name = "X"; assert.ok(R.dirty()); R.begin(LIST[0], true); assert.equal(R.form.id, ""); assert.ok(R.dirty(), "a copy is not saved yet"); R.end();
+  R.begin(LIST[0]); R.form.err = "There is already a role called “X”."; R.form.role.does = "a"; await new Promise((r) => setTimeout(r)); assert.equal(R.form.err, "", "the fault goes when he writes on"); R.end(); R.begin(LIST[0]); assert.equal(R.form.id, "critic"); assert.ok(!R.dirty()); R.form.role.name = "X"; assert.ok(R.dirty()); R.begin(LIST[0], true); assert.equal(R.form.id, ""); assert.equal(R.form.role.name, "Critic 2"); assert.ok(R.dirty(), "a copy is not saved yet"); R.end();
 });
 test("the colours of roles differ from each other, dark and light", () => { for (const m of ["dark", "light"]) { const l = roleLines(m); assert.equal(new Set(l).size, 6); assert.ok(l.every((x) => /^#[0-9a-f]{6}$/i.test(x))); } });
 test("a double click on Save makes one role", async () => {

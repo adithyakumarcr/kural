@@ -16,3 +16,8 @@ test("a file in an answer opens, also when the AI writes it Windows' way", async
   S.os = "win"; const d = draw(Rich, { t: "See `web\\src\\b.js:4` and [a](api\\src\\a.js:7), not `C:\\x`." }); await nextTick(); const l = d.el.all("button"); assert.equal(l.length, 2, d.el.textContent); sent.length = 0; for (const b of l) b.click(); await tick();
   assert.deepEqual(sent.filter((x) => x[0] === "files.open").map(([, a]) => [a.path, a.line]), [["web/src/b.js", 4], ["api/src/a.js", 7]]); d.end();
 });
+test("Kural opened with a file: of a project it stands in Code, of another folder it comes after the question, one that isn't there is said", async () => {
+  S.os = "win"; S.dialog = null; sent.length = 0; frame("open.ask", { folders: [], files: ["c:\\users\\ö ä\\cell\\web\\src\\b.js"] }); await tick(); assert.equal(S.dialog?.name, undefined); assert.deepEqual(sent.filter((x) => x[0] === "files.open").map(([, a]) => a.path), ["web/src/b.js"]);
+  frame("open.ask", { folders: [], files: ["D:\\other\\c.py"] }); assert.deepEqual([S.dialog?.name, S.dialog?.folders, S.dialog?.files], ["open", ["D:\\other"], ["D:\\other\\c.py"]]); S.dialog = null;
+  S.toasts?.splice?.(0); frame("open.ask", { folders: [], missing: ["D:\\gone\\c.py"] }); assert.equal(S.dialog, null); assert.ok(JSON.stringify(S.toast ?? S.toasts).includes("c.py isn’t there."));
+});

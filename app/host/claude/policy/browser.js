@@ -16,7 +16,7 @@ const fs = require("fs"), path = require("path"), C = require("./clicks"), { wit
 /** Which of the three tools it is, or "". */
 const browserTool = (tool) => RE.exec(tool || "")?.[1] || "";
 const no = (message) => ({ deny: true, message }), one = (t, n = 80) => { t = String(t ?? "").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\u00ad\ufeff]/g, "" /* (they turn the words around, or hide some) */).replace(/[\s\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; }, words = (t, n) => `“${one(t, n).replace(/[“”"]/g, "'")}”`;
-const NOTHING = "It may move a machine.", UNSURE = "Kural can’t tell what this does, and this page may move a machine.";
+const NONE = "Nothing was filled in and nothing was pressed.", NOTHING = "It may move a machine.", UNSURE = "Kural can’t tell what this does, and this page may move a machine.";
 const FREE = /^(link|tab|fold)$/, PLAIN = /^(Tab|Escape)$/, EDITS = /^(Backspace|Delete|Arrow\w+|Home|End|Page\w+)$/, PRESSES = /^(Enter| )$/;
 /** What a key of its own does is known: moving, marking, undo, bold. Everything else with Control, Alt or Command belongs to the page. */
 const KNOWN = (k, m) => EDITS.test(k) || (!m.alt && /^[azybiu]$/i.test(k)) || /^(Tab|Escape)$/.test(k), CLIP = (k, m) => ((m.ctrl || m.meta) && !m.alt && /^([cxv]|Insert)$/i.test(k)) || (m.shift && /^(Insert|Delete)$/.test(k));
@@ -39,7 +39,10 @@ function webUrl(u) { const t = String(u || "").trim(); try { const x = new URL(/
 const siteOf = (u) => { try { return new URL(u).host.replace(/^www\./, ""); } catch { return ""; } };
 
 /** null: none of these tools. Else {deny, message}, {allow, page}, or {ask, page: {what, held?, t, s, yes?}}: what the card says. */
-function onBrowser(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots = [], granted = [], roots = [] } = {}) {
+function onBrowser(tool, input, on) {
+  const r = rule(tool, input, on); if (r?.page && ["commit", "machine"].includes(r.page.what) && input?.fill?.length && ["click", "key", "at", "answer"].some((k) => input[k] !== undefined) && r.ask) return no(`${NONE} This takes two calls. Now: browser_act with only fill, the same values. Then: browser_act with only ${["click", "key", "at", "answer"].find((k) => input[k] !== undefined)}, with the numbers from the answer to the first. Kural asks the user at that moment, and they see on the page what would be saved or sent. Go on with the first call now, without asking.`); return r?.deny && r.act && input.fill?.length ? no(`${r.message} ${NONE} Fill the fields in with a call of their own first, so that the user finds the words there.`) : r;
+}
+function rule(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots = [], granted = [], roots = [] } = {}) {
   const t = browserTool(tool); if (!t) return null; if (!b) return no("There is no browser here now."); if (!input || typeof input !== "object" || Array.isArray(input)) return no("The input is no object."); const bad = wrong(t, input); if (bad) return no(bad); const f = b.facts || {}, plan = mode !== "agent" && mode !== "auto";
   const go = (more) => ({ allow: true, page: { ...more } }), ask = (what, title, s, more) => ({ ask: true, page: { what, t: title, s: s || "", ...more } }), held = (title, s) => ask("machine", title, s || NOTHING, { held: true });
   const place = (x) => (x.place === "near" && own(b.sites, x.site) === "web" ? "web" : x.place), mine = (x) => place(x) === "here", name = mine(f) && b.app?.name ? b.app.name : f.site || "the page";
@@ -64,7 +67,7 @@ function onBrowser(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots =
   // never published, also not in the person's own app
   const chains = a?.do === "click" ? [a.chain] : a?.do === "at" ? a.ends.map((e) => e.chain) : [], v = a?.do === "key" ? C.classifyKey({ key: a.key, modifiers: a.mods }, a.focus) : a?.do === "answer" ? { ...C.classifyDialog(a.message, a.ok), why: "dialog" } : chains.map(C.classifyClick).reduce((x, y) => ({ publish: 3, commit: 2 }[y.kind] > ({ publish: 3, commit: 2 }[x.kind] || 0) ? y : x), { kind: "normal" });
   if (a?.do === "key" && CLIP(a.key, a.mods || {})) return no("That key uses the user's clipboard: Kural never puts it into a page and never changes it. Fill the text in with fill.");
-  if (v.kind === "publish" && !(v.react && mine(f))) return no(C.refusal(v, f.site)); if ([press, ...(a?.ends || [])].some((x) => x?.bare)) return no(C.refusal({ why: "no-words" }, f.site));
+  if (v.kind === "publish" && !(v.react && mine(f))) return { ...no(C.refusal(v, f.site)), act: true }; if ([press, ...(a?.ends || [])].some((x) => x?.bare)) return { ...no(C.refusal({ why: "no-words" }, f.site)), act: true };
   // a switch or a choice that makes something public by itself. (In their own app it is a setting like any other)
   if (!mine(f)) { const shows = (l) => (l || []).find((x) => C.opens(x) || C.says(x)), i = parts.findIndex((p, n) => (p.kind === "choice" ? C.opens(input.fill?.[n]?.value) : p.kind === "switch" && !/^(off|false|no|0|unchecked)$/i.test(String(input.fill?.[n]?.value ?? "").trim()) && shows([p.label]))), at = [press?.chain, ...chains].flat().find((c) => c && SETS.test(c.role) && (c.role !== "tab" || c.composer) && shows(c.labels)), word = i >= 0 ? (parts[i].kind === "choice" ? input.fill[i].value : parts[i].label) : at && shows(at.labels); if (word) return no(C.refusal({ label: word }, f.site)); }
   // a link to somewhere else is an opening
@@ -84,7 +87,7 @@ function onBrowser(tool, input = {}, { mode, browser: b, cwd = "/", writeRoots =
     const inside = within(real(file), writeRoots) || within(file, granted.filter(Boolean)); return at === "here" && inside ? go({ file: real(file) }) : ask("file", `Give ${words(path.basename(file), 60)} to ${one(name, 60)}?`, `${inside ? "" : "It is outside this project. "}The page can read all of it.`, { file: real(file) });
   }
   const g = a?.do === "answer" ? (a.ok && !a.asked && C.grave(a.message)) || "" : v.kind === "commit" && !C.light(v.word) ? v.word : v.kind === "commit" && a.do === "key" && a.focus?.form ? (a.focus.form.submits || []).map((s) => C.classifyLabel(s)).find((x) => x.kind === "commit" && !C.light(x.word))?.word || "" : "";
-  if (g) return ask("commit", title, "This can’t be taken back.", { grave: true }); if (at === "here") return go({ submit: true, leave: true });
+  if (g) return ask("commit", title, "This can’t be taken back.", { grave: true, submit: true /* or the form of that button would ask a second time */ }); if (at === "here") return go({ submit: true, leave: true });
   if (v.kind === "commit" || press?.submits || a?.ends?.some((e) => e.submits)) return ask("commit", title, /discard|verwerfen|abandonner|descartar|scarta|odrzuć|破棄|放弃/.test(v.word || "") ? "What was filled in there is lost." : "It sends what stands in the form.", { submit: true }); if (a?.do === "answer" && a.ok && a.type === "beforeunload") return ask("commit", `Leave ${one(name, 60)}?`, "What was filled in there is lost.");
   if (press?.kind === "link" && f.typed && press.leaves) return ask("commit", `Leave ${one(name, 60)}?`, "What was filled in there is lost."); if (press?.kind === "link" && press.href && C.doing(press.href)) return ask("commit", title, `Opening it may already do something (${C.doing(press.href)}).`);
   if (a?.do === "key") { const m = a.mods || {}, more = m.ctrl || m.meta || m.alt; if (more ? !KNOWN(a.key, m) : /^F\d/.test(a.key) || (a.key === "Enter" && !a.focus?.editable && press === a) || (!a.focus?.editable && a.key.length === 1 && a.key !== " ")) return ask("commit", title, more ? "On some websites such a key sends or deletes something." : "On some websites a single key does something."); }

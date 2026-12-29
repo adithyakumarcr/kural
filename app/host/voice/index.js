@@ -10,7 +10,7 @@ const fetcher = require("./fetch"), { Prose } = require("./prose"), { NAMES } = 
 const makeEar = require("./ear"), makeMouth = require("./mouth"), makeFollow = require("./follow"), makeTalker = require("./talker"), makeSees = require("./sees"), says = require("./says"), { safe } = require("./safe"), makeAct = require("./act"), testsOf = require("./tests"), { SYSTEM } = require("./choose");
 // What he can always say. Whisper is told, with the names of his files: without it "Open test" became "and test"
 const STEER = "Open, Open test, Next error, Stop, Dark mode, Light mode, Scroll down, Go back, Close file, Go to line, Show changes, Open README";
-const IDLE = 10 * 60e3, SLOWEST = 0.8, FASTEST = 1.8, SAMPLE = "This is how I sound when I tell you what changed, and that all the tests pass.";
+const IDLE = 10 * 60e3, SLOWEST = 0.8, FASTEST = 1.8, BABBLE = -1.1, SAMPLE = "This is how I sound when I tell you what changed, and that all the tests pass.";
 const FIELDS = { mic: (v) => typeof v === "string" && v.length < 300, name: (v) => NAMES.some((n) => n.id === v), speed: (v) => Number.isFinite(v) && v >= 0.5 && v <= 2 };
 
 module.exports = (ctx) => {
@@ -60,7 +60,7 @@ module.exports = (ctx) => {
     async lines(project, p) { if (seen.project === project && seen.path === p) return seen.lines; try { const f = P().abs(project, p); return fs.statSync(f).size > 5e6 ? 0 : fs.readFileSync(f, "utf8").split("\n").length; } catch { return 0; } },
     last: () => mouth.last, spoke: () => talker.spoke,
     tests: async (project) => testsOf(paths(await P().index(project)), (p) => { try { return fs.readFileSync(P().abs(project, p), "utf8").slice(0, 1e6); } catch { return ""; } }),
-    files: (project) => P().index(project).then((l) => paths(l)), editor: (project) => P().bridge.editor(project), coded: (project) => P().bridge.connected(project), opens: true, ask: (project, name, args) => P().bridge.ask(project, name, args, name === "names" && !args.q ? 1500 : 5000), recent: (project) => P().recent(project),
+    files: (project) => P().index(project, true).then((l) => paths(l)), editor: (project) => P().bridge.editor(project), coded: (project) => P().bridge.connected(project), opens: true, ask: (project, name, args) => P().bridge.ask(project, name, args, name === "names" && !args.q ? 1500 : 5000), recent: (project) => P().recent(project),
     open(project, p, line, to) { ctx.areas.projects.handlers["files.open"]({ project, path: p, ...(line ? { line } : {}) }); if (line && to) P().bridge.send(project, "open", { path: p, line, to }); },
     page: () => S.place.page, roles: (project) => S.roles.filter((r) => !r.hidden && (r.from !== "project" || r.project === project)), projects: () => S.projects.map((p) => ({ t: p.name, id: p.id, about: p.about })), cards, go: (name, args) => emit("voice.do", { name, ...(args ? { args } : {}) }), page_: page, screen: async () => { const r = await page("list"); return r.ok && Array.isArray(r.v) ? r.v : []; },
     // (no `held` here and none in act.js: that is what a card for a machine wants)
@@ -76,7 +76,8 @@ module.exports = (ctx) => {
   /** What it did, for the page. What they see anyway needs no voice; a question and what did not work are said too. */
   const say = ({ tell, ...r }) => { if (r.say && (tell || /^(bad|pick|ask)$/.test(r.what))) mouth.line(r.say, { spoken: pieces(r.say).map((p) => p.spoken).join(" ") || r.say }); return r; };
   /** To the chat in front of them, as their message: the page sends it. true when it is there. */
-  async function hand(at, t) { const r = await page("job", { t, ...(at.chat ? { id: at.chat } : {}) }); if (r.ok && r.v?.id && !at.chat) at.made ? at.made(r.v.id) : (at.chat = r.v.id); return r.ok; }
+  /** -> true, or why not: the page's own reason (a question lies over the chat), or "". */
+  async function hand(at, t) { const r = await page("job", { t, ...(at.chat ? { id: at.chat } : {}) }); if (r.ok && r.v?.id && !at.chat) at.made ? at.made(r.v.id) : (at.chat = r.v.id); const no = r.v?.no; return !!r.ok && no === undefined ? true : no || ""; }
   const answered = (at, r) => { if (at.gone) return; talker.did(at.said || "", r.say); emit("voice.words", { id: at.id, t: "", done: true, ...say(r) }); };
   const sees = makeSees({
     page: () => S.place.page, project: (id) => P().get(id)?.name || "", editor: (project) => P().bridge.editor(project), chat: (id) => ctx.chats.get(id),
@@ -84,7 +85,7 @@ module.exports = (ctx) => {
   });
   const talker = makeTalker({
     ask: (p, system, o) => ctx.areas.quick?.talk?.(p, system, o) || { error: "missing" }, mouth, log: ctx.log, calm: () => ear.on && !ear.talking && !mouth.busy && !act.asks,
-    sees, job: hand, stop: (at) => emit("voice.do", { name: "stop", args: at.chat ? { id: at.chat } : {} }), thinks(at, on) { if (at.gone || !!at.thinks === on) return; at.thinks = on; emit("voice.thinks", { id: at.id, on }); },
+    sees, job: hand, stop: (at) => emit("voice.do", { name: "stop", args: at.chat ? { id: at.chat } : {} }), thinks(at, on, says) { if (at.gone || !!at.thinks === on) return; at.thinks = on; emit("voice.thinks", { id: at.id, on, ...(says ? { says } : {}) }); },
     window: (at, text) => act.program(at, text).then((r) => answered(at, r.what === "chat" ? { what: "bad", say: "I can’t do that here." } : r), (e) => ctx.log(`voice: ${e.stack}`)), answer: (at, text) => act.free(at, text).then((r) => answered(at, r), (e) => ctx.log(`voice: ${e.stack}`)),
     bad: (at, t) => at.gone || emit("voice.words", { id: at.id, t: "", done: true, ...say({ what: "bad", say: t }) }),
   });
@@ -98,10 +99,12 @@ module.exports = (ctx) => {
   const ear = makeEar({
     wake, names, emit, log: ctx.log, speech: mouth, asks: () => act.asks || /\?\W*$/.test(mouth.words), thinks: () => talker.busy, open(on) { mouth.mic(on); if (on) talker.cut(); }, steer: ({ project }) => hint(near(project)),
     early: (s, t) => (t && act.talks(s, t) ? talker.ahead(s, t) : talker.back()), empty: () => talker.nothing(),
-    async finish(s, text, sure) {
+    async finish(s, text, sure, how = 0) {
       used(); s.said = text; const r = await act.meaning(s, text, sure); if (s.gone) return { what: "none" }; if (r.what === "none") { talker.nothing(); return r; }
+      // German comes out as English nonsense, and Whisper knows that it guessed: that goes to no model. Said aloud once a minute, as it may be other people in the room
+      if (r.what === "chat" && how < BABBLE && text.split(" ").length > 2) { talker.nothing(); const loud = Date.now() - (s.lost || 0) > 60e3; if (loud) s.lost = Date.now(); return say({ what: loud ? "bad" : "did", say: says.LOST }); }
       if (r.what === "chat" && !r.t) { talker.said(s, text); return { what: "talk" }; }
-      const x = r.what !== "chat" ? r : (await hand(s, r.t)) ? { what: "did", say: "Claude runs them in the chat.", tell: true } : { what: "bad", say: says.NO.hand }; talker.did(text, x.say); return say(x);
+      const x = r.what !== "chat" ? r : await hand(s, r.t).then((why) => (why === true ? { what: "did", say: "Claude runs them in the chat.", tell: true } : { what: "bad", say: why || says.NO.hand })); talker.did(text, x.say); return say(x);
     },
   });
   ctx.on("chat:event", (id, e) => follow.event(id, e));

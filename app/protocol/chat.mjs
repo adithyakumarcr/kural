@@ -29,7 +29,7 @@
 //   line   {t, tone?}                       one grey line
 //   prs    {branch, what, list: [{repo, state, text, why?, n?, url?, id?, msg?, out?: last lines of a hook or server, note?, can?: push | pr, what commit.again can do with it}]}  state: wait | busy | committed | pushed | review | refused | failed
 //          code: [{p: path, l: [["+" | "-", text]]}], the lines Kural wants to change
-//   rule   {t, done?: yes | no}             "Keep this as a rule?", once in a chat. rules on a "me" item: the names of those its answer got
+//   rule   {t, done?: yes | no}             "Keep this as a rule?", once in a chat. rules on a "me" item: the names of those its answer got, the first 60; rulesN: how many there were, when more
 //   Later: robot.
 
 export const LINES = 400;

@@ -22,6 +22,7 @@ const key = (e) => { const out = e.key === "Escape"; if (!out && meant(e, perfor
   <div v-if="open" ref="box" class="menu off" :class="{ down: !p.up }" role="dialog" aria-label="Voice mode" @keydown="key" @mousedown.stop>
     <b>Voice mode</b>
     <template v-if="loading"><p class="s2" role="status">{{ loaded }}. You can go on working.</p><span class="meter"><i :style="{ width: S.voice.load + '%' }" /></span><button class="btn" @click="cancelLoad">Cancel</button></template>
+    <p v-else-if="S.voice.state === 'start'" class="s2" role="status">Everything is here. Voice mode is starting.</p>
     <template v-else><p v-if="bad" class="s2" role="alert">{{ bad }}</p><p v-else class="s2">Talk with Kural as with a person, in English. Your sound stays on this computer; Claude reads your words. It needs about {{ filesSize }} once.</p><button class="btn p" @click="fetch">{{ bad ? "Try again" : "Download" }}</button></template></div>
 </template>
 <style scoped>

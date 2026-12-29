@@ -42,10 +42,12 @@ module.exports = (context, { ai, send, hide = () => {}, log = () => {} }) => {
       e.setDecorations(red, mine && c.state === "done" ? c.shown.gone.map((l) => whole(l, l)) : []);
     }
   }
+  /** Esc in the code is meant for the card while it stands in that file. A change that waits for his answer has its own keys: it is not lost by an Esc. */
+  const esc = () => run("setContext", "kuralBridge.card", !!c && c.state !== "done" && vscode.window.activeTextEditor?.document === c.doc);
   /** Shows the card as it is. more: {words, focus} */
   function show(more) {
     const done = c.state === "done", shown = done ? (c.shown = drawn(c.was.trim() ? c.was.split("\n") : [], c.now, c.at.from)) : null;
-    paint(); run("setContext", "kuralBridge.proposal", done);
+    paint(); run("setContext", "kuralBridge.proposal", done); esc();
     run("_kural.lines", "change", done ? { [c.uri]: shown.add } : {});
     return run("_kural.card", {
       id: c.id, uri: c.uri, from: c.at.from, to: c.at.to, state: c.state, kind: c.kind, talk: c.talk.filter((t) => t.a),
@@ -56,7 +58,7 @@ module.exports = (context, { ai, send, hide = () => {}, log = () => {} }) => {
   }
   function close(refocus = true) {
     if (!c) return;
-    c.stop?.cancel(); c = null; paint(); run("setContext", "kuralBridge.proposal", false);
+    c.stop?.cancel(); c = null; paint(); run("setContext", "kuralBridge.proposal", false); esc();
     run("_kural.lines", "change", {}); return run("_kural.card", null, refocus);
   }
   const wrong = (why, again = null, more) => { Object.assign(c, { state: "ask", error: why, again }); show(more); };
@@ -65,7 +67,13 @@ module.exports = (context, { ai, send, hide = () => {}, log = () => {} }) => {
     const ed = vscode.window.activeTextEditor; if (!ed) return;
     const doc = ed.document, uri = doc.uri.toString();
     // a change that works or waits for his answer: there first
-    if (c && c.state !== "ask") { if (c.uri !== uri) await vscode.window.showTextDocument(c.doc, { preview: false }); return show({ focus: true }); }
+    if (c && c.state !== "ask") {
+      if (c.uri === uri) return show({ focus: true });
+      // he looks at another file: what he types on is meant for that one, and its Enter must not be the Keep of a change he doesn't see
+      const was = c, a = was.state !== "done" ? "Show it" : await wait(was); if (!a) return;
+      if (a !== "Show it") { if (c === was) close(); return open(); }
+      if (c === was) { await vscode.window.showTextDocument(c.doc, { preview: false }); show({ focus: true }); } return;
+    }
     if (!pathOf(doc.uri)) return void ui.say("Open a file of the project first.");
     if (!vscode.workspace.isTrusted) return void ui.say("Trust this folder first.");
     const at = linesAt(doc, ed.selection);
@@ -76,10 +84,13 @@ module.exports = (context, { ai, send, hide = () => {}, log = () => {} }) => {
     await show({ focus: true, ...(had ? {} : { words: "" }) }); hide();      // only now: VS Code forgets such a wish when the keyboard leaves the file
   }
 
+  const wait = (x) => ui.ask(`A change is waiting in ${x.path.split("/").pop()}.`, "Show it", "Let it go");
+  /** Its file is in no tab any more. VS Code itself may keep the text for minutes, so the tabs count. */
+  const shut = () => !vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => [t.input?.uri, t.input?.modified].some((u) => u?.toString() === c.uri)));
   /** Its file was closed. A change nobody has answered can come back. */
   async function gone() {
     const was = c, waits = c.state === "done"; close(false);
-    if (!waits || (await ui.ask(`A change was waiting in ${was.path.split("/").pop()}.`, "Show it", "Let it go")) !== "Show it" || c) return;
+    if (!waits || (await wait(was)) !== "Show it" || c) return;
     const doc = await vscode.workspace.openTextDocument(was.doc.uri); await vscode.window.showTextDocument(doc);
     c = { ...was, doc, id: ++ids }; if (text(c) !== c.was) return wrong(CHANGED, () => change(was.words), { words: was.words, focus: true });
     show({ words: was.words, focus: true });
@@ -98,7 +109,7 @@ module.exports = (context, { ai, send, hide = () => {}, log = () => {} }) => {
     Object.assign(c, { words, was });
     const r = await ask("change", { text: was.trim() ? was : "", before: lines(doc, at.from - 80, at.from - 1).join("\n"), after: lines(doc, at.to + 1, at.to + 40).join("\n"), words: talkNote(c.talk) + words + (more ? "\nWrite it differently from your last suggestion." : "") });
     if (!r) return;
-    const again = () => change(words, more); if (!r.ok) return wrong(r.t || "Nothing was changed.", again);
+    const again = () => change(words, more); if (!r.ok) return wrong(r.t || "Nothing was changed.", r.never ? null : again);
     if (text(c) !== was) return wrong(CHANGED, again);
     c.now = String(r.v.text).replace(/\r?\n$/, "").split(/\r?\n/);
     if (c.at.to >= c.at.from && c.now.join("\n") === was) return wrong("Claude would change nothing here.", () => change(words, true));
@@ -109,7 +120,7 @@ module.exports = (context, { ai, send, hide = () => {}, log = () => {} }) => {
     const { doc, at } = c, q = words.trim() || "Explain this.", region = c.fresh ? { from: Math.min(at.from, at.to), to: Math.min(at.from, at.to) } : at;
     const r = await ask("ask", { say: true, text: lines(doc, region.from, region.to).join("\n").slice(0, MAX), before: lines(doc, region.from - 40, region.from - 1).join("\n"), after: lines(doc, region.to + 1, region.to + 20).join("\n"), words: talkNote(c.talk) + q });
     if (!r) return;
-    const a = r.ok && r.v?.t?.trim(); if (!a) return wrong(r.t || "No answer came back.", () => question(words));
+    const a = r.ok && r.v?.t?.trim(); if (!a) return wrong(r.t || "No answer came back.", r.never ? null : () => question(words));
     c.talk.push({ q, a }); c.state = "ask"; show({ words: "" });
   }
   async function keep() {
@@ -140,9 +151,10 @@ module.exports = (context, { ai, send, hide = () => {}, log = () => {} }) => {
   const cmd = (name, f) => vscode.commands.registerCommand(`kuralBridge.${name}`, f), waits = (f) => () => (c?.state === "done" ? f() : undefined);
   context.subscriptions.push(tint, red, { dispose: () => close(false) },
     cmd("edit", open), cmd("edit.chord", chord), cmd("edit.did", (what, words) => did[what]?.(String(words ?? ""))),
-    cmd("accept", waits(keep)), cmd("reject", waits(() => close())), cmd("retry", waits(again)),
+    cmd("accept", waits(keep)), cmd("reject", waits(() => close())), cmd("retry", waits(again)), cmd("edit.leave", () => (c?.state === "work" ? stop() : c?.state === "ask" ? close() : undefined)), vscode.window.onDidChangeActiveTextEditor(esc),
     vscode.window.onDidChangeVisibleTextEditors(paint),
     vscode.workspace.onDidCloseTextDocument((doc) => { if (c?.doc === doc) gone(); }),
+    vscode.window.tabGroups.onDidChangeTabs((e) => { if (c && e.closed.length && shut()) gone(); }),
     // the card stays with its lines while he types elsewhere
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!c || own || e.document !== c.doc || !e.contentChanges.length) return;

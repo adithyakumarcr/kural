@@ -2,7 +2,7 @@
 // The window. Panes touch each other: title bar on top, one page below. Settings and Manage project float over the page he is on.
 import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import { BOARD } from "../../protocol/messages.mjs"; import { S, front, floats, project, asked } from "./core/store.js";
-import { press, esc } from "./core/keys.js"; import { intoBox, strays } from "./core/asks.js";
+import { press, esc } from "./core/keys.js"; import { intoBox, slips, strays } from "./core/asks.js";
 import { nativeShown, floating, pressed, intoNative } from "./core/native.js";
 import FromEditor from "./core/FromEditor.vue"; import Bell from "./core/Bell.vue"; import WinButtons from "./core/WinButtons.vue"; import Tip from "./core/Tip.vue";
 import TitleBar from "./core/TitleBar.vue"; import QuickBox from "./core/QuickBox.vue"; import Toast from "./core/Toast.vue";
@@ -28,11 +28,12 @@ watch(() => S.tight, (on) => { if (on) { if (!S.hid) { S.gave = true; S.hid = tr
 // a menu, a box or a floating window closes: if that left the keyboard on nothing, or on the button it came from, it goes into the chat box (asks.js)
 const over = () => !!(S.menu || S.dialog || asked.value || S.quick || floats(S.page)); let from = null;
 const before = (e) => { pressed(e, over()); if (e.type !== "focus" && !over()) from = e.type === "pointerdown" && document.activeElement?.matches("[data-box] textarea") ? e.target.closest?.("button, .cr") : null;
-  if (e.type === "keydown" && !over() && !S.menu && !(S.list && S.narrow) && (front.value === "chat" || front.value === "code") && strays(e, document.activeElement, !!S.right || front.value === "code")) S.focusBox++; }; for (const [n, all] of [["pointerdown", true], ["keydown", true], ["focus"]]) { onMounted(() => addEventListener(n, before, all)); onUnmounted(() => removeEventListener(n, before, all)); }
+  if (e.type === "keydown" && !over() && !S.menu && !(S.list && S.narrow) && (front.value === "chat" || front.value === "code") && strays(e, document.activeElement, front.value === "code" ? S.codeState[S.projectId] === "ready" : !!S.right)) S.focusBox++; }; for (const [n, all] of [["pointerdown", true], ["keydown", true], ["focus"]]) { onMounted(() => addEventListener(n, before, all)); onUnmounted(() => removeEventListener(n, before, all)); }
 watch(over, (open, was) => { if (was && !open) setTimeout(() => { if (!over() && !intoNative() && intoBox(document.activeElement, from)) S.focusBox++; }); });
 // the keyboard is in the editor, the preview or another program: the chat box doesn't look as if it had it (a box that is given it meanwhile, for when he comes back, would)
 const there = () => document.documentElement.classList.toggle("elsewhere", !document.hasFocus()); for (const n of ["focus", "blur"]) { onMounted(() => { addEventListener(n, there); there(); }); onUnmounted(() => removeEventListener(n, there)); }
 // The middle button closes tabs. On Linux it would also paste the marked text into the chat box, wherever on the page he pressed it.
+const slipped = slips(), once = (e) => { if (slipped(e)) { e.preventDefault(); e.stopPropagation(); } }; onMounted(() => addEventListener("click", once, true)); onUnmounted(() => removeEventListener("click", once, true));
 const mid = (e) => { if (e.button === 1 && !e.target.closest?.("input, textarea, [contenteditable]")) e.preventDefault(); }; onMounted(() => addEventListener("mouseup", mid, true)); onUnmounted(() => removeEventListener("mouseup", mid, true));
 </script>
 <template>

@@ -4,7 +4,7 @@
 import { computed, ref, watch, nextTick, onMounted, onUnmounted } from "vue"; import { S, project, repoName, near, wandKey, isWand } from "./store.js"; import * as A from "./actions.js";
 // the editor and the preview lie above the page: while one has the keyboard, the box must not look as if it had it
 const away = ref(false), gone = () => (away.value = true), back = () => (away.value = false); addEventListener("blur", gone); addEventListener("focus", back); onUnmounted(() => { removeEventListener("blur", gone); removeEventListener("focus", back); });
-import { useFloat } from "./native.js"; import { resets } from "./words.js"; import { AIS, groups, limitsOf, nameOf, windows } from "./ais.js";
+import { useFloat } from "./native.js"; import { many, resets } from "./words.js"; import { AIS, aiOf, answers, groups, limitsOf, nameOf, windows } from "./ais.js";
 import Mentions from "./Mentions.vue"; import { mentionBox } from "./mentionBox.js"; import { used } from "./mentions.js"; import AtList from "./AtList.vue"; import ShortcutCard from "./ShortcutCard.vue"; import SlashList from "./SlashList.vue"; import { chipOf, plain, took, anew, withTyped, open as openPlace } from "./shortcuts.js"; import { chipFor } from "./attach.js";
 import Context from "./Context.vue"; import Enhance from "./Enhance.vue"; import { runs, keyOf, enhance, stopEnhance, undoEnhance, gone as forget } from "./enhance.js";
 import { Ic } from "../parts/index.js"; import Menu from "../kit/Menu.vue"; import Line from "./Line.vue"; import Toast from "./Toast.vue"; import Chip from "./Chip.vue"; import Talk from "./Talk.vue"; import { openFileOf } from "./here.js"; import * as PC from "./computers.js"; import RoleMenu from "./RoleMenu.vue"; import { modeOf, shut } from "./roles.js"; import { boxed } from "../voice/voice.js"; import { toRules } from "./rules.js";
@@ -48,6 +48,7 @@ function send() {
   else A.send(me, q.value.trim(), used(q.value.trim(), here.value ? [...all.value, here.value] : all.value));
   focus();
 }
+watch(() => S.sends && S.sends === c.value.id && active.value, (on) => on && send(), { flush: "post", immediate: true });
 function key(e) {
   if (e.isComposing) return; const b = box.value;
   if (isWand(e)) { e.preventDefault(); return better(); }
@@ -63,11 +64,11 @@ function key(e) {
 // ---------- files: +, paste, drop. No size limit (core/attach.js)
 // a file that may hold a password or a key is only added when he says so
 async function addFiles(files, sure = false, folders = new Set()) {
-  const me = c.value, secret = sure ? [] : [...files].filter((f) => A.SECRET.test(f.name));
-  if (secret.length) S.dialog = { name: "secret", file: secret.map((f) => f.name).join(", "), add: () => addFiles(secret, true) };
+  const me = c.value, pathOf = (f) => A.frame()?.pathOf?.(f) || "", risky = (f) => A.mayHold(pathOf(f)) || A.mayHold(f.name), secret = sure ? [] : [...files].filter(risky);
+  if (secret.length) S.dialog = { name: "secret", files: secret.map((f) => f.name), ai: AIS[aiOf(me.model)].name, add: () => addFiles(secret, true, folders) };
   for (const f of [...files].filter((f) => !secret.includes(f))) {
     try {
-      const chip = await chipFor(f, { path: A.frame()?.pathOf?.(f) || "", folder: folders.has(f.name), secret: A.SECRET.test(f.name) });
+      const chip = await chipFor(f, { path: pathOf(f), folder: folders.has(f.name), secret: risky(f) });
       if (chip) A.addChip(me, chip); else A.toast(`${f.name} is a folder that can’t be added here`);
     } catch { A.toast(`${f.name} can’t be read`); }
   }
@@ -77,13 +78,14 @@ function paste(e) {
   const d = e.clipboardData, /* cells of a table come as text and as a picture: take the text */ t = d?.getData("text/plain") || "", f = [...(d?.files || [])];
   if (f.length && !(t.trim() && f.every((x) => /^image\//.test(x.type)))) { e.preventDefault(); return addFiles(f.map((x) => (/^image\.\w+$/.test(x.name) ? new File([x], "Screenshot", { type: x.type }) : x))); }
   const lines = t.replace(/\r?\n$/, "").split("\n").length;
-  if (t.length > 3000 || lines > 30) { e.preventDefault(); A.addChip(c.value, { k: "paste", t: `Pasted text, ${lines} lines`, data: t.replace(/\r\n/g, "\n") }); }
+  if (t.length > 3000 || lines > 30) { e.preventDefault(); A.addChip(c.value, { k: "paste", t: `Pasted text, ${many(lines, "line")}`, data: t.replace(/\r\n/g, "\n") }); }
 }
 let off;
 // with several boxes on the page a file goes to the one it was dropped beside, else to the one he is in
 const mine = (e) => { const seen = (l) => [...l].filter((x) => x.getClientRects().length); for (let n = e.target; n?.querySelectorAll; n = n.parentElement) { const l = n.matches(".box[data-box]") ? [n] : seen(n.querySelectorAll(".box[data-box]")); if (l.length === 1) return l[0] === root.value; if (l.length) break; } return active.value; };
-function dragOver(e) { if (S.dialog || !mine(e) || ![...(e.dataTransfer?.types || [])].includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; over.value = true; clearTimeout(off); off = setTimeout(() => (over.value = false), 180); }
-function drop(e) { over.value = false; const l = [...(e.dataTransfer?.files || [])]; if (S.dialog || !l.length || !mine(e)) return; e.preventDefault(); addFiles(l, false, new Set([...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter((x) => x?.isDirectory).map((x) => x.name))); }
+const taken = (e) => !!e.target.closest?.("[data-folders]");      // a tab, or Manage project, takes the folder into the project: then it is nothing for the box
+function dragOver(e) { if (taken(e) || S.dialog || !mine(e) || ![...(e.dataTransfer?.types || [])].includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; over.value = true; clearTimeout(off); off = setTimeout(() => (over.value = false), 180); }
+function drop(e) { over.value = false; const l = [...(e.dataTransfer?.files || [])]; if (taken(e) || S.dialog || !l.length || !mine(e)) return; e.preventDefault(); addFiles(l, false, new Set([...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter((x) => x?.isDirectory).map((x) => x.name))); }
 const L = [["dragover", dragOver], ["drop", drop]]; onMounted(() => L.forEach(([n, f]) => addEventListener(n, f))); onUnmounted(() => L.forEach(([n, f]) => removeEventListener(n, f)));
 
 // ---------- the + menu: files, and another computer this chat may work on (a chip as long as it may)
@@ -94,9 +96,9 @@ const MODES = { agent: ["Agent", "Changes files, asks before commands"], plan: [
 function setMode(id) { if (id === "auto" && !S.prefs.autoSeen) S.dialog = { name: "auto", chat: c.value.id }; else A.setChat(c.value.id, { mode: id }); focus(); }
 const modes = computed(() => Object.entries(MODES).map(([id, [t, s]]) => ({ t, s: shut(c.value, id) || s, off: !!shut(c.value, id), on: modeOf(c.value) === id, run: () => setMode(id) })));
 // a heading for each AI he is signed in to, with its own limit under its models; with one AI no headings
-const model = computed(() => (nameOf(c.value.model) ? c.value.model : (S.claude.models || [])[0]?.id)), name = computed(() => nameOf(model.value) || "Claude");
+const model = computed(() => answers(c.value.model)), name = computed(() => nameOf(model.value) || "Claude");
 const plan = (ai) => { const [t, u] = windows(limitsOf(ai))[0] || []; return { ...(u ? { t: `${t} ${Math.round(u.used)} %`, end: u.resets ? "free again " + resets(u.resets) : "" } : { t: `${AIS[ai].name} settings` }), run: () => A.settingsPage("AI") }; };
-const items = computed(() => { const g = groups(); return (g.length ? g : [{ ai: "claude", models: [] }]).flatMap((x, i) => [...(i ? ["-"] : []), ...(g.length > 1 ? [{ cap: AIS[x.ai].name }] : []), ...x.models.map((m) => ({ t: m.name, on: m.id === model.value, run: () => { A.setChat(c.value.id, { model: m.id }); focus(); } })), ...(x.models.length && g.length < 2 ? ["-"] : []), plan(x.ai)]); });
+const items = computed(() => { const g = groups(); return (g.length ? g : [{ ai: "claude", models: [] }]).flatMap((x, i) => [...(i ? ["-"] : []), ...(g.length > 1 ? [{ cap: AIS[x.ai].name }] : []), ...x.models.map((m) => ({ t: m.name, on: m.id === model.value, run: () => { A.setChat(c.value.id, { model: m.id }); focus(); } })), ...(x.models.length && g.length < 2 ? ["-"] : []), plan(x.ai)]).concat(S.ais?.codex?.state === "out" || (!g.length && S.ais?.codex?.state === "missing") /* no Claude either: then he may want to work with ChatGPT alone */ ? ["-", { t: S.ais.codex.state === "out" ? "Sign in to ChatGPT" : "Add ChatGPT", run: () => { A.settingsPage("AI"); A.act("ai.add", { ai: "codex" }); } }] : []); });
 // ---------- voice mode: their words stand in the box while they talk, grey, and go when the sentence is over. The text itself stays untouched under it
 const hears = computed(() => active.value && boxed.value && S.talk.on), said = computed(() => (hears.value && S.talk.t ? (q.value.trim() ? " " : "") + S.talk.t : "")), over2 = ref(null);
 watch([said, hears], () => nextTick(() => { const n = over2.value, b = box.value; if (!b) return; b.style.height = ""; if (n) { b.style.height = Math.min(220, n.scrollHeight) + "px"; n.scrollTop = n.scrollHeight; } }));
@@ -114,10 +116,11 @@ const hint = computed(() => (hears.value ? (said.value ? "" : "Just talk, or typ
       <AtList ref="at" :c="c" :text="q" :chips="chips" :box="field" :names="names" :down="!up" @chips="(l) => A.setDraft(c, c.draft.text, l)" /><SlashList ref="slash" :c="c" :text="q" :box="field" :down="!up" @picked="tookName" /><ShortcutCard v-if="cardOf" :key="cardOf.t" :chip="cardOf" :down="!up" @change="onCard" @close="shutCard" /></div></div>
 </template>
 <style scoped>
+.box:has(.pop:not(.down))>.toast{visibility:hidden}      /* a list stands where the message stands */
 .box{flex:none;width:100%;margin:0 auto;position:relative;z-index:5}.at-chat{padding:0 0 16px}.at-side{padding:0 8px 8px;max-width:776px}.at-side :deep(.toast.above){left:8px;right:8px}
 .bx{position:relative;container:bx/inline-size;background:var(--up);border:1px solid var(--line2);border-radius:10px;padding:12px 6px 6px 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;cursor:text;transition:border-color .1s}.bx:focus-within{border-color:var(--edge)}:global(:root.elsewhere .box .bx:focus-within){border-color:var(--line2)}   /* always in use, so it stays quiet: no accent here (lead) */.bx.over{border-color:var(--t1)}
 .pc{max-width:260px;padding-right:2px}.pc .ib{width:16px;height:16px;flex:none}.pc.mv{color:var(--wait)}.chips .open{color:var(--t3)}.chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-right:8px}
-.atl{font-size:14px;line-height:22px;padding-right:8px}/* it is as tall as its words by itself: measured at every key, the whole page was laid out three times */textarea{position:relative;background:transparent;width:100%;font-size:14px;line-height:22px;min-height:22px;max-height:220px;field-sizing:content;overflow:auto;scrollbar-width:none;padding-right:8px}textarea:focus-visible{outline:none}.at-home textarea{min-height:44px}.ta{position:relative;display:grid}.under{color:transparent;caret-color:transparent}.said{position:absolute;inset:0;font-size:14px;line-height:22px;white-space:pre-wrap;overflow-wrap:break-word;overflow:hidden;padding-right:8px;pointer-events:none}
+.atl{font-size:14px;line-height:22px;padding-right:8px}/* it is as tall as its words by itself: measured at every key, the whole page was laid out three times */textarea{position:relative;unicode-bidi:plaintext;background:transparent;width:100%;font-size:14px;line-height:22px;min-height:22px;max-height:220px;field-sizing:content;overflow:auto;scrollbar-width:none;padding-right:8px}textarea:focus-visible{outline:none}.at-home textarea{min-height:44px}.ta{position:relative;display:grid}.under{color:transparent;caret-color:transparent}.said{position:absolute;inset:0;font-size:14px;line-height:22px;white-space:pre-wrap;overflow-wrap:break-word;overflow:hidden;padding-right:8px;pointer-events:none}
 .ft :deep(.ctxm.mroot){position:static}.ft :deep(.ctxm>.menu){max-width:calc(100% + 2px)}.ft{display:flex;align-items:center;gap:2px;margin-left:-8px;cursor:default;min-width:0}/* too long for the box: the role's name is cut first, then the model's */.ft>:deep(.mroot){flex:none}.ft>:deep(.rolm){flex:0 9 auto}.ft>:deep(.mroot:has(>.mdl)){flex:0 1 auto}.ft :deep(.mroot>.btn){color:var(--t3)}.ft :deep(.mroot>.btn:hover){color:var(--t1)}.ft :deep(.mroot>.btn.wait){color:var(--wait)}
 .sd{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;margin-left:2px;color:var(--t3);background:var(--fill);flex:none}.sd:disabled{opacity:1}.sd.p{background:var(--acc);color:var(--on)}.stp{width:10px;height:10px;border-radius:2px;background:var(--t1)}
 @container bx (max-width:340px){.ft>:deep(.mroot){position:static}.ft>:deep(.mroot>.menu){left:-1px!important;right:-1px!important;width:auto!important;max-width:none}/* as wide as the box, not over the code */.ft>:deep(.rolm){flex:none}.ft :deep(.mroot>.btn){padding:0 6px}.ft:has(.vm.on) :is(.ver,.wand),.ft:has(.vm.on) :deep(.ctxm){display:none}}/* while they talk the state is what counts */

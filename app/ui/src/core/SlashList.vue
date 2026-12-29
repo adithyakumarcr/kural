@@ -1,13 +1,13 @@
 <script setup>
 // "/": his shortcuts and the skills, over a textarea, at its start and after a space. The name itself is typed into the text; the host puts it where Claude Code wants it.
 // box(): the textarea. picked: a row whose name stands in the text now.
-import { computed, nextTick, ref, watch } from "vue"; import { S } from "./store.js"; import * as A from "./actions.js"; import { useFloat } from "./native.js"; import { K, SLASH, offered, onGpt, makes, newSkill } from "./skills.js";
+import { computed, nextTick, ref, watch } from "vue"; import { S } from "./store.js"; import * as A from "./actions.js"; import { useFloat } from "./native.js"; import { side } from "../kit/room.js"; import { K, SLASH, offered, onGpt, makes, newSkill } from "./skills.js";
 const p = defineProps({ c: { type: Object, required: true }, text: { type: String, default: "" }, box: { type: Function, required: true }, down: { type: Boolean, default: undefined } }), emit = defineEmits(["picked"]);
-const list = ref(null), all = ref(null), sel = ref(0), shut = ref(-1), below = ref(false), menu = ref(null); let asked = -1, of = null;      // list: {from, to, q}
+const list = ref(null), all = ref(null), sel = ref(0), shut = ref(-1), below = ref(false), max = ref(""), menu = ref(null); let asked = -1, of = null;      // list: {from, to, q}
 function look() {
   const b = p.box(), at = b?.selectionStart ?? 0, m = b && at === b.selectionEnd && document.activeElement === b && !b.readOnly && b.value.slice(0, at).match(/(?:^|\s)\/([\w:.-]{0,60})$/), l = m && !/^\S/.test(b.value.slice(at)) ? { from: at - m[1].length - 1, to: at, q: m[1] } : null;
   if (!m) shut.value = -1; else if (l && l.from === shut.value) return void (list.value = null);
-  if (l && list.value?.from === l.from && list.value.q === l.q) return; if (l && !list.value) { below.value = p.down ?? b.getBoundingClientRect().top < innerHeight / 2; load(); } list.value = l; sel.value = 0;
+  if (l && list.value?.from === l.from && list.value.q === l.q) return; if (l && !list.value) { const s = side(b, p.down ?? b.getBoundingClientRect().top < innerHeight / 2, 340); below.value = s.below; max.value = s.max; load(); } list.value = l; sel.value = 0;
 }
 /** Asked when the list opens: a skill he just made is there. What was known before stands there meanwhile. */
 async function load() { const n = (asked = K.n), project = p.c.project || undefined; if (of !== project) all.value = null; const r = await A.call("skills.list", project ? { project } : {}); if (r.ok && n === asked) { all.value = r; of = project; } }
@@ -41,8 +41,8 @@ function key(e) {
 defineExpose({ key, look, close, hush, blur: () => (list.value = null) });
 </script>
 <template>
-  <div v-if="open" ref="menu" class="menu scroll pop" :class="{ down: below }" role="listbox" aria-label="Shortcuts and skills" @mousedown.prevent><template v-for="(r, i) in rows" :key="r.t + i"><div v-if="r.cap" class="cap">{{ r.cap }}</div><hr v-if="r.line" /><button type="button" class="row" :class="{ on: i === sel }" role="option" :aria-selected="i === sel" tabindex="-1" :title="r.s.length > 60 ? r.s : null" @click="choose(r)"><span class="ell tt">{{ r.t }}<span v-if="r.hint" class="s3 ht"> {{ r.hint }}</span></span><span class="ell ed">{{ r.s }}</span></button></template></div>
+  <div v-if="open" ref="menu" class="menu scroll pop" :class="{ down: below }" :style="{ maxHeight: max }" role="listbox" aria-label="Shortcuts and skills" @mousedown.prevent><template v-for="(r, i) in rows" :key="r.t + i"><div v-if="r.cap" class="cap">{{ r.cap }}</div><hr v-if="r.line" /><button type="button" class="row" :class="{ on: i === sel }" role="option" :aria-selected="i === sel" tabindex="-1" :title="r.s.length > 60 ? r.s : null" @click="choose(r)"><span class="ell tt">{{ r.t }}<span v-if="r.hint" class="s3 ht"> {{ r.hint }}</span></span><span class="ell ed">{{ r.s }}</span></button></template></div>
 </template>
 <style scoped>
-.pop{left:-1px;right:-1px;bottom:calc(100% + 5px);max-width:none;max-height:min(340px,46vh);cursor:default;white-space:normal}.pop.down{bottom:auto;top:calc(100% + 5px)}.tt{flex:0 0 auto;max-width:55%}.ed{flex:1;color:var(--t3);padding-left:12px;font-size:12px;line-height:16px}.row.on .ed{color:var(--t2)}.ht{font-size:12px;margin-left:6px}
+.pop{left:-1px;right:-1px;bottom:calc(100% + 5px);max-width:none;cursor:default;white-space:normal}.pop.down{bottom:auto;top:calc(100% + 5px)}.tt{flex:0 0 auto;max-width:55%}.ed{flex:1;color:var(--t3);padding-left:12px;font-size:12px;line-height:16px}.row.on .ed{color:var(--t2)}.ht{font-size:12px;margin-left:6px}
 </style>

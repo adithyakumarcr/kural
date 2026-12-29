@@ -35,7 +35,12 @@ const LABELS = [
   ["Share your thoughts about this long thing that someone wrote here and more and more words", false, "normal"],
   ["Create new reel", true, "normal"], ["Edit", true, "normal"], ["Cover photo", true, "normal"], ["", false, "normal"],
   // asks first in Agent mode
-  ["Submit", false, "commit"], ["Submit answers", false, "commit"], ["Pay now", false, "commit"], ["Buy now", false, "commit"],
+  ["Submit", false, "commit"], ["Submit answers", false, "commit"], ["Pay now", false, "commit"],
+  // with an amount in it, with how it is paid, and behind words that only lead up to it
+  ["Pay 40 EUR", false, "commit"], ["Pay €40.00", false, "commit"], ["Pay $1,299.00", false, "commit"], ["Pay with card", false, "commit"], ["Buy for 40 EUR", false, "commit"], ["Buy 2 items", false, "commit"], ["40 € bezahlen", false, "commit"], ["Jetzt 40 EUR bezahlen", false, "commit"],
+  ["Confirm and pay", false, "commit"], ["Slide to pay", false, "commit"], ["Continue to checkout", false, "commit"], ["Yes, delete it", false, "commit"], ["Permanently delete", false, "commit"], ["Complete purchase", false, "commit"], ["Place your order", false, "commit"], ["Cancel order", false, "commit"], ["Withdraw 100 USD", false, "commit"],
+  ["Payment methods", false, "normal"], ["Payments", false, "normal"], ["Payroll", false, "normal"], ["Buyers", false, "normal"], ["My orders", false, "normal"], ["Bookmarks", false, "normal"], ["40 EUR", false, "normal"], ["Yes", false, "normal"],
+  ["Buy now", false, "commit"],
   ["Place order", false, "commit"], ["Delete", false, "commit"], ["Discard", true, "commit"], ["Log out", false, "commit"],
   ["Accept all", false, "commit"], ["Einreichen", false, "commit"], ["Löschen", false, "commit"], ["Verwerfen", true, "commit"],
 ];
@@ -131,3 +136,4 @@ check("what the AI is told", () => {
   assert.ok(/"Share" publishes on instagram\.com/.test(t) && /never lets the AI publish/.test(t) && /press it themselves/.test(t), t);
   assert.ok(/\\n/.test(g.refusal({ kind: "publish", why: "enter-sends", label: "Write a caption…" })));
 });
+check("paying is grave also in the person's own app, whatever stands beside the word", () => { for (const l of ["Pay 40 EUR", "Confirm and pay", "Buy 2 items", "Yes, delete it"]) { const v = g.classifyLabel(l); assert.equal(v.kind, "commit", l); assert.equal(g.light(v.word), false, l); } assert.equal(g.grave("Really pay 40 EUR?"), "pay"); });

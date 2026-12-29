@@ -3,13 +3,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { SETTINGS, first, score, fileScore, fits, lineOf, places, inPlaces, isQuestion, marks, settingsIn } from "../src/core/spot.js";
+import { SETTINGS, first, score, fileScore, fits, lineOf, places, inPlaces, isQuestion, marks, settingsIn, asTold } from "../src/core/spot.js";
 
 const row = (q) => SETTINGS.map((r) => [score(q, r.row, `${r.group} ${r.words}`), r.row]).filter(([p]) => p).sort((a, b) => b[0] - a[0]).map(([, t]) => t);
 
 test("a setting is found by its name and by other words for it", () => {
   assert.equal(row("text size")[0], "Text size");
-  for (const [q, want] of [["font", "App font"], ["dark", "Theme"], ["voice speed", "Speed"], ["privacy", "What leaves this computer"], ["autocomplete", "Tab completion"]]) assert.ok(row(q).includes(want), `${q}: ${row(q)}`);
+  for (const [q, want] of [["font", "App font"], ["dark", "Theme"], ["voice speed", "Speed"], ["privacy", "What leaves this computer"], ["autocomplete", "Tab completion"], ["speed of the voice", "Speed"], ["make it dark", "Theme"], ["sound when finished", "Notifications"]]) assert.ok(row(q).includes(want), `${q}: ${row(q)}`);
   assert.deepEqual(row("zzzz"), []);
 });
 
@@ -25,8 +25,9 @@ test("an exact file name comes first, a typed line goes along", () => {
 
 test("a short form of a file's name stands before the question to Kural, letters scattered over its path don't", () => {
   const file = (q, path) => fits({ kind: "File", points: fileScore(q, path) });
-  for (const [q, path] of [["serverjs", "a/server.js"], ["srv", "src/server.js"], ["setjs", "a/settings.js"], ["test pre", "tests/test_preflow.py"]]) assert.ok(file(q, path), q);
+  for (const [q, path] of [["serverjs", "a/server.js"], ["srv", "src/server.js"], ["setjs", "a/settings.js"], ["test pre", "tests/test_preflow.py"], ["api readme", "cell-api/README.md"], ["readme api", "cell-api/README.md"]]) assert.ok(file(q, path), q);
   assert.ok(!file("srv", "src/very/a.js")); assert.ok(!fits({ kind: "Chat", points: 50 })); assert.ok(fits({ kind: "Text", code: true }));
+  assert.ok(fits({ kind: "Command", points: score("rename", "Manage project...", "rename access trust") - 1 }), "a command found by another word comes before Ask");
 });
 
 test("a question is told from something to find", () => {
@@ -61,4 +62,14 @@ test("the mouse reaches the search box: no style of the whole page takes it away
 test("lines are written L12-L14 everywhere, also what voice says as words", () => {
   assert.equal(places(12), "L12"); assert.equal(places(12, 12), "L12"); assert.equal(places(12, 14), "L12-L14");
   assert.equal(inPlaces("preflow.py, line 12 to 14"), "preflow.py L12-L14"); assert.equal(inPlaces("preflow.py, line 12"), "preflow.py L12"); assert.equal(inPlaces("Line 12."), "L12."); assert.equal(inPlaces("2 lines changed, 3 headlines 4"), "2 lines changed, 3 headlines 4"); assert.equal(inPlaces(undefined), "");
+});
+test("the search box opens at once with thousands of chats, and says each of them once", async () => {
+  const { page } = await import("./page.mjs"), { QuickBox, S, nextTick, draw } = await page("core/QuickBox.vue"), n = 3000;
+  S.projects = [{ id: "p", name: "P", repos: [], folders: [] }]; S.projectId = "p"; S.chats = Object.fromEntries(Array.from({ length: n }, (_, i) => ["c" + i, { id: "c" + i, project: "p", title: `Seam ${i}`, status: "idle", at: i + 1 }])); S.open = {};
+  const d = draw(QuickBox, {}), t = performance.now(); S.quick = { chats: true }; await nextTick(); await nextTick(); assert.ok(performance.now() - t < 1500, `${Math.round(performance.now() - t)} ms`); const l = d.el.textContent.match(/Seam \d+/g); assert.equal(l[0], "Seam 2999"); assert.equal(l.length, 40); assert.equal(new Set(l).size, 40); S.quick = null; await nextTick(); d.end();
+});
+
+test("Continue in a chat takes all questions of the box along", () => {
+  assert.equal(asTold([{ q: "a?", a: "one\ntwo" }], "Kural"), "I asked about Kural: a?\nThe quick answer was:\n\n> one\n> two\n\n");
+  assert.match(asTold([{ q: "a?", a: "1" }, { q: "b?", a: "2" }], "the project"), /the project: a\?[\s\S]*> 1\n\nThen I asked: b\?[\s\S]*> 2/);
 });

@@ -39,8 +39,12 @@ test("switched on and off quickly: one run looks, and the last word counts", asy
 test("a plugin that came or went: the next look asks anew", async (t) => {
   const w = world(t, OWN), x = await make(t, { w }), looks = () => x.log().filter((l) => l.start?.includes("--settings") && !l.append).length; await seen(x); const n = looks(); await seen(x, "now"); assert.equal(looks(), n, "not twice in a minute"); x.ctx.fire("claude:setup"); await seen(x, "now"); assert.equal(looks(), n + 1);
 });
+test("one added outside Kural, by a terminal or a pull: opening the list asks Claude Code again, and only then", async (t) => {
+  const w = world(t, { good: OWN.good }), x = await make(t, { w }), looks = () => x.log().filter((r) => r.start?.includes("--no-session-persistence")).length; await seen(x, "now"); const n = looks(); await seen(x, "now"); assert.equal(looks(), n);
+  fs.writeFileSync(path.join(w.a, ".mcp.json"), JSON.stringify({ mcpServers: { team: web("https://team.example.com/mcp") } })); assert.equal(one(await seen(x, "now"), "team").state, "ok"); assert.equal(looks(), n + 1);
+});
 test("when nobody can say how they are, it says so and blames no connector", async (t) => {
-  const w = world(t, OWN), x = await make(t, { w }), a = x.ctx.areas.claude.account, bin = a.bin; a.bin = () => ""; t.after(() => (a.bin = bin)); const l = await seen(x); assert.match(l.t, /isn’t on this computer/); assert.ok(l.list.length && l.list.every((c) => c.state === "")); a.bin = bin; const n = await seen(x); assert.equal(n.t, ""); assert.equal(one(n, "good").state, "ok");
+  const w = world(t, OWN), x = await make(t, { w }), a = x.ctx.areas.claude.account, bin = a.bin; a.bin = () => ""; t.after(() => (a.bin = bin)); const l = await seen(x); assert.match(l.t, /isn’t on this computer/); assert.ok(l.list.length && l.list.every((c) => c.state === "")); a.bin = bin; const n = await seen(x, "now"); assert.equal(n.t, ""); assert.equal(one(n, "good").state, "ok");
 });
 
 test("npx on Windows is started by cmd, and only with words cmd takes as they are", () => {

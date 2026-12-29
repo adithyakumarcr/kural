@@ -9,6 +9,7 @@ const LINES = 30, LETTERS = 9000, LATE = 1000, THINKS = 250, REMEMBERS = 10 * 60
 // Nobody answers a voice within its first second: who talks again by then was not done yet, and both parts are one question. And work waits this
 // long after his sentence, so that half an order never starts
 const REACT = 1000, HOLD = 1300, TAKEN = /^\W*(?:(?:no|oh|wait|please|kural)\W+)*(?:stop(?! (?:talking|speaking))|cancel|never ?mind|forget)\b/i;
+const ANSWER = /^\s*(?:yes|no|sure|okay|right|not (?:yet|now|quite|really))[.,!]+/i, MOMENT = "one moment";
 const same = (a, b) => { const f = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); return f(a) === f(b); }, pieces = (t) => { const p = new Prose(); return [...p.push(t), ...p.end()]; };
 
 /** Its text and its marks, as they come: push(text) -> [{t} | {mark, body}]. */
@@ -25,8 +26,8 @@ function marks() {
   return { push(t) { buf += t; return read(false); }, end: () => read(true) };
 }
 
-/** ask(prompt, system, {signal, more(text), thinks()}) -> {text} | {error, t?} | {cancelled}. sees(at) -> the situation. job(at, task) -> yes when the chat has it. window(at, text), answer(at, text), stop(at): what the marks do; their `at` is where he was when he said it, he may be in another chat by now.
- *  thinks(at, on): he waits for an answer. bad(at, t): it can't answer, t says why. calm(): nobody talks, nothing is asked: now it may speak by itself. */
+/** ask(prompt, system, {signal, more(text), thinks()}) -> {text} | {error, t?} | {cancelled}. sees(at) -> the situation. job(at, task) -> true when the chat has it, else why not. window(at, text), answer(at, text), stop(at): what the marks do; their `at` is where he was when he said it, he may be in another chat by now.
+ *  thinks(at, on, says): he waits for an answer; says: he doesn't any more, its first words are there and will sound in a moment. bad(at, t): it can't answer, t says why. calm(): nobody talks, nothing is asked: now it may speak by itself. */
 module.exports = ({ ask, mouth, sees, job, stop, window: win, answer, thinks = () => {}, bad, calm = () => true, wait = LATE, log = () => {}, now = Date.now }) => {
   let talk = [], run = null, held = null, latest = null, early = null, lost = null, jobs = [], timer = null, last = 0, nth = 0, spoke = 0;
   /** A line of the conversation: what he heard of it. */
@@ -37,33 +38,38 @@ module.exports = ({ ask, mouth, sees, job, stop, window: win, answer, thinks = (
   // ---------- one answer
   const here = (at, r) => ({ id: at.id, get said() { return r.text; }, chat: at.chat, project: at.project, get gone() { return at.gone; }, /** A chat that had to be made for it: it is where he is now. */ made(chat) { this.chat = chat; if (!at.chat) at.chat = chat; } });
   function begin(at, text, told = "") {
-    const r = { at, text, told, live: false, over: false, out: [], marks: marks(), prose: new Prose({ quick: true }), say: null, any: false, does: false, slow: false, stop: new AbortController() }; r.in = here(at, r);
+    const r = { at, text, told, live: false, over: false, out: [], marks: marks(), prose: new Prose({ quick: true }), head: "", say: null, any: false, does: false, slow: false, stop: new AbortController() }; r.in = here(at, r);
     const p = `<conversation>\n${said()}\n</conversation>\n${sees(at)}\n${told || `<said>${fence(text)}</said>\n${SHORT}`}`;
     Promise.resolve().then(() => ask(p, SYSTEM, { signal: r.stop.signal, more: (t) => take(r, r.marks.push(t)), thinks: () => { r.slow = true; if (r.live) late(r, THINKS); } })).then((v) => finish(r, v || {}), (e) => { log(`voice: ${e.stack}`); finish(r, { error: "stopped" }); }); return r;
   }
   function take(r, l) { if (r.stop.signal.aborted) return; for (const x of l) { if (r.live) one_(r, x); else r.out.push(x); } }
-  function one_(r, x) { if (x.mark) mark(r, x); else if (!r.quiet) speak(r, r.prose.push(x.t)); }
-  function speak(r, l) { if (!l.length || r.quiet) return; r.any = true; clearTimeout(r.late); r.say ||= mouth.say({ chat: r.at.chat }); if (!r.told) thinks(r.at, false); spoke = now(); r.say.add(l.map((p) => ({ ...p, text: safe(p.text), spoken: safe(p.spoken) }))); }
+  function one_(r, x) { if (x.mark) mark(r, x); else if (!r.quiet) speak(r, r.prose.push(begins(r, x.t))); }
+  /** "Can you open the settings?" makes it write "Not yet. One moment.": the yes or no before that is left out. It waits only for the word behind it, and its sound needs that too. */
+  function begins(r, t, end = false) {
+    if (r.head === null) return t; const h = (r.head += t), rest = h.replace(ANSWER, ""), said = rest !== h, l = rest.trimStart().toLowerCase();
+    if (!end && (said ? MOMENT.startsWith(l) : /^\s*[a-z’' ]{0,12}$/i.test(h))) return ""; r.head = null; return said && l.startsWith(MOMENT) ? rest : h;
+  }
+  function speak(r, l) { if (!l.length || r.quiet) return; r.any = true; clearTimeout(r.late); r.say ||= mouth.say({ chat: r.at.chat }); if (!r.told) thinks(r.at, false, true); spoke = now(); r.say.add(l.map((p) => ({ ...p, text: safe(p.text), spoken: safe(p.spoken) }))); }
   /** The first word is late: said once, and not remembered. */
   function late(r, ms) { if (r.any || r.does || r.over || r.told || r.waited) return; clearTimeout(r.late); r.late = setTimeout(() => { if (run !== r || r.any || r.does || r.over || r.waited) return; r.waited = true; const t = WAITS[nth++ % WAITS.length]; r.say ||= mouth.say({ chat: r.at.chat }); r.say.add([{ text: t, spoken: t, pause: 0.2, aside: true }]); }, ms); }
   function live(r) { r.live = true; r.when = now(); run = latest = r; if (!r.told) thinks(r.at, true); const l = r.out; r.out = []; for (const x of l) one_(r, x); if (r.end) end(r, r.end); else if (!r.any && !r.does) late(r, r.slow ? THINKS : wait); }
   function finish(r, v) { if (r.stop.signal.aborted || v.cancelled) return; if (r.live) end(r, v); else r.end = v; }
   function end(r, v) {
-    if (r.over) return; if (!v.error) take(r, r.marks.end()); speak(r, r.quiet ? [] : r.prose.end()); r.over = true; clearTimeout(r.late);
+    if (r.over) return; if (!v.error) take(r, r.marks.end()); speak(r, r.quiet ? [] : [...r.prose.push(begins(r, "", true)), ...r.prose.end()]); r.over = true; clearTimeout(r.late);
     if (v.error && !r.any && !r.does) { if (r.told) { speak(r, pieces(r.told_())); } else { forget(r); talk.pop(); r.say?.skip(); bad(r.at, v.t || NO[v.error] || NO.stopped); } }
     r.say?.done(); if (!r.told) thinks(r.at, false); if (run === r) run = null; later();
   }
   const forget = (r) => { talk = talk.filter((x) => x.r !== r); };
   /** A mark counts only in the answer to his own words: what a chat or a file says can't set one off. */
   function mark(r, { mark: m, body }) {
-    if (r.told || r.does) return; r.does = true; if (m !== "work" && m !== "stop") r.quiet = true; clearTimeout(r.late); const at = r.in; if (m !== "work") thinks(r.at, false);
+    if (r.told || r.does) return; r.does = true; if (m !== "work" && m !== "stop") r.quiet = true; clearTimeout(r.late); const at = r.in; if (m !== "window") speak(r, r.prose.push(begins(r, "", true))); if (m !== "work") thinks(r.at, false);
     if (m === "nothing") { const i = talk.findLastIndex((x) => x.who === "me"); if (i >= 0) talk.splice(i, 1); return; }
     if (m === "stop") return void stop(at); if (m === "window") return void win(at, r.text); if (m === "answer") return void answer(at, r.text);
-    const task = body.slice(0, WORK); if (!task) return; const go = () => { clearTimeout(held?.timer); held = null; Promise.resolve(job(at, task)).catch(() => false).then((ok) => { thinks(r.at, false); if (ok) add("note", `You gave this to Claude in the chat: ${task}`); else bad(r.at, NO.hand); }); };
+    const task = body.slice(0, WORK); if (!task) return; const go = () => { clearTimeout(held?.timer); held = null; Promise.resolve(job(at, task)).catch(() => false).then((ok) => { thinks(r.at, false); if (ok === true) add("note", `You gave this to Claude in the chat: ${task}`); else { const why = ok || NO.hand; add("note", `The chat did not get this: ${task}. ${why}`); bad(r.at, why); } }); };
     held = { r, go, timer: setTimeout(go, Math.max(0, r.when + HOLD - now())) };
   }
   /** He was not done when it began: what it said so far, and work that hasn't started, are taken back, and his next words belong to these. */
-  function unfinished(r) { const h = r.say?.heard, waits = held?.r === r; if (r.told || (r.does && !waits)) return false; return !h?.t ? run === r || waits : h.ms < REACT && !(r.over && h.all && !waits); }
+  function unfinished(r) { const h = r.say?.heard, waits = held?.r === r; if (r.told || (r.does && !waits)) return false; return !h?.t ? run === r || waits || (r.any && !h?.any) : h.ms < REACT && !(r.over && h.all && !waits); }
 
   // ---------- work that has ended: said when it is quiet
   function later() { clearTimeout(timer); timer = null; if (!jobs.length) return; if (run || early || held || !calm()) return void (timer = setTimeout(later, 250)); tell(jobs.shift()); }

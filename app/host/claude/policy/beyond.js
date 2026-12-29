@@ -48,8 +48,8 @@ function targets(p, w) {
   if (ALL.test(p)) out.push(...args); else if (MODE.test(p)) out.push(...args.slice(1)); else if (LAST.test(p)) { const x = args.at(-1); if (args.length > 1 && x && !/^[^/]*:/.test(x.t)) out.push(x); after(/^-t$/); }
   else if ((p === "sed" || p === "perl") && l.some((x) => /^-\w*i|^--in-place/.test(x.t))) out.push(...(l.some((x) => /^-\w*e$|^-f$/.test(x.t)) ? args : args.slice(1)));
   else if (p === "dd") out.push(...l.filter((x) => /^of=/.test(x.t)).map((x) => cut(x, 3))); else if (/^(bsd|g)?tar$/.test(p)) { after(/^(-C|--directory)$/); if (l.some((x, i) => (i === 0 || /^-[^-]/.test(x.t)) && /^-?\w*c\w*f$/.test(x.t))) { const i = l.findIndex((x) => /^-?\w*c\w*f$/.test(x.t)); if (l[i + 1]) out.push(l[i + 1]); } } else if (p === "unzip") after(/^-d$/);
-  else if (p === "zip" || p === "7z") { const x = args[p === "7z" ? 1 : 0]; if (x) out.push(x); } else if (p === "wget") after(/^-[OPao]$/); else if (p === "find" && l.some((x) => /^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/.test(x.t))) for (const x of l) { if (/^[-(!]/.test(x.t)) break; out.push(x); }
-  if (p === "git") { const s = l.findIndex((x, i) => !opt(x.t) && !/^-[Cc]$/.test(l[i - 1]?.t || "")), sub = l[s]?.t, a = l.slice(s + 1).filter((x) => !opt(x.t)); if (!only(w)) l.slice(0, Math.max(0, s)).forEach((x, i) => { if (x.t === "-C" && l[i + 1]) out.push(l[i + 1]); }); if (sub === "clone" && a[1]) out.push(a.at(-1)); if (sub === "init" && a[0]) out.push(a[0]); if (sub === "worktree" && /^(add|move|remove)$/.test(a[0]?.t)) { const x = a.slice(1).find((x) => /[\\/]/.test(x.t)); if (x) out.push(x); } if (/^(archive|bundle|format-patch|diff)$/.test(sub)) after(OUT); }
+  else if (p === "zip" || p === "7z") { const x = args[p === "7z" ? 1 : 0]; if (x) out.push(x); } else if (p === "wget") after(/^-[OPao]$/); else if (p === "find" && l.some((x) => /^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/.test(x.t))) { after(/^-(fprint0?|fprintf|fls)$/); for (const x of l) { if (/^[-(!]/.test(x.t)) break; out.push(x); } }
+  if (p === "git") { const s = l.findIndex((x, i) => !opt(x.t) && !/^-[Cc]$/.test(l[i - 1]?.t || "")), sub = l[s]?.t, a = l.slice(s + 1).filter((x) => !opt(x.t)); if (!only(w)) l.slice(0, Math.max(0, s)).forEach((x, i) => { if (x.t === "-C" && l[i + 1]) out.push(l[i + 1]); }); if (sub === "config" && l.some((x) => /^--(global|system)$/.test(x.t)) && (a.length > (/^(get|set|list|unset|edit|rename-section|remove-section)$/.test(a[0]?.t) ? 2 : 1) || l.some((x) => /^--(unset|edit|add|replace-all|rename-section|remove-section)|^-e$/.test(x.t)) || /^(unset|edit|rename-section|remove-section)$/.test(a[0]?.t)) && !l.some((x) => /^--(get|list)|^-l$/.test(x.t)) && !/^(get|list)$/.test(a[0]?.t)) out.push({ t: l.some((x) => x.t === "--system") ? "/etc/gitconfig" : "~/.gitconfig" }); if (sub === "clone" && a[1]) out.push(a.at(-1)); if (sub === "init" && a[0]) out.push(a[0]); if (sub === "worktree" && /^(add|move|remove)$/.test(a[0]?.t)) { const x = a.slice(1).find((x) => /[\\/]/.test(x.t)); if (x) out.push(x); } if (/^(archive|bundle|format-patch|diff)$/.test(sub)) after(OUT); }
   if (/^(make|gmake|npm|pnpm|yarn|ninja|cmake)$/.test(p)) after(/^(-C|--prefix|--cwd|--dir|--directory)$/);
   if (!NOUT.test(p)) after(OUT); for (const x of l) { const m = OUTIS.exec(x.t); if (m && !/^([ef]?grep|rg|ag|find)$/.test(p)) out.push(cut(x, x.t.length - m[2].length)); } return out;
 }
@@ -69,4 +69,13 @@ function outside(cmd, cwd, { write }) {
 }
 /** {secret, outside}: a sentence for the card, or "". write: the repositories. read: the project's folders. */
 function beyond(cmd, { cwd, write, read = write, strange = [] }) { const s = secret(cmd, cwd, { own: read, strange }); return { secret: s ? `It reads ${s === "*" ? "files" : s}, which may hold ${s === "*" ? "passwords" : "a password"}.` : "", outside: outside(cmd, cwd, { write }) }; }
-module.exports = { beyond };
+/** The first file outside the project that this command names to read it: {t: a sentence with where it really is, link: it looks like a file of the project}. Or null. */
+function lookOutside(cmd, cwd, own) {
+  if (String(cmd || "").length > 4000) return null;
+  const g = starts(cmd, cwd); for (const { w, at, sure, cmd: c, bad, code } of g) {
+    if (bad || code !== undefined || at === null || !program(w, c, sure)) continue; const p = base(w[0].t); if (!PRINT.test(p) && !/^(ls|find|tree|du)$/.test(p)) continue;
+    for (const v of p === "find" ? w.slice(1) : wordsOf(p, w)) for (const t of g.fill(v, at).l) { if (!t || opt(t) || DEV.test(t)) continue; const f = path.resolve(at, expand(t)); if (!within(f, own) && fs.existsSync(f)) return { t: `It reads ${home(real(f))}, outside this project.`, link: own.some((d) => d && f.startsWith(path.resolve(d) + path.sep)) }; }
+  }
+  return null;
+}
+module.exports = { beyond, lookOutside };

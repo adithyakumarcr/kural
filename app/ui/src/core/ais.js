@@ -6,6 +6,10 @@ export const aiOf = (model) => (/^codex:/.test(model || "") ? "codex" : "claude"
 /** The models of a chat's menu under a heading for each AI he is signed in to. One AI: no headings. The name when it isn't in the list (signed out). */
 export const groups = () => [{ ai: "claude", models: S.claude.models || [] }, { ai: "codex", models: S.ais?.codex?.state === "ok" ? S.ais.codex.models || [] : [] }].filter((g) => g.models.length);
 export const nameOf = (model) => groups().flatMap((g) => g.models).find((m) => m.id === model)?.name || (aiOf(model) === "codex" ? model.slice(6).split("-").map((w, i) => (i ? w[0]?.toUpperCase() + w.slice(1) : w.toUpperCase())).join(" ").replace(/^GPT /, "GPT-") : "");
+/** The model that really answers: one that is gone (a chat of 1.x, another plan) is not asked, the usual one of its AI is. */
+export const answers = (model) => { const l = groups().find((g) => g.ai === aiOf(model))?.models || []; return l.length && !l.some((m) => m.id === model) ? l[0].id : model || ""; };
+/** The name of the model a chat or an agent works with, also when it is the usual one (no id). */
+export const worksWith = (model) => nameOf(answers(model));
 /** state.faults that belong to a chat of this AI: what stops the other one isn't its business. */
 export const concerns = (f, ai) => (f.ai ? f.ai === ai : ai === "claude" || !["claude", "login", "limit", "offline", "slow"].includes(f.id));
 for (const id of ["codex", "agy"]) watch(() => S.ais?.[id]?.job?.url, (u) => { if (u && /^https:\/\//.test(u)) web(u); });

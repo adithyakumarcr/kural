@@ -44,6 +44,10 @@ test("Stop and the chip end what runs there; without the chip there are no tools
   await k.send(slow); await runs(); await k.do("set", { set: { device: "" } }); await H.until(() => !up(), "its end"); await k.idle(); await k.say(D("run_command", { command: "echo 9 > a" })); assert.ok(!fs.existsSync(path.join(x.home, "a"))); assert.match(x.got().at(-1), /its tools are gone/); assert.deepEqual(x.starts().at(-1).mcp, ["kural"]);
   await assert.rejects(async () => k.do("set", { set: { device: "d-none" } })); await k.do("set", { set: { device: x.dev } }); await x.call("device.remove", { id: x.dev }); assert.equal(k.c().device, "");
 });
+test("a computer that is taken out while its card waits: one line says so, the AI hears why, nothing goes there", WIN, async (t) => {
+  const x = await there(t, true), { k } = x; await k.send(D("run_command", { command: "echo 1 > a" })); const c = await k.card(); await x.call("device.remove", { id: x.dev }); await k.idle(); assert.ok(k.items("ask").find((i) => i.id === c.id).off); assert.ok(!fs.existsSync(path.join(x.home, "a")));
+  assert.deepEqual(k.items("line").map((l) => l.t), ["Not done: this chat doesn’t work on cell-robot any more."]); assert.match(JSON.stringify(x.log()), /took cell-robot out of this chat/);
+});
 test("in a folder he doesn't trust only Kural's own server is there", WIN, async (t) => {
   const w = H.place(t), home = path.join(w.base, "home"); fs.mkdirSync(home); process.env.FAKE_SSH_HOME = home; process.env.KURAL_TEST_SSH = FAKE; const x = await H.make(t, { w, trust: false }), { print } = await x.call("device.look", { host: "cell" }), { id } = await x.call("device.add", { name: "pi", host: "cell", user: "pi", password: "secret", print, moves: false }); await x.k.do("set", { set: { device: id, mode: "auto" } }); await x.k.say(D("run_command", { command: "echo 1 > a" }));
   const s = x.starts().at(-1).start; assert.ok(s.includes("--strict-mcp-config")); assert.equal(s.filter((a) => a === "--mcp-config").length, 1); assert.deepEqual(x.starts().at(-1).mcp, ["device", "kural"]); assert.equal(fs.readFileSync(path.join(home, "a"), "utf8"), "1\n");

@@ -25,6 +25,7 @@ export const ACTIONS = {
   "project.look": { id: "s" },                              // Try again: are its folders there now -> {there}. At most 3 s, also when the drive doesn't answer
   "repo.find": { id: "s", repo: "s", dir: "s", force: "b?" },            // a folder that isn't where it was: its new place, only when it is the same repository. Chats and changes go on there. why "ask": branches of the chats aren't in it, force takes it anyway
   "project.close": { id: "s" },                             // off the tabs, its apps stop, its Code ends. Its chats, folders and what it remembers stay, a chat that works goes on. The list of projects still has it: opening it there clears `closed`
+  "project.cloneStop": {},                                  // Cancel: what was made is taken away again, and project.clone answers {ok: false, why: "stopped"}
   "project.clone": { url: "s", into: "s" },                 // git clone into a new folder in `into` -> {folder}. How far: state.clone. https and ssh addresses, no other
   "project.trust": { id: "s", yes: "b", repo: "s?" },                   // "Do you trust the authors?" for every folder of the project that has no answer yet, or again from Manage project
   "project.tabs": { ids: "a" },                             // the order of the tabs on top
@@ -32,7 +33,7 @@ export const ACTIONS = {
   // chats
   "chat.new": { project: "s", mode: MODE + "?", draft: "o?", role: "s?" },   // -> {id}. role: "New chat as ..."
   "chat.open": { id: "s" },                                 // -> {chat, n}: with all items. n = number of its last event
-  "chat.set": { id: "s", set: "o" },                        // {title, folder, pinned, closed, seen, mode, model, draft: {text, chips, n}, device: a device's id or "", role: a role's id or ""}. n: the number of the host's last draft (dn) the page has seen; the newest wins
+  "chat.set": { id: "s", set: "o" },                        // {title, folder, pinned, closed, seen, mode, model, draft: {text, chips, n}, device: a device's id or "", role: a role's id or "", commit: {msg: {repo: text}, branch}: what he began on the commit page}. n: the number of the host's last draft (dn) the page has seen; the newest wins
   "chat.send": { id: "s", text: "s", chips: "a?", by: "voice?", keep: "b?" },         // while it works: joins the running answer or waits in the queue
   "agents.stop": { chat: "s", agent: "s?" },                // chat: the one that leads. agent: the chat of one of them; without: all
   "agents.go": { chat: "s" },                               // Continue: all that were stopped or cut off
@@ -54,7 +55,7 @@ export const ACTIONS = {
   "chat.find": { q: "s", project: "s?" },                   // -> {list: [{id, project, title, line}]}
 
   // what a chat changed. Only its own lines, never those of other chats or of the user
-  "changes.of": { id: "s" },                                // -> {files: [Change], mine: [paths he changed himself]}. Change.his: true when it holds a correction of his. Change.went: lines of his that went with the file. Change.out: why it can never be in a commit here (ignored by Git, keys, a repository of its own)
+  "changes.of": { id: "s", soon: "b?" },                    // -> {files: [Change], mine: [paths he changed himself]}. soon: what is known already; then the answer has soon: true (ask again without), or part: how many files there are (these were looked at, ask again). Change.his: true when it holds a correction of his. Change.went: lines of his that went with the file. Change.out: why it can never be in a commit here (ignored by Git, keys, a repository of its own)
   "changes.diff": { id: "s", path: "s", mine: "b?" },       // -> {path, before, after, isNew, gone, binary}: without the chat's lines, and with them. mine: his own lines in the file instead
   "changes.undo": { id: "s", paths: "a?", item: "s?", force: "b?" },  // nothing given: all. Somebody changed a line since: {ok: false, why: "ask", t, path}
   "changes.redo": { id: "s", paths: "a?", item: "s?", force: "b?" },             // a Redo that would take away his own words asks too: why "ask", lost: true
@@ -63,7 +64,7 @@ export const ACTIONS = {
   "changes.sendNotes": { id: "s" },
 
   // commit, push, pull request: the repos one after another. Progress comes as the "prs" item of the chat
-  "commit.plan": { id: "s" },                               // -> {branch, what: commit|push|pr, repos: [{repo, files, msg, base, behind, remote, why, stop: can't be committed (why says it), pr: a pull request is possible, left: [{path, t}] what stays out}]}
+  "commit.plan": { id: "s" },                               // -> {branch, what: commit|push|pr, repos: [{repo, files, msg, base, behind, remote, why, stop: can't be committed (why says it), pr: a pull request is possible, need: what is missing for one, where the server knows them, left: [{path, t}] what stays out}]}
   "commit.run": { id: "s", branch: "s", what: "commit|push|pr", msgs: "o", repos: "a?", typed: "s?" },   // typed: the name of the default branch, as he typed it himself. Without it a commit to main answers {why: "ask"}
   "commit.again": { id: "s", item: "s", repo: "s", what: "push|pr?" },        // one row that was refused, after the reason is gone
   "commit.takeBack": { id: "s", item: "s", repo: "s" },     // the last commit, only while it is not pushed
@@ -105,7 +106,7 @@ export const ACTIONS = {
   "voice.played": { say: "s", n: "n" },                     // the page has played this piece
 
   // other computers over SSH: with Kural's own key. The password is used once, to put the key there, and is never kept
-  "device.look": { host: "s", port: "n?" },                 // -> {print}: the fingerprint it shows, before a password goes anywhere
+  "device.look": { host: "s", port: "n?", name: "s?" },                // -> {print}: the fingerprint it shows, before a password goes anywhere
   "device.add": { name: "s", host: "s", port: "n?", user: "s", password: "s?", print: "s?", moves: "b" },     // -> {id}. No password: a key of his own ssh is used. moves: it can move something (a robot): every command needs the held key
   "device.set": { id: "s", set: "o" },                      // {name, moves}
   "device.setUp": { id: "s", password: "s", print: "s?" },  // puts the key there again
@@ -207,7 +208,7 @@ export const EVENTS = {
       // what he said so far. done with what: did = Kural did it itself, say = one short line about it;
       // pick = several fit, list [{n, t, sub}], he says or clicks a number; none = nothing was said; bad = say is the reason
   "voice.hears": { id: "s", on: "maybe|yes|no" },            // a conversation, while Kural speaks: perhaps he begins (quieter), he does (silent), it was nothing (it goes on)
-  "voice.thinks": { id: "s", on: "b" },                     // Kural is about to answer what they said
+  "voice.thinks": { id: "s", on: "b", says: "b?" },         // Kural is about to answer what they said. says: it isn't any more, the sound of its answer comes in a moment
   "voice.do": { name: "chat|code|board|settings|project|back|theme|stop|changes|list|act|scroll|job|send|clear|new|key|off", args: "o?", r: "n?" },   // the page does it: the words he said mean this. ui/src/voice/does.js says what each one is. With r it answers "voice.done"
   "voice.speak": { say: "s", n: "n", pcm: "any", rate: "n", last: "b?", chat: "s?", t: "s?" },    // Int16Array mono: the next piece of what Kural says, t its words. A new `say` ends the old one
   "voice.quiet": { say: "s?" },                             // stop playing at once
@@ -243,6 +244,7 @@ export const FRAME = {
   "code.unload": { project: "s" },                          // -> {ok: false, why: "dirty"} while something is unsaved
   "win.mic": { on: "b", busy: "b?" },                                   // -> {mic: "granted|denied|restricted|not-determined"} when on: what macOS says, which is asked here the first time. Voice is on: Kural's own page may use the microphone (never the preview, never the workbench). Off: nobody may
   "ui.focus": {},                                           // the keyboard comes from the workbench or the preview to the page: before the page puts the cursor into its box ("Add to chat", an element he picked). A focus() in the page alone doesn't move it
+  "ui.keep": {},                                            // what the page has stored itself goes to the disk now, not in a while: Kural may be ended by force
   "ui.typed": {},                                           // -> {ms}: how long ago he pressed a key in an editor, a terminal or the preview. A question that comes by itself waits until he doesn't type
   "ui.lift": { on: "b", back: "b?", at: "o?" },            // the page lies above everything while a menu, a list or Settings is open. back: closed with Esc, and the press that opened it took the keyboard from the editor: it goes back there. at: closed with a click on the native view at this place: that one gets it
   "preview.show": { url: "s", rect: "o", device: "o?", page: "s?" },       // page: the chat whose AI has a page of its own: that one, instead of the app (url "" then). {ok: false, why: "gone"} when it is closed. device: {w, h} of a tablet or a phone, made small enough to fit
@@ -284,7 +286,7 @@ export const FRAME_EVENTS = {
   "trust.ask": { project: "s" },                            // "Manage" in Restricted Mode: Kural's own answer is the only one, the page opens Manage project
   "notify.click": { chat: "s?", project: "s?" },
   "close.ask": { chats: "a", unsaved: "b?" },                              // he closes the window while these chats (ids) work: the page asks "Let them finish" or "Stop and close". unsaved: the disk is full and the last part of the chats is only in memory
-  "open.ask": { folders: "a", files: "a?", workspaces: "a?" },   // something in VS Code or the command line wants a folder that is no project: the page offers to make one
+  "open.ask": { folders: "a", files: "a?", workspaces: "a?", missing: "a?" },   // something in VS Code or the command line wants a folder that is no project: the page offers to make one. missing: what isn't there
 };
 /** The Board: every chat of every project, in columns. Off since the twelfth round (28 Dec 2026). true brings it back everywhere: title bar, key, menus, search
  *  box, voice, help. Without it "board" is no page: whoever asks for it, also what was saved, gets Chat. */
@@ -301,7 +303,8 @@ export const BRIDGE_UP = {
   "hello": { token: "s", project: "s", pid: "n" },
   "editor": { path: "s?", line: "n?", from: "n?", to: "n?", text: "s?" },     // where he is, for "this file" and "these lines"
   "dirty": { paths: "a" },                                  // files with unsaved text
-  "saved": { path: "s" },
+  "saved": { path: "s", before: "s?", at: "n?" },           // before: his text, when VS Code tidied it on the way (format on save). at: when that save began
+  "moved": { list: "a" },                                   // the tabs of these folders show the new place
   "draft": { text: "s?", chips: "a?" },                     // "Add to chat": into the box of the project's chat. He sends it himself
   "focusChat": {},
   "review": { path: "s?" },
@@ -322,6 +325,7 @@ export const BRIDGE_UP = {
 export const BRIDGE_DOWN = {
   "open": { path: "s", line: "n?", to: "n?", col: "n?", len: "n?", words: "s?", self: "b?" },      // self: it comes by itself (the change of an answer). Not over what he chose or typed a moment ago
   "diff": { path: "s", before: "s", title: "s" },
+  "moved": { list: "a" },                                   // folders he found again: [{from, to}], the oldest first. Open file tabs follow -> "moved"
   "save": { r: "n", paths: "a" },                           // save these if they are open and unsaved, before Kural writes them
   "problems": { r: "n", paths: "a?" },
   "marks": { files: "o" },                                  // what chats changed in the project, not committed yet, whole each time: {path: {add: [[from, to]], rem: [line], places: [{key, chat, from, to, old, two?}]}}
@@ -335,7 +339,7 @@ export const BRIDGE_DOWN = {
   "commands": { r: "n", q: "s" },                           // by voice -> "done" {v: [{id, t, yes}]}: the commands of the editor that fit these words; yes: he is asked first
   "names": { r: "n", q: "s?" },                             // by voice -> "done" {v: {path, list: [{t, path, line, to, kind}], lines}}: the names in the open file, with q in the whole project
   "git": {},                                                // Source Control should look again
-  "answer": { a: "n", ok: "b", v: "any?", t: "s?" },        // to ai.edit and ai.tab
+  "answer": { a: "n", ok: "b", v: "any?", t: "s?", never: "b?" },        // to ai.edit and ai.tab. never: to ask once more would say the same
   "found": { a: "n", t: "s?", at: "s?" },                   // to ai.find: the answer so far; what Claude looks at
 };
 
@@ -344,7 +348,7 @@ export const STATE = () => ({
   projects: [],     // {id, name, color 1-8, tint 0-8, closed: he closed it (no tab, not started), off: taken off the list of closed ones until he opens the folder again, about, workspace, folders: [chat folders], lastChat, lastPage, repos: [{id, dir, kind, access: edit|context|ask, git, branch, ahead, behind, remote, changed, missing, trust: "yes"|"no"|"" (not asked yet: nothing of the folder may run)}]}
   tabs: [],
   chats: {},        // id -> META of chat.mjs
-  apps: {},         // project -> [{id, repo, cmd, url, state: off|start|run|crash, out: [last lines], note}]
+  apps: {},         // project -> [{id, repo, cmd, url, state: off|start|run|crash, out: [last lines], note, at: the address he gave, n: counts the changes of a page Kural serves itself}]
   look: { mode: "dark", accent: "peacock", hue: null, ui: "Hanken Grotesk", code: "JetBrains Mono", size: 13, zoom: 0, tone: "" },
                     // zoom: -3 to 5, half steps. tone: the greys of the surfaces, "" = neutral (colors.js has the list)
   shortcuts: { list: [], say: "", at: "" },      // list: [{name, text, fill?}]. say: the one line about what came from 1.x by itself (shortcuts, and roles), until he closes it. at: the page of the settings that shows it
@@ -364,7 +368,7 @@ export const STATE = () => ({
                     // state: off | load (being fetched, load 0-100, got/total bytes) | start | ready | bad (t = why). names: [{id, t, about}] the voices to choose from. mic: "" = the system's
   ais: {},          // codex, agy -> {state: look | missing | old | out | ok | bad, who, plan, version, t, limits: {session, week, month: {used, resets}}, full: null | {until}: its limit is used up, models: [{id: "codex:...", name, s}] a chat can run on (ChatGPT only), job: null | {what: add | in | out, t, cmd, lines, url, code, terminal, bad}}
   usage: null,      // {session: {used 0-100, resets}, week: {used, resets}}
-  faults: [],       // {id, tone: grey|wait|bad, t, button?, chat?, project?, raw?: Claude's own words, until?: time, ai?: codex: only for chats that run on ChatGPT}
+  faults: [],       // {id, tone: grey|wait|bad, t, button?, chat?, project?, raw?: Claude's own words, until?: time, self?: it goes on by itself then, ai?: codex: only for chats that run on ChatGPT}
   notices: [],      // {id, t, at, chat?, project?}
   rules: { n: 0, wait: {} },      // n: counts changes, the page asks for the list again. wait: project -> how many rules came with its folder that he has not seen
   bridge: {},       // project -> true while its Code is connected

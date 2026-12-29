@@ -51,8 +51,8 @@ module.exports = (o = {}, log = () => {}) => {
     const late = setTimeout(() => ctl.abort("slow"), 6000);
     let text = "", cut = false, done = null;
     try {
-      const block = F.spot(ask.path, ask.before, ask.after).block;
-      const r = await call("/api/generate", { model, raw: true, stream: true, keep_alive: KEEP_ALIVE, prompt: F.prompt(ask), options: F.options(block && ask.start !== F.START) }, ctl.signal);
+      const { block, open } = F.size(ask);
+      const r = await call("/api/generate", { model, raw: true, stream: true, keep_alive: KEEP_ALIVE, prompt: F.prompt(ask), options: F.options(block, open) }, ctl.signal);
       if (!r.ok) return { error: (await r.text().catch(() => "")) || `Ollama answered ${r.status}` };
       let rest = ""; const dec = new TextDecoder();
       read: for await (const chunk of r.body) {
@@ -63,7 +63,7 @@ module.exports = (o = {}, log = () => {}) => {
           if (m.done) { cut = m.done_reason === "length"; break read; }
           // what is there is the answer. The abort only tells Ollama to stop; it also breaks this loop with an error, and that must
           // not look as if somebody had taken the question back: every comment and every empty line stayed without an answer
-          if (F.enough(text, ask, Date.now() - t0 >= (ask.calm ? CALM : LATE))) { if (block && !/<\|/.test(text)) text = F.whole(text); done = { text: F.tidy(text, ask, cut), raw: text }; ctl.abort(); return done; }
+          if (F.enough(text, ask, Date.now() - t0 >= (ask.calm ? CALM : LATE))) { [text, cut] = F.ended(text, ask); done = { text: F.tidy(text, ask, cut), raw: text }; ctl.abort(); return done; }
         }
       }
       return { text: F.tidy(text, ask, cut), raw: text };

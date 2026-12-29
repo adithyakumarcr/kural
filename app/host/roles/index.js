@@ -45,8 +45,8 @@ module.exports = (ctx) => {
     "role.look": () => { look(); return {}; },
     /** Without an id a new one. A ready made one stays itself and can go back; a project's is a file: he copies it. */
     "role.save": ({ id, role }) => {
-      const n = tidy(role); if (!id) { const made = add(n); save(); draw(); return { id: made }; } const r = need(id); if (r.from === "project") throw ctx.no("wrong", "This role is a file of the project. Make a copy to change it.");
-      if (names(id).some((x) => N.same(x, n.name))) throw ctx.no("name", `There is already a role called “${n.name}”.`);
+      const n = tidy(role), taken = () => ctx.no("name", `There is already a role called “${n.name}”.`); if (!id && names().some((x) => N.same(x, n.name))) throw taken(); if (!id) { const made = add(n); save(); draw(); return { id: made }; } const r = need(id); if (r.from === "project") throw ctx.no("wrong", "This role is a file of the project. Make a copy to change it.");
+      if (names(id).some((x) => N.same(x, n.name))) throw taken();
       if (r.from === "kural") { const { id: _, ...own } = READY.find((x) => x.id === id), was = N.neat(own); if (JSON.stringify(was) === JSON.stringify(n)) delete kept.ready[id]; else kept.ready[id] = { ...n, ...Object.fromEntries(["model", "effort", "mode"].map((k) => [k, n[k] || null])) }; }
       else kept.mine = kept.mine.map((x) => (x.id === id ? { id, ...n } : x)); save(); tell(id); return { id };
     },

@@ -41,7 +41,7 @@ module.exports = (ctx) => {
   /** His own account, in a test copy: left alone. */
   const own = (id) => { if (held(opt[id].bin, find(TABLE[id].program))) throw new Trouble("other", HELD); };
   async function enter(id, j, signal) {
-    own(id); j.set({ what: "in", t: "Opening the sign-in page", cmd: "", lines: [] }); await WORK[id].signIn(bin(id), env(id), { signal, url: (u) => j.set({ url: u, t: "Sign in in your browser." }), type: (f) => (j.type = f), code: (c) => j.set(c === "terminal" ? { terminal: true, t: `Open a terminal, run ${TABLE[id].program} and sign in there. Kural notices.` } : { code: c, t: c ? "Google shows you a code. Paste it here." : "Looking at the code" }) });
+    own(id); let sent = false; j.set({ what: "in", t: "Opening the sign-in page", cmd: "", lines: [] }); await WORK[id].signIn(bin(id), env(id), { signal, url: (u) => j.set({ url: u, t: "Sign in in your browser." }), type: (f) => (j.type = (c) => { sent = true; f(c); }), code: (c) => j.set(c === "terminal" ? { terminal: true, t: `Open a terminal, run ${TABLE[id].program} and sign in there. Kural notices.` } : { code: c, t: !c ? "Looking at the code" : sent ? "That code didn’t work. Copy it from Google once more." : "Google shows you a code. Paste it here." }) });
     await look(id); if (get(id).state !== "ok") throw new Trouble("other", get(id).t || "The sign-in didn’t work.");
   }
   /** What is missing for it to work: the program, a newer one, his account. */

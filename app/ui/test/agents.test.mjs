@@ -54,6 +54,11 @@ test("a notice names the chat that leads, and only when an agent asks", () => {
   notify({ chat: a.id, kind: "done", t: "x" }); assert.equal(told.length, 0); notify({ chat: a.id, kind: "ask", t: "Run it?" }); assert.equal(told[0][1].chat, a.parent); assert.ok(told[0][1].title.endsWith(S.chats[a.parent].title)); S.app = false;
 });
 
+test("a line names the model an agent works with, also the usual one, which has no id", async () => {
+  const { worksWith } = await import("../src/core/ais.js"), was = S.claude.models; S.claude.models = [{ id: "opus", name: "Opus 5.5" }, { id: "haiku", name: "Haiku 5.5" }];
+  assert.equal(worksWith(""), "Opus 5.5"); assert.equal(worksWith("haiku"), "Haiku 5.5"); assert.equal(worksWith("codex:gpt-6-luna"), "GPT-6 Luna"); assert.equal(worksWith("gone"), "Opus 5.5", "what is gone is not asked: the usual one answers"); { const ais = S.ais; S.ais = { codex: { state: "ok", models: [{ id: "codex:gpt-6", name: "GPT-6" }] } }; assert.equal(worksWith("codex:gpt-4"), "GPT-6"); S.ais = ais; } S.claude.models = []; assert.equal(worksWith(""), ""); S.claude.models = was;
+});
+
 test("an agent that is gone leaves its place to the leading chat", async () => {
   const a = Object.values(S.chats).find((c) => c.parent); await A.openAgent(a.parent, a.id); assert.equal(near.value.id, a.id); A.onEvent("chat.gone", { id: a.id }); assert.equal(near.value.id, a.parent);
 });

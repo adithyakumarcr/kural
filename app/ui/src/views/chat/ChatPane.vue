@@ -1,7 +1,7 @@
 <script setup>
 // One pane: its row of chats, like the tabs of a browser, and under it the chat it shows with a box of its own. Which panes there are
 // and what stands in their rows: core/panes.js.
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue"; import { S, project, stateOf, faceOf } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { MAX, panes } from "../../core/panes.js"; import { Ic } from "../../parts/index.js"; import { MENUS } from "../../kit/menus.js";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue"; import { S, project, stateOf, faceOf, mod } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { MAX, panes } from "../../core/panes.js"; import { Ic } from "../../parts/index.js"; import { MENUS } from "../../kit/menus.js";
 import ChatMenu from "./ChatMenu.vue"; import Rename from "./Rename.vue"; import Stream from "./Stream.vue"; import Composer from "../../core/Composer.vue"; import { called, colorOf, doesOf, rows as roles, chatAs } from "../../core/roles.js"; import Menu from "../../kit/Menu.vue";
 const p = defineProps({ pane: Object, act: Boolean /* the one he is in */, many: Boolean, side: Boolean /* beside the code */, slim: Boolean, low: Boolean /* no height for the big question */, fold: Boolean /* only its row of tabs */, lifted: String /* the chat he drags */ }), emit = defineEmits(["grab"]);
 // lead: the chat of the tab. c: what stands under it, the chat itself or one of its agents
@@ -10,6 +10,7 @@ const lead = computed(() => (p.pane.on ? S.open[p.pane.on] : S.spares[S.projectI
 const bare = computed(() => !p.side && !p.many && list.value.length < 2 && empty.value);
 const SIGN = { run: ["run", "Working"], ask: ["ask", "Needs you"], bad: ["bad", "Stopped by itself"], done: ["new", "Finished, not opened yet"] }, sign = (x) => SIGN[stateOf(x)];
 const naming = ref(""), named = (id, v) => { if (v) A.rename(id, v); naming.value = ""; S.focusBox++; };
+watch(() => S.nameTab, () => { if (p.act && p.pane.on) naming.value = p.pane.on; });
 const show = (id) => { A.openChat(id, S.page); S.focusBox++; }, add = async () => { A.paneFocus(p.pane.id); await A.newChat(); S.focusBox++; };
 
 // ---------- the menu of a tab, at the tab
@@ -43,7 +44,7 @@ watch(empty, async (v, was) => { if (was && !v && p.act) { await nextTick(); S.f
         <div v-for="t in list" :key="t.id" class="ct" :class="{ on: t.id === pane.on, off: t.id === lifted }" :data-chat="t.id" @contextmenu.prevent="open(t, $event.currentTarget)"><Rename v-if="naming === t.id" :value="t.title" label="Name of the chat" @done="(v) => named(t.id, v)" />
           <template v-else><button class="n" role="tab" :aria-selected="t.id === pane.on" :title="called(t) + (t.role && called(t) !== t.role.name ? '\nRole ' + t.role.name : '') + (sign(t) ? ', ' + sign(t)[1].toLowerCase() : '') + (t.branch ? '\nBranch ' + t.branch : '')" @mousedown.prevent @pointerdown="$event.button === 0 && !(S.os === 'mac' && $event.ctrlKey) /* the right click of a Mac */ && (show(t.id), emit('grab', $event, t))" @click="$event.detail || show(t.id)" @auxclick.prevent="$event.button === 1 && A.closeTab(t.id)" @dblclick="naming = t.id" @keydown="key($event, t)"><i v-if="sign(t)" class="slash" :class="sign(t)[0]" /><Ic v-if="t.role" :n="t.role.sign" :s="12" :style="{ color: colorOf(t.role.color) }" /><span class="ell">{{ called(t) }}</span></button>
             <button class="x" :title="'Close ' + t.title" :aria-label="'Close ' + t.title" tabindex="-1" @mousedown.prevent @click.stop="A.closeTab(t.id)"><Ic n="close" :s="12" /></button></template></div></div>
-      <button class="ib" title="New chat" aria-label="New chat" @mousedown.prevent @click="add" @contextmenu.prevent="S.menu = 'as ' + pane.id"><Ic n="add" /></button><Menu :name="'as ' + pane.id" title="New chat as ..." cls="none" :width="320" :items="[{ cap: 'New chat as' }, ...roles(S.projectId, chatAs)]" /><span class="sp" />
+      <button class="ib" :title="`New chat (${mod}T)`" aria-label="New chat" @mousedown.prevent @click="add" @contextmenu.prevent="S.menu = 'as ' + pane.id"><Ic n="add" /></button><Menu :name="'as ' + pane.id" title="New chat as ..." cls="none" :width="320" :items="[{ cap: 'New chat as' }, ...roles(S.projectId, chatAs)]" /><span class="sp" />
       <span v-if="lead?.branch && !empty && !side" class="s3 ell br" :title="'Branch ' + lead.branch">{{ lead.branch }}</span>
       <slot v-if="lead" name="end" :c="lead" :empty="empty" /><ChatMenu v-if="lead?.id" :c="lead" :name="'chat ' + pane.id" title="More" cls="ib" page right @rename="naming = lead.id"><Ic n="more" /></ChatMenu><slot name="last" />
       <span v-if="of" class="ctx" :style="{ left: x + 'px' }"><ChatMenu :c="of" :first="first" :name="menu" title="Chat" cls="none" page @rename="naming = of.id" /></span></div>
@@ -55,7 +56,7 @@ watch(empty, async (v, was) => { if (was && !v && p.act) { await nextTick(); S.f
 </template>
 <style scoped>
 .cp{position:absolute;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--work);container:cp/inline-size}
-.fold>*:not(.crow){display:none}.fold .crow{height:100%}.crow{height:var(--head);flex:none;display:flex;align-items:center;gap:2px;padding-right:8px;background:var(--bg);box-shadow:inset 0 -1px var(--line);position:relative}.crow>*{flex:none}.crow>.sp{flex:1}.crow>.ib:first-of-type{margin-left:4px}
+.fold>*:not(.crow){display:none}.fold .crow{height:100%}.crow{height:var(--head);flex:none;user-select:none;display:flex;align-items:center;gap:2px;padding-right:8px;background:var(--bg);box-shadow:inset 0 -1px var(--line);position:relative}.crow>*{flex:none}.crow>.sp{flex:1}.crow>.ib:first-of-type{margin-left:4px}
 .crow>.cts{flex:0 1 auto}.cts{display:flex;align-self:stretch;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;position:relative;--l:0px;--r:0px;mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent)}.cts.l,.cts.lr{--l:20px}.cts.r,.cts.lr{--r:20px}.cts::-webkit-scrollbar{display:none}
 /* the one he sees is of the surface under it, the others stand in the row. In the pane he is in it has the line of VS Code's tabs, in text colour */
 .ct{position:relative;width:190px;flex:0 1 auto;min-width:112px;display:flex;align-items:center;border-right:1px solid var(--line);color:var(--t3);transition:color .1s}.ct:hover{color:var(--t1)}.ct.on{background:var(--work);color:var(--t2)}.act .ct.on{color:var(--t1)}.many.act .ct.on::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--t1)}.ct.off{opacity:.4}

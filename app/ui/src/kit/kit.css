@@ -8,7 +8,7 @@
   --t1:var(--text-primary);--t2:var(--text-secondary);--t3:var(--text-muted);
   --hov:color-mix(in srgb,var(--text-primary) 6%,transparent);--sel:color-mix(in srgb,var(--text-primary) 10%,transparent);
   --acc:var(--accent-fill);--on:var(--accent-on-fill);--wait:var(--warning-text);--mark:var(--warning-text);--edge:#6B7577;--bad:var(--removed-text);--good:var(--added-text);
-  --ui:"Hanken Grotesk";--code:"JetBrains Mono";--z:1;--side:240px;--head:40px;--ease:cubic-bezier(.2,0,0,1);
+  --ui:"Hanken Grotesk","Kural Tamil";--code:"JetBrains Mono","Kural Tamil";--z:1;--side:240px;--head:40px;--ease:cubic-bezier(.2,0,0,1);
 }
 :root[data-theme="light"]{--mark:#B87400;--edge:#8D9698;--fill:color-mix(in srgb,var(--text-primary) 7%,transparent);--sel:color-mix(in srgb,var(--text-primary) 8%,transparent);--hov:color-mix(in srgb,var(--text-primary) 4%,transparent)}
 html,body,#app{height:100%;width:100%}
@@ -56,7 +56,7 @@ input,textarea{outline:none}textarea{resize:none}
 .seg{display:inline-flex;gap:2px;flex:none}.seg button{height:28px;padding:0 10px;border-radius:6px;color:var(--t3);display:inline-flex;align-items:center;gap:6px;transition:background .1s,color .1s}.seg button:hover{color:var(--t1)}.seg .on{background:var(--sel);color:var(--t1);font-weight:500}
 
 /* ---- 3 tabs of a panel */
-.tabs{display:flex;align-self:stretch;gap:16px}.tabs button:focus-visible{outline-offset:-2px}.tabs button{position:relative;color:var(--t3);display:flex;align-items:center;gap:6px}.tabs button:hover{color:var(--t1)}.tabs .on{color:var(--t1);font-weight:500}.tabs .on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--t1)}
+.tabs{display:flex;align-self:stretch;gap:16px}.tabs button:focus-visible{outline:none}.tabs button:focus-visible::before{content:"";position:absolute;inset:7px -6px;border-radius:4px;outline:2px solid var(--accent-focus)}.tabs button{position:relative;color:var(--t3);display:flex;align-items:center;gap:6px}.tabs button:hover{color:var(--t1)}.tabs .on{color:var(--t1);font-weight:500}.tabs .on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--t1)}
 
 /* ---- 4 row: everything that is a list. 28 high, or .two with a second line. The right side (.end) may wait for the mouse (.hid). */
 .row{display:flex;align-items:center;gap:8px;min-height:28px;width:100%;padding:4px 8px;border-radius:6px;text-align:left;min-width:0;transition:background .1s}

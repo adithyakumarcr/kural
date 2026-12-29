@@ -2,7 +2,7 @@
 // "Keep this as a rule?". What it knows stands in c.claude.told: rules (the sum of the text it was told last), first (the one its session began
 // with), gave (those that came later, because a message or a file needed them).
 const R = require("./core"), P = require("../claude/prompt"), S = require("../claude/steps");
-const LATER = new Set(["Read", "Edit", "Write", "NotebookEdit"]), SHOWN = 60;
+const LATER = new Set(["Read", "Edit", "Write", "NotebookEdit"]), SHOWN = 60, many = (n) => (n > SHOWN ? n : 0);      // a message keeps the names of 60, and how many there were
 /** Told once, at the start of a chat of his (an agent asks nothing). */
 const OFFER = `Rules. The user can keep rules for this project; Kural gives you those that count.
 - When they correct you in the same thing a second time, or say how things are always to be done here, do it, and end that answer with a line of its own, the very last one: \`**Keep as a rule:** <one short sentence in the user's language>\`. Kural makes a question with a button of it, so say nothing else about it. At most once in a conversation, never for a wish that is only about the present task.
@@ -25,12 +25,12 @@ class InRules {
     if ((was.rules || "") !== sum) notes.push(text ? `${was.rules ? "The user's rules changed. From now on these count, and those you were told before don't:" : "The user has rules for this project. They count from now on:"}\n${text}` : "The user took away all rules: those you were told before don't count any more.");
     const gave = was.gave || [], at = chips.filter((c) => c.k === "file" || c.k === "open" || c.path || c.data?.path).map((c) => c.path || c.data?.path).filter(Boolean).map((p) => this.chat.inRepo(p) || p), hit = R.needed(l, { files: at, named: (n) => P.mentioned(words, n) }), fresh = hit.filter((r) => r.when === "named" || !gave.includes(key(r)));
     if (fresh.length) notes.push(R.given(fresh)); const shown = [...l.filter((r) => !R.waits(r)), ...hit];
-    return { notes, told: { rules: sum, first: was.first || "", gave: [...new Set([...gave, ...fresh.map(key)])].slice(-200) }, shown: shown.slice(0, SHOWN).map(name) };
+    return { notes, told: { rules: sum, first: was.first || "", gave: [...new Set([...gave, ...fresh.map(key)])].slice(-200) }, shown: shown.slice(0, SHOWN).map(name), n: many(shown.length) };
   }
   /** It is about to work on a file: a long rule for such files comes along, once. */
   file(tool, input, cwd) {
     if (!LATER.has(tool) || !S.fileOf(input)) return ""; const f = this.chat.inRepo(this.chat.full(S.fileOf(input), cwd)); if (!f) return ""; const gave = this.told.gave || [], l = R.needed(this.now, { files: [f] }).filter((r) => !gave.includes(key(r))); if (!l.length) return "";
-    const c = this.chat.c; this.chat.set({ claude: { ...c.claude, told: { ...this.told, gave: [...gave, ...l.map(key)].slice(-200) } } }); const me = c.items.findLast((i) => i.k === "me" && !i.wait); if (me?.rules) this.chat.put(me.id, { rules: [...new Set([...me.rules, ...l.map(name)])].slice(0, SHOWN) }); return R.given(l);
+    const c = this.chat.c; this.chat.set({ claude: { ...c.claude, told: { ...this.told, gave: [...gave, ...l.map(key)].slice(-200) } } }); const me = c.items.findLast((i) => i.k === "me" && !i.wait); if (me?.rules) { const all = [...new Set([...me.rules, ...l.map(name)])]; this.chat.put(me.id, { rules: all.slice(0, SHOWN), rulesN: many((me.rulesN || me.rules.length) + all.length - me.rules.length) }); } return R.given(l);
   }
   /** It is about to change the file of a rule. What stood there and he has not seen: his yes is to the lines on the card, not to that. */
   before(tool, input, cwd) { const f = this.ofRule(tool, input, cwd); if (f) try { this.unread = { ...this.unread, [f]: tool !== "Write" && this.area.unread(this.chat.project, f) }; } catch (e) { this.ctx.log(`rules: ${e.message}`); } }

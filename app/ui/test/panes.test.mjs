@@ -22,6 +22,9 @@ test("closing: the right one follows, the last of a pane takes the pane along, r
   P.split(l, l.at, "right", "c"); assert.equal(show(l), "R(aB | C)"); P.close(l, "c"); assert.equal(show(l), "aB"); assert.equal(at(l), "b"); P.reopen(l); assert.equal(show(l), "abC", "its pane is gone: beside the others"); whole(l);
   P.close(l, "a"); P.remove(l, "a"); assert.equal(P.reopen(l), "", "a deleted chat doesn't come back"); P.close(l, "b"); assert.equal(P.reopen(l, () => false), ""); P.close(l, "c"); assert.deepEqual(P.tabs(l), []); whole(l);
 });
+test("a deleted chat comes back to its place, and never twice", () => {
+  const l = P.fresh(["a", "b", "c"]); P.open(l, "b"); const at = P.placeOf(l, "b"); P.remove(l, "b"); assert.equal(show(l), "aC"); P.putBack(l, at); P.putBack(l, at); assert.equal(show(l), "aBc"); assert.equal(P.placeOf(l, "x"), null); P.putBack(l, null); P.remove(l, "b"); P.putBack(l, { ...at, pane: "gone" }); assert.equal(show(l), "aC"); whole(l);
+});
 test("close others keeps the other panes", () => { const l = P.fresh(["a", "b", "c", "d"]); P.split(l, l.at, "right", "d"); P.closeOthers(l, "b"); assert.equal(show(l), "R(B | D)"); assert.equal(at(l), "b"); assert.equal(l.gone.length, 2); whole(l); });
 test("moving: i counts the row as he sees it", () => {
   const l = P.fresh(["a", "b", "c"]), p = l.at; P.move(l, "a", p, 3); assert.equal(show(l), "bcA"); P.move(l, "a", p, 0); assert.equal(show(l), "Abc"); P.move(l, "a", p, 1); assert.equal(show(l), "Abc", "its own place"); P.move(l, "a", p, 2); assert.equal(show(l), "bAc");

@@ -6,8 +6,10 @@ const web = (url) => { try { return /^https?:$/.test(new URL(url).protocol); } c
 const own = (url, asked) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && (where(u.hostname) === "here" || u.host === new URL(asked).host); } catch { return false; } };
 
 module.exports = function preview(electron, frame, { emit, keys, openUrl }) {
-  const { WebContentsView, session } = electron; let view = null, rect = null, device = null, error = "", live = false, small = false, level = 0, errors = [];   // live: a page is there. Device emulation before that crashes the whole app (a null in the main process)
+  const { WebContentsView, session } = electron; let view = null, rect = null, device = null, error = "", live = false, small = false, level = 0, errors = [], going = 0, turn = 0;   // live: a page is there. Device emulation before that crashes the whole app (a null in the main process)
   const state = (more = {}) => { if (!view) return; const wc = view.webContents; emit("preview.state", { errors, url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(), app: own(wc.getURL(), view.asked), ...(error ? { error } : {}), ...more }); };
+  /** going: the address he asked for is on its way. Until then the page there is still the old one: loading THAT anew would bring it back. */
+  const load = () => { const n = going = ++turn; view.webContents.loadURL(view.asked).catch(() => {}).finally(() => { if (going === n) going = 0; }); };
   function make() {
     const ses = session.fromPartition("persist:kural-preview"); ses.setPermissionRequestHandler((_, p, cb) => cb(p === "clipboard-sanitized-write" || p === "fullscreen")); ses.setPermissionCheckHandler((_, p) => p === "clipboard-sanitized-write" || p === "fullscreen"); ses.removeAllListeners("will-download"); ses.on("will-download", (e) => e.preventDefault());
     view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false } }); const wc = view.webContents; view.setBackgroundColor("#ffffff");
@@ -28,10 +30,10 @@ module.exports = function preview(electron, frame, { emit, keys, openUrl }) {
     const size = { width: device.w, height: device.h }; view.webContents.enableDeviceEmulation({ screenPosition: device.w < 768 ? "mobile" : "desktop", screenSize: size, viewSize: size, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, scale: scale * frame.zoom });
   }
   return {
-    async show(a) { if (!web(a.url)) return { ok: false, why: "url", t: "Only web pages can be shown here." }; if (!view) make(); rect = a.rect; device = a.device || null; const wc = view.webContents, now = wc.getURL(); let same = false; try { same = new URL(a.url).href === (view.asked || "") && now && !error; } catch {} frame.show(view, { focus: false }); place(); if (!same) { view.asked = new URL(a.url).href; wc.loadURL(a.url).catch(() => {}); } else state(); return {}; },
+    async show(a) { if (!web(a.url)) return { ok: false, why: "url", t: "Only web pages can be shown here." }; if (!view) make(); rect = a.rect; device = a.device || null; const wc = view.webContents, now = wc.getURL(); let same = false; try { same = new URL(a.url).href === (view.asked || "") && now && !error; } catch {} frame.show(view, { focus: false }); place(); if (!same) { view.asked = new URL(a.url).href; load(); } else state(); return { fresh: !same }; },
     place(a) { rect = a.rect; place(); }, zoom(n) { level = n; place(); }, hide() { if (view) frame.hide(view); },
     do(what) { if (!view) return; const wc = view.webContents, h = wc.navigationHistory;
-      if (what === "reload") { error || !wc.getURL() ? wc.loadURL(view.asked).catch(() => {}) : wc.reloadIgnoringCache(); } else if (what === "back") h.goBack(); else if (what === "forward") h.goForward(); else if (what === "tools") wc.isDevToolsOpened() ? wc.closeDevTools() : wc.openDevTools({ mode: "detach" }); },
+      if (what === "reload") { error || going || !wc.getURL() ? load() : wc.reloadIgnoringCache(); } else if (what === "back") h.goBack(); else if (what === "forward") h.goForward(); else if (what === "tools") wc.isDevToolsOpened() ? wc.closeDevTools() : wc.openDevTools({ mode: "detach" }); },
     close() { if (view) { frame.remove(view); view.webContents.close(); view = null; live = small = false; } }, get wc() { return view?.webContents; },
     /** The page Design may work on. */ get mine() { const wc = view?.webContents; return wc && !error && own(wc.getURL(), view.asked) ? wc : null; },
   };

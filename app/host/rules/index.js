@@ -53,8 +53,9 @@ module.exports = (ctx) => {
   const told = (p, f) => { ctx.fire("bridge:saved", { project: p.id, path: f }); ctx.fire("repo:changed", { project: p.id, repo: f.slice(0, f.indexOf("/")) }); };
   function add({ project: pid = "", t, who = pid ? "me" : "every", repo = "", not = "" /* moved: its own name is free */, ...o }) {
     const r = R.neat({ ...o, t }), p = project(pid); if (!r.t) throw no("Write what should hold, in one sentence."); if (who !== "every" && !p) throw no("That project is not there."); const name = R.nameOf(r.t, names(pid, not));
-    if (who === "team") { const h = home(p, repo); let rel = `.kural/rules/${name}.md`; for (let i = 2; fs.existsSync(path.join(h.dir, rel)); i++) rel = `.kural/rules/${name}-${i}.md`; put(p, h, rel, R.print(r)); all(); return { id: `${h.id}/${rel}` }; }
-    const l = who === "every" ? db.every : mine(pid), same = !not && l.find((x) => x.t === r.t && (x.repo || "") === repo && x.when === r.when && x.about === r.about && x.globs.join() === r.globs.join()); if (same) { same.on = true; save(); all(); return { id: same.id, had: true }; }
+    const equal = (x) => x.id !== not && x.t === r.t && x.when === r.when && x.about === r.about && x.globs.join() === r.globs.join();      // the same rule again is no second one
+    if (who === "team") { const h = home(p, repo), has = team(p).find((x) => x.repo === h.id && equal(x)); if (has) { if (has.state) accept(h.dir, [has.sum]); const at = real(h.dir); db.off[at] = (db.off[at] || []).filter((x) => x !== has.rel); save(); all(); return { id: has.id, had: true }; } let rel = `.kural/rules/${name}.md`; for (let i = 2; fs.existsSync(path.join(h.dir, rel)); i++) rel = `.kural/rules/${name}-${i}.md`; put(p, h, rel, R.print(r)); all(); return { id: `${h.id}/${rel}` }; }
+    const l = who === "every" ? db.every : mine(pid), same = l.find((x) => (x.repo || "") === repo && equal(x)); if (same) { same.on = true; save(); all(); return { id: same.id, had: true }; }
     const id = `r-${crypto.randomBytes(5).toString("hex")}`; l.push({ id, name, ...r, on: true, ...(who === "me" && repo ? { repo } : {}) }); save(); all(); return { id };
   }
   function remove(id, pid) {

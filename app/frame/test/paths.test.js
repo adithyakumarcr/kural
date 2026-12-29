@@ -7,3 +7,6 @@ test("a path from VS Code is the one Kural knows, also with Windows' other lette
 test("the frame compares folders with it: the ones he trusts, and the ones he is asked about", () => {
   const t = require("fs").readFileSync(require("path").join(__dirname, "..", "main.js"), "utf8"); assert.match(t, /no = folders\.filter\(\(x\) => !write\.has\(ok, x\)\)/); assert.match(t, /folders = write\.once\(\[\.\.\.folders, \.\.\.all\]\)/);
 });
+test("what isn't there is told apart from what is", async () => {
+  const w = paths("linux"), no = require("path").join(__dirname, "none", "x.js"); assert.deepEqual(await w.split([__dirname, no, __filename + "/y"]), { there: [__dirname], missing: [no, __filename + "/y"] }); assert.deepEqual(await w.split([]), { there: [], missing: [] });
+});

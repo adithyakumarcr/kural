@@ -21,14 +21,14 @@ function choice(t) {
 /** Only a number: "2", "Two.", "number two". Also what "two" and "four" are misheard as. */
 const alone = (t) => { const x = plain(t).replace(/^(?:numbers?|option|no) (?=\S)/, "").replace(/^#\s?(?=\d)/, ""); return x in NEAR || number(x) !== null; };
 /** Without the full stop, "please" and "Kural": what Whisper adds and people say. */
-const plain = (t) => String(t).toLowerCase().replace(/[“”"]/g, "").replace(/(?<!\w)[‘’'`]|[‘’'`](?!\w)/g, "").replace(/’/g, "'").replace(/[,!?;:]+/g, " ").replace(/\.+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim()
+const plain = (t) => String(t).toLowerCase().replace(/[“”"]/g, "").replace(/(?<!\w)[‘’'`]|[‘’'`](?!\w)/g, "").replace(/’/g, "'").replace(/[,!?;:]+/g, " ").replace(/\.+(?=\s|$)/g, " ").replace(/\bnevermind\b/g, "never mind").replace(/\s+/g, " ").trim()
   .replace(/^(?:(?:okay|ok|hey|kural|kurol|coral|please|now|and|then|um|uh|so|can you|could you|would you|will you|let's|let us|just|go ahead and|i want (?:you )?to|i'd like (?:you )?to|i would like (?:you )?to) )+(?=\S)/, "").replace(/(?: (?:please|now|kural|for me|again please|in the editor|thanks|thank you))+$/, "").trim().replace(/^((?:split|scroll|move)\b.*) (?:write|rite)$/, "$1 right");
 
 /** Every word that could be a yes. Whoever says one of these while a card waits is told to click. More than claude/chat.js takes for a yes. */
 const AGREE = /^(?:(?:yes|yeah|yep|yup|ya|ja|jawohl|aye|ok|okay|okey|k|sure|of course|certainly|absolutely|definitely|right|fine|good|great|perfect|correct|klar|genau|gut|mach|please|kural|then|just|now|i|you|we|can|may|do|that|this|it|them|so|go|ahead|on|run|start|execute|send|allow|allowed|accept|accepted|approve|approved|confirm|confirmed|agree|agreed|permit|permission|granted|proceed|continue|always|all|everything|in|chat|hold|press|click|enter|commit|push|to|main|the|command|commands|robot|machine|is|sounds|looks|with|and|for|me|once|thanks|thank|a|lets|let's|let|us|button|card|yes's|go's)\b[\s.,!?]*)+$/i;
 const CORE = /\b(yes|yeah|yep|yup|ya|ja|jawohl|aye|ok|okay|okey|k|sure|of course|certainly|absolutely|definitely|right|fine|good|great|perfect|correct|klar|genau|gut|mach|do|go|run|start|execute|send|allow|allowed|accept|accepted|approve|approved|confirm|confirmed|agree|agreed|permit|permission|granted|proceed|continue|always|press|click|enter|commit|push|hold)\b/i;
 const agrees = (t) => { const s = String(t).replace(/[“”"’'`]/g, "'").trim(); return AGREE.test(s) && CORE.test(s) && s.split(/\s+/).length <= 10; };
-const refuses = (t) => /^(?:no|nope|nein|don't|dont|do not|deny|denied|refuse|reject|not now|never|skip|skip it)(?: (?:do|run|allow|send|that|it|this|don't|do it|way|thanks|thank you))*$/.test(plain(t));
+const refuses = (t) => /^(?:no|nope|nein|don't|dont|do not|deny|denied|refuse|reject|not(?: now)?|never mind|never|skip|skip it)(?: (?:do|run|allow|send|that|it|this|don't|do it|way|thanks|thank you))*$/.test(plain(t));
 
 const PAGE = { chat: "chat", "the chat": "chat", chats: "chat", code: "code", "the code": "code", editor: "code", "the editor": "code", ...(BOARD ? { board: "board", "the board": "board" } : {}), settings: "settings", "the settings": "settings" };
 /** The pages of the settings, and the rules of the project, by the names people give them. The first ones only with "settings" or "page" beside them: alone they are words of every day. */
@@ -60,7 +60,7 @@ const SAME = [
 ];
 /** What the editor, the message and the page can do besides. The rest is found in what is on the screen (act.js), so that nothing has to be listed twice. */
 const nav = (what) => ({ do: "nav", what }), key = (name) => ({ do: "key", name }), THE = "(?:the |this |that |my |your )?";
-const WINDOW = "(?:(?:the|this|that|my|kural's) )?(?:settings|setting|window|menu|dialogue?|box|page|pop-?up|search|list|manage project|project (?:page|window|settings|menu|list)|manage project (?:page|window))", TOWARDS = "(?: (?:to the )?(right|down|bottom|below|side|left))?";
+const WINDOW = "(?:(?:the|this|that|my|kural's) )?(?:settings|setting|window|menu|dialogue?|box|page|pop-?up|search|list|changes|review|preview|manage project|project (?:page|window|settings|menu|list)|manage project (?:page|window))", TOWARDS = "(?: (?:to the )?(right|down|bottom|below|side|left))?";
 const beside = (m) => (/down|bottom|below/.test(m[1] || "") ? "Down" : "Right");
 const MORE = [
   // what lies over the page goes first; act.js asks the page
@@ -74,7 +74,8 @@ const MORE = [
   [/^(?:delete|remove|trash) (?:this|the|that|the open|the current) file$/, { do: "delete", q: "" }],
   [/^(?:go to|show|show me|jump to|open|take me to|find|where is) (?:the |its |this )?definition$|^where is (?:this|that|it) (?:defined|made|declared)$/, nav("definition")], [/^(?:show|show me|find|go to|list) (?:all )?(?:the |its )?(?:references|usages|uses)$|^where is (?:this|that|it) used$/, nav("references")],
   [/^save(?: (?:it|this|that|the file|this file|file|all|everything))?$/, nav("save")],
-  [/^(?:hide|close|show|open|toggle)(?: the)? (?:left |right )?(?:side ?bar|side panel)$/, nav("sidebar")], [/^(?:open|show|show me|go to|hide|close|toggle)(?: the| a)? (?:terminal|console)$/, nav("terminal")], [/^(?:hide|close|toggle|show)(?: the)? (?:bottom )?panel$/, nav("panel")],
+  [/^(?:hide|close)(?: the)? (?:left |right )?(?:side ?bar|side panel)$/, { ...nav("sidebar"), q: "close", word: "Closed." }], [/^(?:hide|close)(?: the)? (?:terminal|console)$/, { ...nav("terminal"), q: "close", word: "Closed." }], [/^(?:hide|close)(?: the)? (?:bottom )?panel$/, { ...nav("panel"), q: "close", word: "Closed." }],
+  [/^(?:show|show me|open)(?: the)? (?:left |right )?(?:side ?bar|side panel)$/, { ...nav("sidebar"), q: "open" }], [/^toggle(?: the)? (?:left |right )?(?:side ?bar|side panel)$/, nav("sidebar")], [/^(?:open|show|show me|go to|toggle)(?: the| a)? (?:terminal|console)$/, nav("terminal")], [/^show(?: me)?(?: the)? (?:bottom )?panel$/, { ...nav("panel"), q: "open" }], [/^toggle(?: the)? (?:bottom )?panel$/, nav("panel")],
   [/^(?:open|show|show me|go to)(?: the)? (?:explorer|file ?tree|files|file list)$/, nav("explorer")], [/^(?:open|show|show me|go to)(?: the)? (?:source control|git)$/, nav("scm")],
   [/^(?:go to |show |show me |jump to )?(?:the )?next change$/, nav("nextChange")], [/^(?:go to |show |show me |jump to )?(?:the )?(?:previous|last one|change before) ?(?:change)?$/, nav("prevChange")], [/^(?:keep|accept|take) (?:it|this|that|the change|this change|that change)$|^keep$/, nav("keep")], [/^(?:undo|reject|revert) (?:it|this|that|the change|this change|that change)$|^undo$/, nav("undo")],
   [/^(?:zoom in|bigger|larger|make (?:it|everything|(?:the )?text) (?:bigger|larger))$/, key("zoomIn")], [/^(?:zoom out|smaller|make (?:it|everything|(?:the )?text) smaller)$/, key("zoomOut")], [/^(?:reset (?:the )?zoom|normal size|zoom reset)$/, key("zoomReset")],
@@ -82,8 +83,9 @@ const MORE = [
   [/^(?:(?:start|open|make|create|begin) )?(?:a |another |the )?new (?:chat|conversation)$/, { do: "newChat" }],
   [/^(?:(?:start|open|make|create|begin) )?(?:a |another |the )?new (?:chat|conversation) as (?:a |an |the |my )?(.+)$/, (m) => ({ do: "newChat", role: m[1] })],
   [new RegExp(`^(?:send|submit)(?: ${THE}(?:it|message|that|this|off))?$`), { do: "send" }], [new RegExp(`^(?:clear|delete|empty|remove|discard) ${THE}(?:message|box|draft|text)$|^start over$`), { do: "clear" }],
+  [new RegExp(`^(?:commit(?: and push)?|push|merge)(?: ${THE}(?:it|this|that|changes?|work|files|everything|all of it))? (?:to|on|into|in) (?:the )?(?:main|master)(?: branch)?$`), { do: "commit", what: "main" }],
   [new RegExp(`^commit(?: ${THE}(?:it|this|that|changes?|work|files|everything|all of it))?$`), { do: "commit", what: "commit" }], [new RegExp(`^commit (?:${THE}(?:it|changes) )?(?:and )?push(?: it)?$|^push(?: ${THE}(?:it|changes|branch|commit))?$`), { do: "commit", what: "push" }],
-  [/^read (?:me )?(?:it|that|this|the (?:last )?answer|the last message|(?:aloud|allowed|a loud)|out loud)(?: (?:again|(?:aloud|allowed|a loud)|out|out loud|to me))*$/, { do: "read" }], [/^(?:what is|what's|read)(?: me)? the (?:question|card)$|^what (?:do you|does it) (?:need|want|ask)(?: from me)?$/, { do: "card" }],
+  [/^(?:read (?:me )?|readme )(?:it|that|this|(?:the|your|its) (?:last )?answer|the last message|(?:aloud|allowed|a loud)|out loud)(?: (?:again|(?:aloud|allowed|a loud)|out|out loud|to me))*$/, { do: "read" }], [/^(?:what is|what's|read)(?: me)? the (?:question|card)$|^what (?:do you|does it) (?:need|want|ask)(?: from me)?$/, { do: "card" }],
   [/^(?:what can (?:i|you) (?:say|do)(?: here)?|help|help me|voice commands|show(?: me)? the (?:voice )?commands)$/, { do: "help" }], [/^(?:stop listening|(?:turn |switch )?(?:the )?(?:microphone|mic) off|(?:turn|switch) off (?:the )?(?:microphone|mic)|go to sleep|good ?bye(?: kural)?|that's all|that is all)$/, { do: "off" }],
 ];
 const LINES = /^(?:lines? |line number |number )?(.+?)(?: (?:to|through|until|till|and|up to) (?:line )?(.+))?$/;
@@ -102,7 +104,7 @@ function parse(text) {
   const set = setting(t); if (set) return set;
   let m = /^(?:open|open up|show|show me|go to|reveal|expand|unfold)(?: up)? (?:the |my )?(?:folder (?:called |named )?(.+)|(.+?) (?:folder|directory))$/.exec(t); if (m && !/ (?:in|from|of) /.test(` ${m[1] || m[2]} `) && !WORK.test(m[1] || m[2])) return { do: "folder", q: m[1] || m[2] };
   m = /^(?:delete|remove|trash) (?:the |my )?(.+)$/.exec(t); if (m && !WORK.test(m[1])) { const f = file(m[1]); if (f.sure && f.q.split(" ").length <= 4) return { do: "delete", ...f }; }
-  m = /^(?:search|look|find)(?: everywhere| all files| the (?:files|code|project))? for (.+?)(?: in (?:the |all |all the )?(?:files|code|project|repo))?$|^(?:find|search) (.+) in (?:the |all |all the )?(?:files|code|project|repo)$|^search (.+)$/.exec(t); if (m) return { do: "nav", what: "search", q: m[1] || m[2] || m[3] };
+  m = /^(?:search|look|find)(?: everywhere| all files| the (?:files|code|project))? for (.+?)(?: in (?:the |all |all the )?(?:files|code|project|repo))?$|^(?:find|search) (.+) in (?:the |all |all the )?(?:files|code|project|repo)$|^search (.+)$/.exec(t); if (m) return { do: "nav", what: "search", q: (m[1] || m[2] || m[3]).replace(/^the words? (?=\S)/, "") };
   m = new RegExp(`^(?:(?:${GO}|open|switch to|mark|select) )?(lines? .+)$`).exec(t); if (m) { const l = lines(m[1]); if (l) return { do: "line", ...l }; } m = /^(?:go to|goto|jump to) (.+)$/.exec(t); if (m) { const n = lines(m[1], true); if (n) return { do: "line", ...n }; }
   m = new RegExp(`^(?:${GO}|open|switch to|back to|go back to) (.+?)(?: page| view)?$`).exec(t); if (m && Object.hasOwn(PAGE, m[1])) return { do: "page", name: PAGE[m[1]] };
   if (Object.hasOwn(PAGE, t) && t !== "editor") return { do: "page", name: PAGE[t] };

@@ -8,7 +8,13 @@ const clean = () => ({ on: false, url: "", tool: "pick", page: null, hover: null
 /** marks: those that wait for Send. m: the one whose card is open; it is among them once it was closed with something in it. sent: {chat, marks}, on their way into the code. edit: words that are changed in place. */
 export const D = reactive({ ...clean(), key: "", of: "" /* the AI's page he works on (the id of its chat), or "": the app itself */, ink: saved("kural.design.ink", INKS[0][0]), tune: saved("kural.design.tune", "") === "1", n: 0 });
 watch(() => [D.ink, D.tune], () => { store("kural.design.ink", D.ink); store("kural.design.tune", D.tune ? "1" : ""); });
-const kept = reactive({}); let hears = false, undone = [], done = [], uid = 0;                       // kept: what waits at another app of his
+// kept: what waits at another app of his. Marks of an app outlive the program: what he said and changed, without the pictures, which are taken anew. (Kural's own page is gone with it.)
+// uid counts on from the clock, so that nothing of today has the number of something of yesterday
+const KEPT = "kural.design.marks", had = () => { try { const o = JSON.parse(localStorage.getItem(KEPT)) || {}; return Object.fromEntries(Object.entries(o).filter(([k, v]) => !k.startsWith("page ") && Array.isArray(v?.marks) && v.marks.length)); } catch { return {}; } };
+const kept = reactive(had()); let hears = false, undone = [], done = [], uid = Date.now();
+const whole = (k) => (k === D.key ? [...D.marks, ...(D.m && !among(D.m) ? [D.m] : [])] : kept[k]?.marks || []).filter((m) => !M.empty(m)).map((m) => ({ ...m, els: m.els.map((e) => ({ ...e, id: 0 })), pic: "", shot: undefined, by: null }));
+let late = 0; const keep = () => { clearTimeout(late); late = 0; const o = {}; for (const k of new Set([D.key, ...Object.keys(kept)])) { const marks = k && !k.startsWith("page ") ? whole(k) : []; if (marks.length) o[k] = { marks, url: k === D.key ? D.url : kept[k]?.url || "" }; } try { if (Object.keys(o).length) localStorage.setItem(KEPT, JSON.stringify(o)); else localStorage.removeItem(KEPT); } catch { /* no room: only as long as Kural runs */ } };
+watch(() => [D.key, D.m, D.marks, kept], () => { late ||= setTimeout(keep, 300); }, { deep: true }); globalThis.addEventListener?.("pagehide", () => late && keep());
 
 const call = async (name, a = {}) => (await A.frame()?.call(name, a)) || {}, ask = async (what, ...args) => (await call("design.ask", { what, args: JSON.parse(JSON.stringify(args)) })).v ?? null;
 const every = () => [D.m, ...D.marks, ...(D.sent?.marks || [])].filter(Boolean), alive = (m) => toRaw(m) === toRaw(D.m) || among(m);
@@ -16,7 +22,7 @@ const every = () => [D.m, ...D.marks, ...(D.sent?.marks || [])].filter(Boolean),
 const addr = (u) => String(u || "").replace(/#(?!\/).*$/, "").replace("//127.0.0.1", "//localhost"); export const here = (m) => !m.url || m.url === addr(D.url);
 const track = () => { const l = [...new Set(every().filter(here).flatMap((m) => m.els.map((e) => e.id)).filter(Boolean))]; D.on && call("design.track", { ids: l }); };
 const blank = (o = {}) => reactive({ uid: ++uid, url: addr(D.url), els: [], area: null, strokes: [], text: "", sets: {}, texts: [], order: null, pic: "", by: null, ...o });
-const el = (i) => ({ ...i, key: i.id, base: i.v });
+const el = (i) => ({ ...i, key: ++uid, base: i.v });
 export const change = (m) => M.lines(m);
 const among = (m) => D.marks.some((x) => toRaw(x) === toRaw(m));
 export const waiting = () => D.marks.filter((m) => !M.empty(m)).length + (D.m && !among(D.m) && !M.empty(D.m) ? 1 : 0);
@@ -64,8 +70,8 @@ export const out = () => { more = null; D.hover = null; };
 const markOf = (id) => D.marks.find((m) => m.els.some((e) => e.id === id));
 const about = async (m, e) => { const r = await call("design.component", { steps: [...e.path] }); if (r.v) e.code = r.v; };
 export async function take(id, also = false, by = null) {
-  const old = markOf(id); if (old && toRaw(old) !== toRaw(D.m)) return also ? undefined : open(old); if (!also && D.m?.els.some((e) => e.id === id)) return;
-  if (also && D.m) { const i = D.m.els.findIndex((e) => e.id === id); if (i >= 0) { if (D.m.els.length > 1 && !M.lines(D.m).length) D.m.els.splice(i, 1); return track(); } }
+  const old = markOf(id); if (old && toRaw(old) !== toRaw(D.m)) return also && D.m && !M.empty(D.m) ? A.toast(`Mark ${D.marks.findIndex((x) => toRaw(x) === toRaw(old)) + 1} has this part already`) : open(old); if (!also && D.m?.els.some((e) => e.id === id)) return;
+  if (also && D.m) { const i = D.m.els.findIndex((e) => e.id === id); if (i >= 0) { if (D.m.els.length > 1 && !M.lines(D.m).length) D.m.els.splice(i, 1); else if (M.empty(D.m)) return settle(); else A.toast("The open mark has this part already"); return track(); } }
   const [v] = (await ask("info", [id])) || []; if (!v) return; if (!(also && D.m)) { await settle(); D.m = blank({ by }); } seat([v]); const m = D.m, e = reactive(el(v)); if (Object.keys(m.sets).length) for (const [p, s] of Object.entries(m.sets)) { s.from[e.key] = v.v[p]; ask("set", [e.id], p, s.css ?? s.to); }
   m.els.push(e); D.hover = null; about(m, e); track(); return m;
 }

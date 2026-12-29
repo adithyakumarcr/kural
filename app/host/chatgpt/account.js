@@ -6,7 +6,8 @@ const NET = /^\[(httpConnectionFailed|responseStreamConnectionFailed|responseStr
 /** release(): what waited may go on. uses(): is there a chat on ChatGPT at all? waits(): does one wait? */
 module.exports = (ctx, { release, stopChat, uses, waits }) => {
   const opt = ctx.options.chatgpt || {}, A = () => ctx.areas.ai, s = () => ctx.S.ais?.codex || { state: "missing" }; let off = false, away = false, slowOne = null, limit = null, was = "", timer = null, looking = false, act = null;
-  const full = () => { const f = s().full; if (f && !limit) limit = { until: f.until, at: Date.now() }; if (!f && limit?.mine) limit = null; /* he looked himself: nothing to ask */ if (!f && limit && !limit.ask) { const late = Date.now() - (limit.until || Date.now()); if (waits() && limit.until && (late > 10 * 60000 || limit.until - limit.at > 6 * 36e5)) limit.ask = true; else limit = null; } return limit; };
+  const hours = () => !!limit?.until && limit.until - limit.at <= 6 * 36e5;      // the short limit: afterwards it goes on by itself. The week's asks first
+  const full = () => { const f = s().full; if (f && !limit) limit = { until: f.until, at: Date.now() }; if (!f && limit?.mine) limit = null; /* he looked himself: nothing to ask */ if (!f && limit && !limit.ask) { const late = Date.now() - (limit.until || Date.now()); if (waits() && limit.until && (late > 10 * 60000 || !hours())) limit.ask = true; else limit = null; } return limit; };
   const gone = () => s().state === "missing" && (!s().job || s().job.bad);      // he may install it himself: looked for like Claude (../claude/account.js)
   /** "" or the id of what stops him now. */
   function blocked() { const x = s(); if (["missing", "old", "out", "bad"].includes(x.state)) return "codex"; if (away) return "codex-offline"; return full() ? "codex-limit" : ""; }
@@ -15,7 +16,7 @@ module.exports = (ctx, { release, stopChat, uses, waits }) => {
     if (b === "codex" && x.job && !x.job.bad) return f({ id: b, tone: "grey", t: x.job.what === "in" || /sign/i.test(x.job.t) ? "Waiting for your browser." : x.job.t || "Adding ChatGPT", button: "Cancel" }, () => A().handlers["ai.cancel"]({ ai: "codex" }));
     if (b === "codex") return x.state === "missing" ? f({ id: b, t: "ChatGPT isn’t on this computer.", button: "Add" }, add) : x.state === "old" ? f({ id: b, t: "ChatGPT’s program is too old for this Kural.", button: "Update", raw: x.t }, add) : x.state === "out" ? f({ id: b, t: "ChatGPT needs you to sign in.", button: "Sign in", ...(x.job?.bad ? { raw: x.job.t } : {}) }, add) : f({ id: b, t: "ChatGPT’s program doesn’t start.", button: "Look again", raw: x.t }, () => A().look("codex"));
     if (b === "codex-offline") return f({ id: b, tone: "grey", t: "No internet. Kural continues when you are back." }, null);
-    if (b === "codex-limit") return limit.ask ? f({ id: b, t: "ChatGPT’s limit is free again. Continue?", button: "Continue" }, () => { limit = null; draw(); }) : f({ id: b, t: `ChatGPT’s limit is used up.${limit.until ? ` Free again ${day(limit.until)}.` : ""}`, button: "Look again" }, () => { limit.mine = true; return A().heard.again("codex").finally(() => { if (limit) limit.mine = false; }); });
+    if (b === "codex-limit") return limit.ask ? f({ id: b, t: "ChatGPT’s limit is free again. Continue?", button: "Continue" }, () => { limit = null; draw(); }) : f({ id: b, t: `ChatGPT’s limit is used up.${!limit.until ? "" : hours() ? ` Kural continues at ${clock(limit.until)}.` : ` Free again ${day(limit.until)}.`}`, button: "Look again", ...(limit.until ? { until: limit.until } : {}), ...(hours() ? { self: true } : {}) }, () => { limit.mine = true; return A().heard.again("codex").finally(() => { if (limit) limit.mine = false; }); });
     return slowOne ? f({ id: "codex-slow", tone: "grey", chat: slowOne.chat, t: slowOne.net ? "No internet. Kural keeps trying." : "ChatGPT is slow right now. Kural keeps trying.", button: "Stop" }, () => stopChat(slowOne?.chat)) : null;
   }
   function draw() {
@@ -34,6 +35,7 @@ module.exports = (ctx, { release, stopChat, uses, waits }) => {
       if (NET.test(raw)) { away = true; draw(); return { why: "error", t: "No internet. Kural continues when you are back.", held: true }; } draw(); if (BUSY.test(raw)) return { why: "error", t: "ChatGPT doesn’t answer. Your message is kept.", raw: said }; if (code === "modelNotFound") return { why: "error", t: "Your account doesn’t have this model any more. Choose another one.", raw: said };
       return { why: "error", t: said ? `ChatGPT stopped: ${said.split("\n")[0].slice(0, 200)}` : "ChatGPT stopped by itself.", raw: said };
     },
+    asks: () => blocked() === "codex-limit" && !!limit.ask, yes() { limit = null; draw(); },
     ok() { slowOne = null; away = false; limit = null; A().heard.works("codex"); draw(); }, slow(chat, m) { slowOne = { chat, net: m.error_status == null }; draw(); }, quick(chat) { if (slowOne?.chat === chat) { slowOne = null; draw(); } }, check: async () => { await A()?.look("codex"); },
     act(id) { if (!ctx.S.faults.some((f) => f.id === id && f.ai === "codex") || !act) return false; Promise.resolve().then(act).catch((e) => ctx.log(`chatgpt ${id}: ${e.stack}`)); return true; }, stop() { off = true; clearInterval(timer); },
   };

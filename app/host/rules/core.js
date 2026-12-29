@@ -58,16 +58,14 @@ function print(r, old = "") {
 }
 
 // ---------- patterns
-/** ** any folders, * anything but /, ? one letter, {a,b}. */
-function pattern(glob) {
-  const g = String(glob).trim().replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/$/, "/**"), even = g.split("{").length === g.split("}").length; let re = "", deep = 0;
-  for (let i = 0; i < g.length; i++) {
-    const c = g[i];
-    if (c === "*" && g[i + 1] === "*") { if (g[i + 2] === "/") { re += "(?:.*/)?"; i += 2; } else { re += ".*"; i++; } } else if (c === "*") re += "[^/]*"; else if (c === "?") re += "[^/]";
-    else if (c === "{" && even) { re += "(?:"; deep++; } else if (c === "}" && even && deep) { re += ")"; deep--; } else if (c === "," && even && deep) re += "|"; else re += c.replace(/[.+^$()|[\]\\{}]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`, "i");
+/** ** any folders, * anything but /, ? one letter, {a,b}. Letter after letter, never back: a pattern of many stars from a repository must not hold up everything (as an expression it could, for hours). */
+const either = (g, l = []) => { const m = l.length < 500 && /^(.*)\{([^{}]*)\}(.*)$/s.exec(g); if (m) for (const x of m[2].split(",")) either(m[1] + x + m[3], l); else l.push(g); return l; };
+function fits(g, p) {
+  let on = new Array(p.length + 1).fill(false); on[0] = true;
+  for (const [t] of g.matchAll(/\*\*\/|\*+|[^*]/g)) { let any = false; on = on.map((x, i) => { const was = i > 0 && on[i - 1]; if (t === "**/") { any ||= was; if (x) { any = true; } return x || (any && p[i - 1] === "/"); } if (t[0] === "*") return (any = x || (any && (t !== "*" || p[i - 1] !== "/"))); return was && (t === "?" ? p[i - 1] !== "/" : t === p[i - 1]); }); }
+  return on[p.length];
 }
+const pattern = (glob) => { const g = String(glob).trim().replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/$/, "/**").toLowerCase(), even = g.split("{").length === g.split("}").length, l = even ? either(g) : [g]; return { test: (p) => { p = p.toLowerCase(); return l.some((x) => fits(x, p)); } }; };
 /** rel: a path in the repository. A pattern without "/" is for the file's name, in any folder. */
 const matches = (glob, rel) => { const g = String(glob || "").trim().replace(/\\/g, "/"), p = String(rel || "").replace(/\\/g, "/").replace(/^\.?\//, ""); return !!g && !!p && pattern(g).test(g.includes("/") ? p : p.slice(p.lastIndexOf("/") + 1)); };
 /** files: "repo/path". A rule of one repository is only for its files. */

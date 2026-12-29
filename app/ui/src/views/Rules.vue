@@ -11,7 +11,7 @@ onMounted(load); watch([() => S.rules.n, pid], load);
 // ---------- a new one
 const text = ref(""), field = ref(null), root = ref(null), LAST = "kural.rulesFor";
 const last = () => { try { return localStorage.getItem(LAST) === "team" ? "team" : "me"; } catch { return "me"; } }, first = () => (project.value.repos || []).find((r) => r.trust === "yes" && !r.missing)?.id || "";
-const to = ref({ who: "me", repo: "" }), fresh = () => (to.value = p.all ? { who: "every", repo: "" } : last() === "team" && first() ? { who: "team", repo: first() } : { who: "me", repo: "" }); fresh(); watch(pid, () => { fresh(); open.value = ""; find.value = ""; there.value = whole.value = false; });
+const to = ref({ who: "me", repo: "" }), fresh = () => (to.value = p.all ? { who: "every", repo: "" } : last() === "team" && first() ? { who: "team", repo: first() } : { who: "me", repo: "" }); fresh(); watch(pid, () => { keepAll(); fresh(); open.value = ""; find.value = ""; there.value = whole.value = false; });
 const choose = (w, repo) => { to.value = { who: w, repo }; if (w !== "every") try { localStorage.setItem(LAST, w); } catch { /* no store */ } nextTick(() => field.value?.focus()); };
 const made = ref("");
 // (the field is free at once: a second Return makes no second rule, and the next sentence can be written already)
@@ -33,19 +33,19 @@ const line = (t) => (/^#+ +(\S.*)/.exec(t)?.[1] || t.replace(/^\s*([-*]|\d+[.)])
 const open = ref(""), row = (id) => root.value?.querySelector(`[data-r="${CSS.escape(id)}"]`), flip = (r) => { made.value = ""; open.value = open.value === r.id ? "" : r.id; if (open.value) nextTick(() => row(r.id)?.scrollIntoView({ block: "nearest" })); };
 // one after the other: what he changes at once (the words, then the menu) builds on what the change before left. A rule that moved has another id
 let turn = Promise.resolve(); const moved = {};
-function set(r, o, sum) {
-  const where = at.value, first = r.id; if ("on" in o) r.on = o.on;
+function set(r, o, sum, where = at.value) {
+  const first = r.id; if ("on" in o) r.on = o.on;
   return (turn = turn.then(async () => { const id = moved[first] || first, now = got.value.list.find((x) => x.id === id), saw = sum || now?.sum, x = await A.act("rules.set", { ...where, id, set: { ...o, ...(saw && !("on" in o) ? { sum: saw } : {}) } }); if (x.ok && x.id !== id) { moved[first] = moved[id] = x.id; if (open.value === id) open.value = x.id; } await load(); if (x.ok && x.id !== id) nextTick(() => row(x.id)?.scrollIntoView({ block: "nearest" })); return x; }));
 }
 // What he is writing is his until it is kept: the list may be drawn again under his hands, and the page may be closed in the middle of a word
-const draft = ref({}), wrote = (r, k, e) => { const d = draft.value; d[`${r.id} ${k}`] = { r, k, v: e.target.value, sum: d[`${r.id} ${k}`]?.sum || r.sum }; }, drop = (r, k) => { delete draft.value[`${r.id} ${k}`]; };
-async function keep(r, k) { const d = draft.value[`${r.id} ${k}`], v = d?.v.trim(); if (!d) return; if (!v || (k === "t" && v === r.t)) return drop(r, k); if (k === "x") { drop(r, k); return extra(r, v); } const x = await set(r, { t: v }, d.sum); if (x.ok) { if (draft.value[`${r.id} t`]?.v === d.v) drop(r, k); } else d.sum = ""; }
-onBeforeUnmount(() => { for (const { r, k } of Object.values(draft.value)) keep(r, k); });
+const draft = ref({}), wrote = (r, k, e) => { const d = draft.value; d[`${r.id} ${k}`] = { r, k, where: at.value /* another project may be in front when it is kept */, v: e.target.value, sum: d[`${r.id} ${k}`]?.sum || r.sum }; }, drop = (r, k) => { delete draft.value[`${r.id} ${k}`]; };
+async function keep(r, k) { const d = draft.value[`${r.id} ${k}`], v = d?.v.trim(); if (!d) return; if (!v || (k === "t" && v === r.t)) return drop(r, k); if (k === "x") { drop(r, k); return extra(r, v, d.where); } const x = await set(r, { t: v }, d.sum, d.where); if (x.ok) { if (draft.value[`${r.id} t`]?.v === d.v) drop(r, k); } else d.sum = ""; }
+const keepAll = () => { for (const { r, k } of Object.values(draft.value)) keep(r, k); }; onBeforeUnmount(keepAll);
 const enter = (r, e) => { if (e.shiftKey || e.isComposing || e.target.value.includes("\n")) return; e.preventDefault(); keep(r, "t"); flip(r); nextTick(() => row(r.id)?.querySelector(".hd")?.focus()); };      // one sentence: Return is done. In a longer text it is a new line
 // a way of holding that needs a word more is only kept once he has written it
 const wants = ref(""), when = (r) => (wants.value.startsWith(`${r.id} `) ? wants.value.slice(r.id.length + 1) : r.when);
 const whens = (r) => Object.entries(WHEN).map(([id, [t, s]]) => ({ t, s, on: when(r) === id, run: () => { const need = id === "files" ? !r.globs.length : id === "fits" ? !r.about : false; wants.value = need ? `${r.id} ${id}` : ""; if (!need) set(r, { when: id }); else nextTick(() => root.value?.querySelector(".need input")?.focus()); } }));
-const extra = (r, v) => { const k = when(r); if (k !== "files" && k !== "fits") return; wants.value = ""; if (v === word1(r, k) && r.when === k) return; set(r, k === "files" ? { when: k, globs: v } : { when: k, about: v }); };
+const extra = (r, v, where) => { const k = when(r); if (k !== "files" && k !== "fits") return; wants.value = ""; if (v === word1(r, k) && r.when === k) return; set(r, k === "files" ? { when: k, globs: v } : { when: k, about: v }, "", where); };
 async function remove(r) { open.value = ""; const x = await A.act("rules.remove", { ...at.value, id: r.id }); if (x.ok) A.toast(r.who === "team" ? "The rule and its file are gone." : "The rule is gone.", () => A.act("rules.back", { id: r.id })); await load(); field.value?.focus({ preventScroll: true }); }
 const word1 = (r, k) => (k === "files" ? r.globs.join(", ") : r.about);
 const seen = (l, use) => A.act("rules.seen", { project: pid.value, list: l.map((r) => ({ id: r.id, sum: r.sum })), use }).then(load).then(() => nextTick(() => (root.value?.querySelector(".nw .btn") || field.value)?.focus({ preventScroll: true })));      // (the button he pressed is gone: the keyboard stays with the rules)

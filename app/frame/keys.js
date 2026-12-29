@@ -38,4 +38,10 @@ function zoomKey(i, mac = false) {
   if (code === "NumpadSubtract" || (k === "-" && !i.shift)) return "zoomOut";
   return !i.shift && (k === "0" || code === "Digit0") ? "zoomReset" : "";
 }
-module.exports = { toCode, zoomKey, keyName };
+/** Ctrl held and Tab again and again goes through the projects, also past one that shows its Code: there Ctrl+Tab is VS Code's (the files
+    he had last), but only once Ctrl was up. page(i): a key in the page. code(i): a key in a workbench -> may this Ctrl+Tab be Kural's? */
+function walk() {
+  let on = false; const up = (i) => { if (!i.control || (i.type === "keyUp" && i.key === "Control")) on = false; };
+  return { page(i) { up(i); if (i.type === "keyDown" && i.key === "Tab" && i.control && !i.alt) on = true; }, code(i) { up(i); return on; } };
+}
+module.exports = { toCode, zoomKey, keyName, walk };

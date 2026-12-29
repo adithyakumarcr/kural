@@ -33,5 +33,5 @@ module.exports = function pages(electron, frame, { emit, keys, openUrl, leave, l
     close() { for (const id of [...all.keys()]) drop(id); },
   };
   /** Try again, by the person: with everything new when it crashed. */
-  async function again(p) { const url = p.at.url || p.want; if (!url) return; if (p.broken) await p.make(p.kind); p.at = { ...p.at, url }; p.wc.loadURL(url).catch(() => {}); }
+  async function again(p) { const url = p.at.url || p.want; if (!url) return; if (p.broken) await p.make(p.kind); p.at = { ...p.at, url }; p.came = false; const wc = p.wc, t = setTimeout(() => { if (p.wc === wc && !p.came && !p.error) p.mute(wc); }, p.patience || 20000); wc.loadURL(url).catch(() => {}).finally(() => clearTimeout(t)); }
 };

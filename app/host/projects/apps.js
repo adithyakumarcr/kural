@@ -91,7 +91,7 @@ module.exports = (ctx, model) => {
       const own = mine[p.id]?.[r.id], found = r.missing ? null : detect(r.dir), l = live.get(key(p.id, r.id));
       if (!own?.cmd && !own?.url && !found && !l) continue;
       const cmd = own?.cmd ?? found?.cmd ?? "";
-      out.push({ id: r.id, repo: r.id, cmd, url: l?.url || own?.url || "", state: l?.state || "off", out: l?.out.slice() || [], note: l?.note || "" });
+      out.push({ id: r.id, repo: r.id, cmd, url: l?.url || own?.url || "", at: own?.url || "", state: l?.state || "off", out: l?.out.slice() || [], note: l?.note || "", ...(l?.n ? { n: l.n } : {}) });
     }
     return out;
   }
@@ -131,7 +131,7 @@ module.exports = (ctx, model) => {
     if (!cmd) {
       if (url) { run(); return {}; }     // somebody else runs it; he gave the address
       if (!found?.static) { l.state = "off"; publish(); throw ctx.no("cmd", "Say how this app starts first."); }
-      try { l.server = await serveFolder(r.dir, () => {}); } catch (e) { l.state = "crash"; l.note = e.message; publish(); return {}; }
+      try { l.server = await serveFolder(r.dir, () => {}, () => { l.n = (l.n || 0) + 1; publish(); }); } catch (e) { l.state = "crash"; l.note = e.message; publish(); return {}; }
       if (!mineStill()) { l.server.close(); return {}; }
       l.url = l.server.url; add(`Serving ${r.id} at ${l.url}`); run(); return {};
     }

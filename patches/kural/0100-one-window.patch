@@ -342,7 +342,7 @@ diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/v
  import { ILogService } from '../../log/common/log.js';
  import product from '../../product/common/product.js';
  import { IProtocolMainService } from '../../protocol/electron-main/protocol.js';
-@@ -415,6 +416,18 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+@@ -415,6 +416,21 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
  			emptyWindowsWithBackupsToRestore.length = 0;
  		}
  
@@ -352,7 +352,10 @@ diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/v
 +			const isOpen = (uri: URI) => !!findWindowOnWorkspaceOrFolder(this.getWindows(), uri);
 +			const folders = foldersToOpen.map(folder => folder.workspace.uri).filter(uri => !isOpen(uri)), workspaces = workspacesToOpen.map(workspace => workspace.workspace.configPath).filter(uri => !isOpen(uri));
 +			const known = folders.length + workspaces.length < foldersToOpen.length + workspacesToOpen.length, files = (filesToOpen?.filesToOpenOrCreate ?? []).flatMap(file => file.fileUri?.fsPath ?? []);
-+			if (!(known && !folders.length && !workspaces.length) && !foldersToAdd.length && !foldersToRemove.length && !(filesToOpen && !folders.length && !workspaces.length && this.getWindowCount())
++			// a file from outside (the terminal, the file manager) that is in no open project: VS Code would put it into the one he looked at last
++			const outside = openConfig.context === OpenContext.CLI || openConfig.context === OpenContext.DESKTOP || openConfig.context === OpenContext.DOCK, first = filesToOpen?.filesToOpenOrCreate.at(0)?.fileUri;
++			const strange = outside && first && !filesToOpen?.filesToWait && !(await findWindowOnFile(this.getWindows(), first, async workspace => workspace.configPath.scheme === Schemas.file ? this.workspacesManagementMainService.resolveLocalWorkspace(workspace.configPath) : undefined));
++			if (!(known && !folders.length && !workspaces.length) && !foldersToAdd.length && !foldersToRemove.length && !(filesToOpen && !folders.length && !workspaces.length && this.getWindowCount() && !strange)
 +				&& !kural.mayOpen({ folders: folders.map(uri => uri.fsPath), workspaces: workspaces.map(uri => uri.fsPath), files, dev: !!openConfig.cli.extensionDevelopmentPath, start: !!openConfig.initialStartup })) {
 +				return [];
 +			}

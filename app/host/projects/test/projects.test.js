@@ -41,6 +41,7 @@ test("a folder with several repositories becomes a project with several, and its
   await t.call("chat.folders", { project: id, folders: [" Bugs ", "Bugs", ""] }); assert.deepEqual(t.P.get(id).folders, ["Bugs"]);
   await t.call("project.removeRepo", { id, repo: "api-2" }); assert.ok(fs.existsSync(path.join(top, "other", "api", "main.py"))); assert.equal(ws().folders.length, 2);
   for (const bad of [os.homedir(), path.dirname(os.homedir()), "/", "relative", path.join(top, "nothing")]) { const r = await t.call("project.add", { folders: [bad] }); assert.equal(r.ok, false, bad); assert.ok(r.t.length > 10); }
+  if (process.platform !== "win32" && process.getuid() !== 0) { const shut = path.join(top, "shut"); fs.mkdirSync(shut); fs.chmodSync(shut, 0); const r = await t.call("project.add", { folders: [shut] }); fs.chmodSync(shut, 0o700); assert.equal(r.ok, false); assert.match(r.t, /may not read shut/); fs.rmdirSync(shut); }
   await t.h.close();
 });
 
@@ -89,6 +90,7 @@ test("files are found fast, ignored ones are left out", async () => {
   let n = 0; const seen = big.map((e) => new Proxy(e, { get: (o, k) => { n++; return o[k]; } }));
   for (const q of ["p", "pre", "preflow", "cmpnt19", "zzzz"]) { n = 0; search(seen, q, 50); assert.ok(n < big.length * 30, `${q}: ${n / big.length} looks at each file`); }
   assert.equal(search(big, "preflow")[0], "repo-1/src/preflow.py");
+  const two = ["cell-api/README.md", "cell-panel/README.md"].map(entry); assert.deepEqual(search(two, "readme api"), ["cell-api/README.md"]); assert.deepEqual(search(two, "api readme"), ["cell-api/README.md"]);
 });
 
 test("the address of a server", () => {
@@ -114,6 +116,11 @@ test("an app starts, shows its address, stops with its whole group; a broken one
   // the host ends: nothing is left running
   await t.call("app.set", { project: id, app: "web", set: { cmd: WIN ? "node server.js" : `node -e '${SERVER.replace(/\\\\u001b\[\d*m/g, "")}' & wait` } }); await t.call("app.start", { project: id, app: "web" }); await until(() => app("web").state === "run", 20000); const last = app("web").url;
   await t.h.close(); await assert.rejects(fetch(last)); await assert.rejects(fetch(at));
+});
+
+test("a page served as it is: a file it had that changes is told once, a file it never had isn't", async () => {
+  const dir = tmp(), wait = (ms) => new Promise((r) => setTimeout(r, ms)); put(dir, "index.html", "<script src=a.js></script>"); put(dir, "a.js", "1"); put(dir, "b.js", "1"); let n = 0; const s = await require("../static").serveFolder(dir, () => {}, () => n++, 40);
+  try { for (const f of ["", "a.js"]) await (await fetch(s.url + f)).text(); await wait(120); assert.equal(n, 0); put(dir, "b.js", "22"); await wait(120); assert.equal(n, 0); put(dir, "a.js", "22"); await wait(150); assert.equal(n, 1); fs.rmSync(path.join(dir, "a.js")); await wait(100); assert.equal(n, 1, "taken away for a moment"); put(dir, "a.js", "333"); await wait(150); assert.equal(n, 2); } finally { s.close(); }
 });
 
 test("the bridge: token, dirty and save, drafts, a lost one comes back", async () => {
@@ -323,7 +330,9 @@ test("2D10: a folder that was moved is found again, only the same repository, an
   assert.deepEqual((({ why, t: s }) => [why, s])(await find("api", a)), ["there", "api is where it was."]); assert.equal((await find("api", b)).why, "in");
   move(was, now); await until(() => ["api", "panel", "docs"].every((n) => of(n).missing)); const other = path.join(top, "other"), clone = path.join(top, "clone"); repo(other, { x: "1", q: "other" });
   assert.deepEqual((({ why, t: s }) => [why, s])(await find("api", other)), ["other", "other is not the same repository as api."]); assert.equal((await find("api", path.join(top, "nowhere"))).why, "missing"); assert.equal((await find("docs", other)).why, "other"); assert.equal(of("api").missing, true);
-  assert.equal((await find("api", path.join(now, "api"))).ok, true); assert.deepEqual(["api", "panel", "docs"].map((n) => [of(n).dir, of(n).missing]), ["api", "panel", "docs"].map((n) => [path.join(now, n), false])); assert.equal(of("api").access, "ask"); assert.equal(of("api").trust, "", "a new place: he is asked again"); await until(() => of("api").branch === "main");
+  assert.equal((await find("api", path.join(now, "api"))).ok, true); assert.deepEqual(["api", "panel", "docs"].map((n) => [of(n).dir, of(n).missing]), ["api", "panel", "docs"].map((n) => [path.join(now, n), false])); assert.equal(of("api").access, "ask"); assert.equal(of("api").trust, "", "a new place: he is asked again");
+  { const br = fakeBridge(t.data, id), told = () => br.got.find((m) => m.name === "moved"); await until(told); const { list } = told().args; assert.deepEqual(list.map((m) => [m.from, m.to]), ["api", "panel", "docs"].map((n) => [path.join(was, n), path.join(now, n)])); br.send("moved", { list }); await until(() => !t.P.get(id).moved); br.end(); }
+  await until(() => of("api").branch === "main");
   const ws = JSON.parse(fs.readFileSync(t.P.get(id).workspace)); assert.deepEqual(ws.folders.map((f) => f.path), ["api", "panel", "docs"].map((n) => path.join(now, n))); assert.equal((await t.call("files.read", { project: id, path: "api/x" })).text, "1"); put(path.join(now, "api"), "x", "2"); git(path.join(now, "api"), "commit", "-qam", "two"); await until(() => of("api").head === git(path.join(now, "api"), "rev-parse", "HEAD").trim());
   // a fresh copy from the same server, without Kural's last commit, under another spelling of the address
   put(path.join(now, "panel"), "y", "2"); git(path.join(now, "panel"), "commit", "-qam", "only here"); await until(() => of("panel").head === git(path.join(now, "panel"), "rev-parse", "HEAD").trim()); fs.rmSync(path.join(now, "panel"), { recursive: true }); await until(() => of("panel").missing); repo(clone, { y: "9" }); assert.equal((await find("panel", clone)).why, "other"); git(clone, "remote", "add", "origin", "git@example.com:cell/panel"); assert.equal((await find("panel", clone)).ok, true); assert.equal((await find("panel", clone)).why, "there"); await t.h.close();
@@ -467,4 +476,8 @@ test("Finder's notes are no files of his; a Mac's way to write an umlaut is Git'
   const t = await start(), { id } = await t.call("project.add", { folders: [r, plain] }); assert.deepEqual((await t.call("files.find", { project: id, q: "ds_store" })).list, []); await t.h.close();
   assert.ok(junk("a/._b.txt", "darwin")); assert.ok(!junk("a/._b.txt", "linux")); assert.ok(!junk("a/x.DS_Store"));
   assert.equal(nfc("U\u0308.md", "darwin"), "\u00dc.md"); assert.equal(nfc("U\u0308.md", "linux"), "U\u0308.md"); assert.match(airplay(5000, "darwin"), /AirPlay/); assert.equal(airplay(5000, "linux") + airplay(5173, "darwin"), "");
+});
+test("a file that came a moment ago is found at once by who waits for the new list (voice), the others get the old one", async () => {
+  const dir = tmp(); put(dir, "a.py", ""); const t = await start(), { id } = await t.call("project.add", { folders: [dir] }), now = Date.now, names = (l) => l.map((x) => (typeof x === "string" ? x : x.path || x.p || JSON.stringify(x))).join(); await t.P.index(id);
+  put(dir, "timer.py", ""); try { Date.now = () => now() + 60000; assert.match(names(await t.P.index(id, true)), /timer\.py/); } finally { Date.now = now; await t.h.close(); }
 });

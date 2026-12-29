@@ -25,7 +25,7 @@ const stub = {
       stat: async (u) => { const s = fs.statSync(u.fsPath); return { mtime: s.mtimeMs, size: s.size }; },
     },
   },
-  window: { activeTextEditor: undefined, onDidChangeActiveTextEditor: on("active"), showTextDocument: async (u) => { front.push(u); }, tabGroups: { get all() { return [{ tabs, viewColumn: 1 }]; }, close: async (l) => { for (const t of l) tabs.splice(tabs.indexOf(t), 1); } }, showWarningMessage: async (m) => { warned.push(m); } },
+  window: { activeTextEditor: undefined, onDidChangeActiveTextEditor: on("active"), onDidChangeTextEditorSelection: on("select"), showTextDocument: async (u) => { front.push(u); }, tabGroups: { get all() { return [{ tabs, viewColumn: 1 }]; }, close: async (l) => { for (const t of l) tabs.splice(tabs.indexOf(t), 1); } }, showWarningMessage: async (m) => { warned.push(m); } },
   Range: class { constructor(from, to) { this.from = from; this.to = to; } },
   CancellationTokenSource: class { token = { isCancellationRequested: false, onCancellationRequested: (f) => ((this.f = f), { dispose() {} }) }; cancel() { this.token.isCancellationRequested = true; this.f?.(); } },
   WorkspaceEdit: class { map = new Map(); replace(u, range, text, about) { (this.map.get(u) || this.map.set(u, []).get(u)).push({ range, text, about }); } },
@@ -205,6 +205,23 @@ test("Use the file on disk", async () => {
   assert.equal(d.text, START.replace("0.5", "0.6")); assert.equal(d.isDirty, false);
   stub.window.showWarningMessage = async (m) => { warned.push(m); }; stub.window.activeTextEditor = undefined;
 });
+test("he types on while Kural saves and then changes the file: his own save is no change by somebody else, all of it is there", async () => {
+  const kural = await start(["on.py"]), [d] = docs, type = (t) => { d.text += t; d.isDirty = true; d.version++; events.change({ document: d }); };
+  d.save = async function () {      // as VS Code: the words of this moment go to disk, he is already further
+    let more = Promise.resolve(); events.will({ document: d, waitUntil: (p) => { more = p; } }); await more;
+    fs.writeFileSync(d.uri.fsPath, d.text); const s = fs.statSync(d.uri.fsPath); known.set(d.uri.fsPath, { mtime: s.mtimeMs, size: s.size }); type("g"); events.save(d); return true;
+  };
+  type("f"); assert.equal(await kural.save(d), ""); assert.match(read(d), /e = 40\nf$/); await wait(30);
+  await other(d, read(d).replace("0.5", "0.6")); assert.equal(await kural.save(d), ""); assert.equal(kural.stale(d.uri), false); assert.match(read(d), /0\.6[^]*e = 40\nfg$/); assert.match(d.text, /fgg$/);
+});
+test("a save that fails because he typed just then is tried again", async () => {
+  const kural = await start(["again.py"]), [d] = docs, real = d.save; let n = 0; d.save = async () => (++n < 3 ? false : real.call(d));
+  assert.equal(await kural.save(d), ""); assert.equal(n, 3); assert.match(read(d), /e = 40/);
+});
+test("a save that failed is over after half a minute: what he types then is kept nowhere", async (t) => {
+  await start(["fails.py"]); const [d] = docs, type = () => { d.isDirty = true; d.version++; events.change({ document: d }); }; let read = 0; const text = d.getText; d.getText = function (...a) { read++; return text.apply(this, a); };
+  events.will({ document: d, waitUntil() {} }); await wait(50); read = 0; type(); assert.equal(read, 1, "his save may still come"); const now = Date.now; t.after(() => { Date.now = now; }); Date.now = () => now() + 31000; read = 0; for (let i = 0; i < 5; i++) type(); assert.equal(read, 0);
+});
 test("nothing changed on disk: saved", async () => { const k = await start(["a.py"]); assert.equal(await k.save(docs[0]), ""); assert.match(read(docs[0]), /0\.5\n[^]*e = 40/); assert.equal(docs[0].isDirty, false); });
 test("only the mode changed: saved", async () => { const k = await start(["m.py"]), [d] = docs; fs.chmodSync(d.uri.fsPath, 0o755); assert.equal(await k.save(d), ""); assert.match(read(d), /e = 40/); });
 for (const [what, value] of [["the same length", "0.6"], ["another length", "0.625"]]) test(`changed on disk, ${what}, then saved for him: both are kept`, async () => {
@@ -217,3 +234,8 @@ test("changed on disk in the line he changed: nothing is saved", async () => {
 });
 test("deleted on disk: it stays deleted", async () => { const k = await start(["d.py"]), [d] = docs; fs.rmSync(d.uri.fsPath); assert.match(await k.save(d), /deleted/); assert.equal(fs.existsSync(d.uri.fsPath), false); assert.equal(d.isDirty, true); });
 test.after(() => { subs.splice(0).forEach((x) => x.dispose()); fs.rmSync(dir, { recursive: true, force: true }); });
+test("format on save: the host hears his text as it was before VS Code tidied it, but not when he typed, or when the disk had changed", async () => {
+  const k = await start(["tidy.py"]), [d] = docs, his = d.text, _ = (d.encoding = "utf8"), tidy = (t) => { d.text = t; d.version++; events.change({ document: d, contentChanges: [] }); }, will = async () => { let l = []; events.will({ document: d, waitUntil: (p) => l.push(p) }); await Promise.all(l); };
+  await will(); const before = Date.now(); tidy(his + "f = 5\n"); d.isDirty = false; const t = k.tidied(d); assert.equal(t.before, his); assert.ok(before - t.at < 1000); assert.deepEqual(k.tidied(d), {}, "said once");
+  await will(); assert.deepEqual(k.tidied(d), {}, "nothing was tidied"); await will(); tidy(d.text + "g = 6\n"); events.select({ textEditor: { document: d }, kind: 1 }); assert.deepEqual(k.tidied(d), {}, "he typed meanwhile");
+});

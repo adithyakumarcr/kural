@@ -22,7 +22,7 @@ const key = (e) => {
 const link = (n) => A.frame()?.call("code.link", { id: asked.value.id, n });
 </script>
 <template>
-  <div v-if="asked" class="veil"><div ref="root" :key="asked.id" class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="ask-h" tabindex="-1" @keydown="key" @pointerdown="his = true">
+  <div v-if="asked" class="veil" @mousedown.self.prevent><div ref="root" :key="asked.id" class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="ask-h" tabindex="-1" @keydown="key" @pointerdown="his = true">
     <div class="tx"><Ic v-if="/warning|error/.test(asked.ask.type)" class="sg" :class="asked.ask.type" n="warning" :s="20" /><h2 id="ask-h" class="t16">{{ asked.ask.message }}</h2></div>
     <div v-if="asked.ask.more?.length" class="more s2" tabindex="-1"><p v-for="(b, i) in asked.ask.more" :key="i"><template v-for="(r, j) in b" :key="j"><a v-if="r.a !== undefined" href="#" @click.prevent="link(r.a)">{{ r.t }}</a><b v-else-if="r.b">{{ r.t }}</b><span v-else :class="{ mono: r.c }">{{ r.t }}</span></template></p></div>
     <input v-for="(x, i) in asked.ask.inputs" :key="i" v-model="asked.values[i]" class="field" :type="x.type === 'password' ? 'password' : 'text'" :placeholder="x.placeholder" :aria-label="x.placeholder || asked.ask.message" spellcheck="false" autocomplete="off" />

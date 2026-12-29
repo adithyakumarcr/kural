@@ -33,3 +33,10 @@ test("a program that is too big to read whole, or that loads a file nobody can r
   put({ "big.py": `import requests\n${"# x\n".repeat(4e5)}`, "calm.py": `print(1)\n${"# x\n".repeat(4e5)}`, "shut.py": "x = 1\n", "m.py": "import requests, shut\nrequests.get('https://example.com')\n" }); fs.chmodSync(path.join(web, "shut.py"), 0);
   for (const c of ["python3 big.py", "python3 m.py"]) assert.match(v(c, "auto").risky?.why || "", /^Kural can’t (?:read all of this program|see the machine)/, c); assert.ok(v("python3 calm.py", "auto").allow);
 });
+
+test("a command that waits for a password or a yes says so, and only then", async (t) => {
+  const { Tail } = require("../tail"), fs = require("fs"), path = require("path"), tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "k-tail-")), dir = path.join(tmp, "claude-1", "a", "b", "tasks"), f = path.join(dir, "x.output"), said = []; fs.mkdirSync(dir, { recursive: true });
+  const tail = new Tail(tmp, 1e6); t.after(() => { tail.stop(); fs.rmSync(tmp, { recursive: true, force: true }); }); tail.still = 0; fs.writeFileSync(f, ""); tail.start("1", () => {}, (l) => said.push(l)); tail.is("1", "x"); const look = async (add) => { fs.appendFileSync(f, add); tail.look(); await new Promise((r) => setTimeout(r, 5)); tail.look(); };
+  await look("Copying 3 files"); await look("...\nIs it done?\n"); assert.deepEqual(said, [], "a line that goes on, and a question with an end of its own"); await look("Password for ada: "); assert.deepEqual(said, ["Password for ada:"]); await look("\nwelcome\n"); assert.deepEqual(said, ["Password for ada:", ""]);
+  for (const l of ["Overwrite a.txt? ", "Continue [y/N] ", "Press RETURN to go on", "Enter passphrase for key '/x': "]) { said.length = 0; await look(l); assert.deepEqual(said, [l.trim()]); await look("\n"); }
+});

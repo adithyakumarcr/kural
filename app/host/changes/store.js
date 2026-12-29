@@ -15,7 +15,8 @@ module.exports = (data, git = async () => "git") => {
     const t = path.join(tmp, crypto.randomBytes(8).toString("hex")); try { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); const fd = fs.openSync(t, "wx", 0o600); try { fs.writeFileSync(fd, buf); if (safe) fs.fsyncSync(fd); } finally { fs.closeSync(fd); } again(() => fs.renameSync(t, f)); } catch (e) { fs.rmSync(t, { force: true }); throw Object.assign(e, { copy: true }); } return h;      // writeSync may write a part on a full disk and say nothing
   }
   /** A copy that is not whole is no copy: better an error than half a file in the place of his. */
-  const get = (s) => { if (!s?.h) return Buffer.alloc(0); let b = null; try { b = fs.readFileSync(blob(s.h)); } catch (e) { if (e.code !== "ENOENT") throw e; } if (!b || (s.z !== undefined && b.length !== s.z)) throw Object.assign(new Error("Kural’s copy of this file is damaged. Nothing was written."), { why: "copy" }); return b; }, text = (s) => get(s).toString("latin1");
+  const get = (s) => { if (!s?.h) return Buffer.alloc(0); let b = null; try { b = fs.readFileSync(blob(s.h)); } catch (e) { if (e.code !== "ENOENT") throw e; } if (!b || (s.z !== undefined && b.length !== s.z)) throw Object.assign(new Error("Kural’s copy of this file is damaged. Nothing was written."), { why: "copy" }); return b; }; let room = 0; const short = new Map() /* small texts stay in memory: one look at 900 files asks for each a dozen times, and a text never changes under its hash */,
+    text = (s) => { if (!s?.h || !(s.z <= 16384)) return get(s).toString("latin1"); let t = short.get(s.h); if (t === undefined || t.length !== s.z) { short.set(s.h, (t = get(s).toString("latin1"))); room += t.length; while (short.size > 12000 || room > 40e6) { const [h, o] = short.entries().next().value; short.delete(h); room -= o.length; } } return t; };
   const sigOf = (st) => `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`, isBin = (b) => b.subarray(0, 8000).includes(0);
   const make = (buf, m, more = {}) => ({ h: put(buf), m, z: buf.length, ...(isBin(buf) ? { b: 1 } : {}), ...more }), ofText = (t, m = 0o644) => make(Buffer.from(t, "latin1"), m);
   /** What stands at a place now. light: only size and times (there are too many files to keep them all). held: on Windows a file that somebody has open for himself is waited for. */
@@ -58,7 +59,7 @@ module.exports = (data, git = async () => "git") => {
     const key = [b?.h, o.h, t?.h, o.m, t?.m, b?.m, how, hint?.h].join(), old = known.get(key); if (old) return old; const x = text(b), y = text(o), z = text(t); let r = merge(x, y, z, { how, hint: hint ? text(hint) : null });
     if (r.clash && b && t) { const g = await gitMerge(b, o, t); if (g !== null) r = { text: g, clash: 0 }; }
     if (!b) r.clash ||= 1;                        // a file that is new, and there is one: always a question. One that goes away stays with the lines somebody else added
-    const m = b && t && run(b) !== run(t) && run(o) === run(b) ? t.m : o.m, res = { to: r.text === "" && !t ? null : ofText(r.text, m), clash: r.clash }; known.set(key, res); if (known.size > 2000) known.delete(known.keys().next().value); return res;
+    const m = b && t && run(b) !== run(t) && run(o) === run(b) ? t.m : o.m, res = { to: r.text === "" && !t ? null : ofText(r.text, m), clash: r.clash }; known.set(key, res); if (known.size > 10000) known.delete(known.keys().next().value); return res;
   }
 
   /** Blobs nobody speaks of any more and that are older than two days. Once a day, at the start. */

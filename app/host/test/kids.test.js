@@ -1,6 +1,6 @@
 // What Kural starts for itself ends with it (claude/kids.js), an installer runs only whole and only from its company (core/installer.js), and a test copy
 // installs and signs in nothing (core/hold.js). Only stand-ins, in a home folder and a PATH of their own: nothing here can reach a real program or installer.
-const test = require("node:test"), assert = require("node:assert"), fs = require("fs"), path = require("path"), { fork, execFileSync } = require("child_process"), { make, place, until, wait } = require("../claude/test/help");
+const test = require("node:test"), assert = require("node:assert"), fs = require("fs"), path = require("path"), { fork, execFileSync } = require("child_process"), { make, place, ends, until, wait } = require("../claude/test/help");
 const ROOT = path.join(__dirname, "../../.."), UNIX = { skip: process.platform === "win32" }, LINUX = { skip: process.platform !== "linux" }, was = { ...process.env };
 test.afterEach(() => { for (const k of Object.keys(process.env)) if (!(k in was)) delete process.env[k]; Object.assign(process.env, was); });
 const sh = (f, text) => { fs.writeFileSync(f, `#!/bin/sh\n${text}\n`, { mode: 0o755 }); return f; }, read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
@@ -9,11 +9,12 @@ const up = (pid) => { try { process.kill(pid, 0); return !/^State:\s+Z/m.test(re
 function own(t) {
   const w = place(t), bin = path.join(w.base, "bin"), home = path.join(w.base, "home"), at = (n) => path.join(w.base, n), pids = (n = "pids") => read(at(n)).trim().split("\n").filter(Boolean).map(Number); for (const d of [bin, home]) fs.mkdirSync(d);
   for (const n of ["bash", "sh", "script", "stty", "sleep", "cat", "ps", "touch", "stat", "setsid"]) for (const d of ["/bin", "/usr/bin"]) if (fs.existsSync(`${d}/${n}`)) { fs.symlinkSync(`${d}/${n}`, path.join(bin, n)); break; }
-  t.after(() => { for (const p of [...pids(), ...pids("browser")]) try { process.kill(p, "SIGKILL"); } catch { /* gone */ } });
+  // (what a test that failed left: after the hosts have closed, and before the folder with the list of them goes)
+  w.ends.push(() => w.ends.push(() => { for (const p of [...pids(), ...pids("browser")]) try { process.kill(p, "SIGKILL"); } catch { /* gone */ } }));
   return { w, bin, home, at, pids, env: { HOME: home, PATH: bin, SHELL: "/bin/sh", KURAL_TEST_CODEX: at("none"), KURAL_TEST_AGY: at("agy") } };
 }
 /** Google's program: its screen and its check go on for a minute, and it doesn't listen when it is asked to end. */
-const AGY = (o) => sh(o.at("agy"), `[ "$1" = --version ] && { echo 1.4.2; exit; }\n[ "$1" = --print ] && [ ! -e '${o.at("second")}' ] && { touch '${o.at("second")}'; echo "not logged in" >&2; exit 1; }\necho $$ >> '${o.at("pids")}'; trap '' TERM HUP INT; echo hello; while :; do sleep 1; done`);
+const AGY = (o) => sh(o.at("agy"), `[ "$1" = --version ] && { echo 1.4.2; exit; }\n[ "$1" = --print ] && [ ! -e '${o.at("second")}' ] && { touch '${o.at("second")}'; echo "not logged in" >&2; exit 1; }\necho $$ >> '${o.at("pids")}'; trap '' TERM HUP INT; echo hello; while [ -e '${o.at("pids")}' ]; do sleep 1 || :; done`);
 
 test("Gemini's sign-in screen and its check end when Kural closes, also when they don't listen, and nothing new begins", LINUX, async (t) => {
   const o = own(t); AGY(o); Object.assign(process.env, o.env); const m = await make(t, { w: o.w }); await m.call("ai.signIn", { ai: "agy" }); await until(() => o.pids().length > 1, "the screen and the check", 20000); assert.ok(o.pids().every(up));
@@ -25,8 +26,12 @@ test("Cancel ends them, too, and at once", LINUX, async (t) => {
 });
 test("a crash: the next start ends what the last one had started, and nobody else's program", LINUX, async (t) => {
   const o = own(t); AGY(o); fs.writeFileSync(o.at("host.js"), `require(${JSON.stringify(path.join(ROOT, "app/host/host.js"))}).createHost({ data: ${JSON.stringify(o.w.data)}, options: { ai: { quiet: true }, claude: { bin: ${JSON.stringify(o.at("none"))} } } }).then((h) => { h.handlers["ai.signIn"]({ ai: "agy" }); });`);
-  const p = fork(o.at("host.js"), [], { env: { ...process.env, ...o.env }, silent: true }); await until(() => o.pids().length > 1, "the screen and the check", 20000); const dead = new Promise((r) => p.once("exit", r)); p.kill("SIGKILL"); await dead; assert.ok(o.pids().some(up));
-  const l = JSON.parse(read(path.join(o.w.data, "kids.json"))); fs.writeFileSync(path.join(o.w.data, "kids.json"), JSON.stringify([...l, { id: "kid-other", pid: process.pid, t: 1 }])); const m = await make(t, { w: o.w }); await until(() => !o.pids().some(up), "their end", 8000); await until(() => !/kid-other/.test(read(path.join(o.w.data, "kids.json"))), "the list");
+  const p = fork(o.at("host.js"), [], { env: { ...process.env, ...o.env }, silent: true }); ends(o.w, p); await until(() => o.pids().length > 1, "the screen and the check", 20000); const dead = new Promise((r) => p.once("exit", r)); p.kill("SIGKILL"); await dead; assert.ok(o.pids().some(up));
+  const l = JSON.parse(read(path.join(o.w.data, "kids.json"))); fs.writeFileSync(path.join(o.w.data, "kids.json"), JSON.stringify([...l, { id: "kid-other", pid: process.pid, t: 1 }])); const m = await make(t, { w: o.w }); await until(() => !o.pids().some(up), "their end", 20000); await until(() => !/kid-other/.test(read(path.join(o.w.data, "kids.json"))), "the list");
+});
+test("a crash in the very moment in which a program was started: the next start ends that one, too", LINUX, async (t) => {
+  const o = own(t); AGY(o); fs.writeFileSync(o.at("host.js"), `const cp = require("child_process"), spawn = cp.spawn; require(${JSON.stringify(path.join(ROOT, "app/host/claude/kids.js"))}).open(${JSON.stringify(o.w.data)});\ncp.spawn = (...a) => { const p = spawn(...a); while (!require("fs").existsSync(${JSON.stringify(o.at("pids"))})); process.kill(process.pid, "SIGKILL"); return p; }; require(${JSON.stringify(path.join(ROOT, "app/host/claude/kids.js"))}).spawn(${JSON.stringify(o.at("agy"))}, []);`);
+  fs.mkdirSync(o.w.data, { recursive: true }); const p = fork(o.at("host.js"), [], { env: { ...process.env, ...o.env }, silent: true }); ends(o.w, p); await new Promise((r) => p.once("exit", r)); await until(() => o.pids().length, "it runs"); assert.ok(o.pids().every(up)); await make(t, { w: o.w }); await until(() => !o.pids().some(up), "its end", 20000);
 });
 test("an installer and Claude's own sign-in end when Kural closes; the browser it opened stays", LINUX, async (t) => {
   const o = own(t); Object.assign(process.env, o.env, { KURAL_TEST_AGY_INSTALL: `echo $$ >> '${o.at("pids")}'; sleep 60` });

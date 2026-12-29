@@ -4,7 +4,7 @@
 //   Codex:  `codex plugin list --json --available`, `add|remove <id> --json`, `marketplace list|add|remove|upgrade --json`. It can't turn one off, and its list has no descriptions:
 //           they come from each marketplace's catalogue and from the plugin's own manifest.
 // Seen with Claude Code 2.1.358 and codex-cli 0.180.0 on folders of their own. Never through a shell; what comes from outside is checked before it is an argument.
-const fs = require("fs"), os = require("os"), path = require("path"), contents = require("./contents"), { show } = require("./runs");
+const fs = require("fs"), os = require("os"), path = require("path"), contents = require("./contents"), clone = require("../projects/clone"), { show } = require("./runs");
 
 const CAN = { claude: { turn: true, update: true, where: true }, codex: { turn: false, update: false, where: false } };
 /** Marketplaces a program has without being told. */
@@ -87,9 +87,10 @@ function place(s) {
   if (path.isAbsolute(s)) { try { if (fs.statSync(s).isDirectory()) return { at: s }; } catch { /* there is none */ } return { why: "That folder isn’t there." }; }
   return { why: "Write owner/repo for GitHub, a Git address, or the whole path of a folder." };
 }
-function sshWhy(at, t) {
-  const a = ssh(at); if (!a || !/Host key verification failed|Permission denied \(publickey|publickey\)|Could not resolve hostname|Connection (refused|timed out)|No route to host|Could not read from remote/i.test(t)) return t;
-  return `${t} It is fetched with your own SSH keys. Run “ssh -T ${a.port ? `-p ${a.port} ` : ""}${a.user ? `${a.user}@` : ""}${a.host}” in a terminal once, then add it again.`;
+/** Why it couldn't be fetched, in the words the clone of a repository has (../projects/clone.js). Anything that isn't git's: as the program says it. */
+function gitWhy(at, t) {
+  if (path.isAbsolute(at) || !/fatal:|remote:|publickey|Host key|resolve host|Connection (refused|timed out)|Repository not found/i.test(t)) return t; const a = ssh(at), hint = !!a && /Host key verification failed|publickey/i.test(t);
+  if (hint) return `${a.host} didn’t take your SSH key. Run “ssh -T ${a.port ? `-p ${a.port} ` : ""}${a.user ? `${a.user}@` : ""}${a.host}” in a terminal once, then add it again.`; return clone.why(t, /^https:/.test(at) || a ? at : `https://github.com/${at}`).replaceAll("'", "’");
 }
 
 // ---------- doing something. -> {ok, said} | {why} | {confirm: {command, sha}}
@@ -110,9 +111,9 @@ async function act(ai, p, what, { id, scope = "user", accept = "" }) {
 }
 async function market(ai, p, what, at) {
   let to = at; if (what === "add") { const x = place(at); if (x.why) return x; to = x.at; } else if (!NAME.test(at)) return { why: "Kural can’t tell which one that is." };
-  const r = await p.run(["plugin", "marketplace", what === "update" && ai === "codex" ? "upgrade" : what, "--json", "--", to], { ms: 300000 }), v = ai === "claude" ? claudeSays(r) : codexSays(r); if (what === "add" && v.why) v.why = sshWhy(to, v.why); return v;
+  const r = await p.run(["plugin", "marketplace", what === "update" && ai === "codex" ? "upgrade" : what, "--json", "--", to], { ms: 300000 }), v = ai === "claude" ? claudeSays(r) : codexSays(r); if (what === "add" && v.why) v.why = gitWhy(to, v.why); return v;
 }
 /** `claude plugin details`: what it adds to every conversation, "~703 tokens", or "". */
 const always = (text) => (/Always-on:\s*(~?[\d.,]+\s*k?)\s*tok/i.exec(plain(text))?.[1].trim() || "").replace(/^~?0$/, "");
 
-module.exports = { CAN, NAME, validId, list, act, market, place, sshWhy, always, inside, sameDir, why, lastJson };
+module.exports = { CAN, NAME, validId, list, act, market, place, gitWhy, always, inside, sameDir, why, lastJson };

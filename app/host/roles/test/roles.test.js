@@ -19,13 +19,14 @@ test("from a few words a role is made up; from nothing none", () => {
 });
 test("the light model's reply becomes a role, also with words around it; rubbish doesn't", () => {
   assert.equal(parse('Here:\n```json\n{"name":"Tax lawyer","does":"Reads contracts","sign":"law","instructions":"You read contracts and say what costs money."}\n```').sign, "law");
+  const says = (c) => parse(`{"name":"Reader","does":"Reads","sign":"eye"${c},"instructions":"You read a text and say what is wrong."}`).mode || ""; assert.deepEqual([says(',"changes":false'), says(',"changes":true'), says(""), says(',"mode":"auto"')], ["plan", "", "", ""]);      // "never changes a file" is kept as what it may do, not only as words
   assert.equal(parse("I can't"), null); assert.equal(parse('{"name":"x"}'), null);
 });
 test("make, change, delete with Undo, hide and bring back; all of it is there after a start", async (t) => {
   const m = await make(t), all = () => m.ctx.S.roles, { id } = await m.call("role.save", { role: role() }); assert.equal(all().find((r) => r.id === id).from, "mine");
   await m.call("role.save", { id, role: role({ does: "Says arr" }) }); assert.equal(all().find((r) => r.id === id).does, "Says arr");
   await assert.rejects(m.call("role.save", { id, role: role({ name: "critic" }) }), /already a role/); await assert.rejects(m.call("role.save", { role: role({ name: " " }) }), /name/);
-  assert.equal((await m.call("role.save", { role: role() })) && all().at(-1).name, "Pirate 2");
+  await assert.rejects(m.call("role.save", { role: role({ name: "pirate" }) }), /already a role called/, "a new one with a taken name is said, not renamed in silence"); await m.call("role.save", { role: role({ name: "Pirate 2" }) }); assert.equal(all().at(-1).name, "Pirate 2");
   await m.call("role.delete", { id }); assert.ok(!all().some((r) => r.id === id)); await m.call("role.putBack", { id }); assert.equal(all().filter((r) => r.from === "mine")[0].id, id);
   const ex = () => all().find((r) => r.id === "explorer"); await m.call("role.save", { id: "explorer", role: { ...role({ name: "Explorer" }) } }); assert.ok(ex().changed); assert.equal(ex().mode, undefined);
   const again = require("../index")({ ...m.ctx, on() {}, set() {} }); assert.equal(again.get("explorer").mode, undefined, "no mode stays no mode"); assert.equal(again.get(id).does, "Says arr");

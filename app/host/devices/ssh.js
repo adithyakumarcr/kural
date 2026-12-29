@@ -36,6 +36,10 @@ function explain(r, platform) {
   return { state: "off", t: e.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 300) || "The connection ended at once." };
 }
 
+/** After ssh ended by itself: "lost" = it was there, then the connection broke (what was sent may have run), "never" = it was not reached, "" = the command's own end (255 is also an exit code of programs). */
+const LOST = /client_loop|Read from remote host|mux_client|server \S+ not responding|connection to \S+ closed/i, NEVER = /^ssh: |kex_exchange|banner exchange|ssh_dispatch_run|Connection (?:closed|reset) by|Host key|HOST IDENTIFICATION|Permission denied|Too many authentication|Could not resolve|not known|refused|No route|unreachable|Unable to negotiate|Bad (?:owner|configuration)|timed out/im;
+function broke(r) { const e = String(r.stderr || ""); if (r.missing) return "never"; if (r.code !== 255 && r.code !== null) return ""; if (LOST.test(e)) return "lost"; if (r.code === null) return NEVER.test(e) ? "never" : "lost"; if (r.stdout) return ""; return NEVER.test(e) ? "never" : e.trim() ? "" : "lost"; }
+
 class Ssh {
   constructor({ dir, bin, config } = {}) {
     this.dir = dir; this.bin = bin || (WIN ? "ssh.exe" : "ssh"); this.config = config || ""; this.key = path.join(dir, "id_ed25519"); this.known = path.join(dir, "known"); fs.mkdirSync(this.known, { recursive: true, mode: 0o700 }); if (!WIN) fs.chmodSync(dir, 0o700);
@@ -114,4 +118,4 @@ class Ssh {
     return this.run(dev, `if command -v setsid >/dev/null 2>&1; then sh -c ${q(watched("setsid "))}; elif [ "$(uname)" = Darwin ]; then sh -c ${q(watched(""))}; else ${plain}; fi`, { hold: true, timeout: (secs + 8) * 1000, ...o });
   }
 }
-module.exports = { Ssh, explain, allow, address, okHost, okUser, q, qp, own };
+module.exports = { Ssh, explain, broke, allow, address, okHost, okUser, q, qp, own };

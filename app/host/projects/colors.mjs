@@ -153,7 +153,7 @@ export function hueToAccent(hue) {
   return { id: "free", name: "Your colour", hue: h, chroma: v(2), dark: { l: v(1), c: v(2), h }, light: { l: v(3), c: v(4), h: mod360(h + turn) }, grey: { h: greyHue, c: v(6) }, ring: v(7) };
 }
 
-/** A colour he typed. The filled button gets exactly this colour; only text and the focus ring move until they are readable. */
+/** A colour he typed. The filled button gets exactly this colour, unless nobody could see it on the surfaces; only text and the focus ring move until they are readable. */
 function exact(hex) { const x = hexToOklch(hex), at = { l: x.l, c: x.c, h: x.h }; return { id: "own", name: "Your colour", hue: x.h, chroma: x.c, dark: at, light: at, grey: { h: x.h, c: Math.min(0.45, x.c * 4) }, ring: 0.3, exact: hex }; }
 function resolve(accent) {
   if (/^#[0-9a-f]{6}$/i.test(accent)) return exact(accent.toUpperCase());                                          // a company colour: used as it is
@@ -203,6 +203,12 @@ function readable(col, backs, min, step) {
   for (let i = 0; i < 400 && l > 0 && l < 1 && backs.some((b) => contrast(hex, b) < min); i++) { l += step; hex = oklchToHex(l, c, h); }
   return hex;
 }
+/** Nearly white on white, or nearly black on black, a button and a tick would lose their shape: such a colour moves until it can be told from every surface. */
+function seen({ l, c, h }, backs, step) {
+  const from = l, lost = () => { const hex = oklchToHex(l, c, h), p = hexToOklab(hex); return backs.some((b) => { const q = hexToOklab(b); return contrast(hex, b) < 1.25 && Math.hypot(p[1] - q[1], p[2] - q[2]) < 0.1; }); };
+  for (let i = 0; i < 400 && lost(); i++) l += step;
+  return { l, c, h, moved: l !== from };
+}
 const cache = new Map();
 export function makeTokens(accentIdOrHue, mode, tone = "") {
   const m = modeOf(mode), a = resolve(accentIdOrHue), key = m + JSON.stringify([a.dark, a.light, a.grey, a.ring, a.exact, tone]);
@@ -231,7 +237,7 @@ export function makeTokens(accentIdOrHue, mode, tone = "") {
   out["--accent-fill-hover"] = oklchToHex(...Object.values(moved("--accent-fill-hover")));
   const on = hexToOklch(base["--accent-on-fill"]);
   out["--accent-on-fill"] = readable({ l: on.l, c: Math.min(0.04, moved("--accent-on-fill").c), h: moved("--accent-on-fill").h }, [out["--accent-fill"], out["--accent-fill-hover"]], 4.5, -away);
-  if (a.exact) { const f = hexToOklch(a.exact); out["--accent-fill"] = a.exact; out["--accent-fill-hover"] = oklchToHex(f.l + (f.l > 0.6 ? -0.05 : 0.05), f.c, f.h); out["--accent-on-fill"] = contrast("#FFFFFF", a.exact) >= contrast("#0E1112", a.exact) ? "#FFFFFF" : "#0E1112"; }
+  if (a.exact) { const f = seen(hexToOklch(a.exact), backs, away), fill = f.moved ? oklchToHex(f.l, f.c, f.h) : a.exact; out["--accent-fill"] = fill; out["--accent-fill-hover"] = oklchToHex(f.l + (f.l > 0.6 ? -0.05 : 0.05), f.c, f.h); out["--accent-on-fill"] = contrast("#FFFFFF", fill) >= contrast("#0E1112", fill) ? "#FFFFFF" : "#0E1112"; }
   out["--accent-focus"] = readable(moved("--accent-focus", a.ring), backs, 3, away);
   for (const k of ["--selection-alpha", "--selection-idle-alpha"]) out[k] = out["--accent-focus"] + base[k].slice(7);
   cache.set(key, out);

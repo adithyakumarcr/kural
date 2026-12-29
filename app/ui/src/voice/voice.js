@@ -5,7 +5,7 @@
 // Nothing here can move a machine: see does.js.
 import { computed, watch } from "vue";
 import { S, chat, near, project } from "../core/store.js";
-import { call, frame, toast, settingsPage } from "../core/actions.js";
+import { call, frame, toast, settingsPage, toBox } from "../core/actions.js";
 import { doIt } from "./does.js"; import { inPlaces } from "../core/spot.js";
 import { createMic } from "./mic.js";
 import { createPlayer } from "./player.js";
@@ -84,10 +84,16 @@ async function begin() {
   clear(); T.id = s.id; T.on = true;
   tell("voice.start", { id: s.id, ...place() }).then((r) => { if (r.ok === false && now === s) { drop(s); note(r.t || "Voice mode didn’t start.", { bad: true }); } });
   if (S.win.focused) listen(s);
-  clearInterval(watching); watching = setInterval(() => { if (now !== s) return clearInterval(watching); const works = !!chat.value && chat.value.status !== "idle"; if (performance.now() - s.said > (works ? LIMIT.work : LIMIT.quiet)) end("Voice mode ended after five quiet minutes."); }, Math.min(1000, LIMIT.quiet / 4));
+  clearInterval(watching); watching = setInterval(() => { if (now !== s) return clearInterval(watching); const works = !!chat.value && chat.value.status !== "idle"; if (performance.now() - s.said > (works ? LIMIT.work : LIMIT.quiet)) { end(); note(works ? "Voice mode ended: nobody said anything for half an hour." : "Voice mode ended after five quiet minutes.", { ms: 0, button: "Start again", run: begin }); } else count(); }, Math.min(1000, LIMIT.quiet / 4));
+}
+// A headset that is unplugged: the rest would come out of the loudspeaker, in front of everybody. The last microphone that is unplugged: Linux says nothing, it only gets silent.
+let outs = 0, ins = 0;
+async function count() {
+  const l = await navigator.mediaDevices?.enumerateDevices?.().catch(() => null); if (!l?.length) return; const of = (k) => l.filter((d) => d.kind === k).length, n = of("audiooutput"), m = of("audioinput");
+  if (n < outs && T.speaks) hush(); outs = n; if (!m && ins && now?.heard) { end(); trouble("gone"); } ins = m;
 }
 const place = () => ({ ...(chat.value?.id ? { chat: chat.value.id } : {}), ...(S.projectId ? { project: S.projectId } : {}) });
-const clear = () => { T.t = ""; T.cap = ""; T.thinks = T.over = false; T.level = 0; };
+const clear = () => { T.t = ""; T.cap = ""; thought(); T.over = false; T.level = 0; };
 /** The microphone opens. Silent from the start: said after 3 s, as a headset needs a moment before it sends anything, and taken back when a sound comes after all. */
 function listen(s) {
   let mute = null, sound = false, n = 0; const h = (s.heard = mic.open({ id: S.voice.mic, player, onGone: () => { if (now === s) { end(); trouble("gone"); } },
@@ -125,10 +131,13 @@ const lists = () => !!globalThis.document?.querySelector?.('[data-box] [role="li
 export function esc() { if (S.menu || lists() || S.dialog || (S.quick && !S.quick.talk)) return false; if (T.list.length) { noList(true); shut(); return true; } if (T.begins) { T.begins = false; return true; } return end(); }
 
 // ---------- what the host says
+/** Between its first written words and their sound Kural still thinks: "Listening" would flash up there. */
+let soon = 0; const SOUND = 3000, thought = (on = false) => { clearTimeout(soon); soon = 0; T.thinks = on; };
 const parts_ = new Map();                                                      // "say n" -> the words of this piece, until it sounds
 /** This piece begins to sound: its words stand above the box. A question or a note that says the same stays. */
 function onPart(say, n) { const key = `${say} ${n}`, t = parts_.get(key); parts_.delete(key); if (!t || !now) return; now.said = performance.now(); if (S.note && (S.note.ask || S.note.button || S.note.text.includes(t))) return; if (S.note) note(""); T.cap = t; }
-const numbers = (a) => { note(""); T.cap = ""; T.list = a.list.slice(0, 5).map((x) => (x.sub ? { ...x, sub: inPlaces(x.sub) } : x)); T.say = a.say || "Which one?"; T.pick = a.id; if (!boxed.value) S.quick = { talk: true }; };
+// In Code the keyboard is in the editor: a "1" would be written into his file, so it comes over to the box.
+const numbers = (a) => { note(""); T.cap = ""; T.list = a.list.slice(0, 5).map((x) => (x.sub ? { ...x, sub: inPlaces(x.sub) } : x)); T.say = a.say || "Which one?"; T.pick = a.id; if (!boxed.value) S.quick = { talk: true }; else if (S.page === "code") toBox(); };
 const ON = {
   "voice.words"(a) {
     const mine = now?.id === a.id; if (!mine && a.id !== picked) return; if (now) now.said = performance.now();
@@ -143,9 +152,9 @@ const ON = {
     if (S.quick?.talk && !S.note?.ask && !T.list.length) S.quick = null; let v = false; if (a.name === "off") { v = end(); } else try { v = await doIt(a.name, a.args); } catch { /* the host says that it didn't work */ }
     if (a.r) tell("voice.done", { r: a.r, ok: v !== false, ...(v && v !== true ? { v } : {}) });
   },
-  "voice.hears"(a) { if (now?.id !== a.id) return; T.over = a.on === "yes"; if (a.on === "maybe") player.duck(); else if (a.on === "yes") player.pause(); else player.go(); },
-  "voice.thinks"(a) { if (now?.id === a.id) T.thinks = a.on; },
-  "voice.speak"(a) { parts(); if (a.t) parts_.set(`${a.say} ${a.n}`, inPlaces(a.t)); if (parts_.size > 200) parts_.clear(); player.piece(a); },
+  "voice.hears"(a) { if (now?.id !== a.id) return; if (a.on === "yes" && soon) thought(); T.over = a.on === "yes"; if (a.on === "maybe") player.duck(); else if (a.on === "yes") player.pause(); else player.go(); },
+  "voice.thinks"(a) { if (now?.id !== a.id) return; thought(a.on); if (a.says && !T.speaks) { T.thinks = true; soon = setTimeout(thought, SOUND); } },
+  "voice.speak"(a) { parts(); if (a.t) parts_.set(`${a.say} ${a.n}`, inPlaces(a.t)); if (parts_.size > 200) parts_.clear(); player.piece(a); if (soon && T.speaks) thought(); },
   "voice.quiet": (a) => player?.quiet(a.say),
 };
 export function onVoice(name, a) { ON[name]?.(a); }
@@ -161,7 +170,8 @@ export function startVoice() {
   watch([() => S.ready && S.linked, () => S.voice.on && ["start", "ready"].includes(S.voice.state)], ([up1, on]) => { if (up1) { may(on); if (on) { parts(); mic.warm().catch(() => {}); } } }, { immediate: true });
   watch([() => S.voice.on, () => S.voice.state, () => S.linked], ([on, state, linked], was) => {
     if (was[1] === "ready" && was[2] && !(on && state === "ready" && linked)) { const talked = !!now; end(); player?.quiet(); if (talked && on && state !== "bad") note("Voice mode had to stop.", { bad: true, ms: 0, button: "Try again", run: toggle }); if (talked && state === "bad") asked = true; }
-    if (on && state === "bad" && (asked || T.begins)) { T.begins = false; if (S.menu !== "talk") note(S.voice.t || "Voice mode stopped.", { bad: true, ms: 0, button: "Try again", run: () => { T.begins = true; turnOn(); } }); }
+    // (also when it never came to be on: the files stopped coming while he worked on something else)
+    if (state === "bad" && (asked || T.begins)) { asked = T.begins = false; if (S.menu !== "talk" && !(S.page === "settings" && S.settingsPage === "Voice")) note(S.voice.t || "Voice mode stopped.", { bad: true, ms: 0, button: "Try again", run: () => { T.begins = S.voice.have; turnOn(); } }); }
     if (on && state === "ready") { if (T.begins && S.win.focused) begin(); else if (asked && S.page !== "settings") { if (S.menu === "talk") S.menu = null; note("Voice mode is ready.", { ms: 0, button: "Start", run: begin }); } asked = T.begins = false; }
   });
   watch(() => S.win.focused, (on) => { const s = now; if (!s) return; if (!on) deaf(s); else if (!s.heard) { s.said = performance.now(); listen(s); } });
@@ -170,7 +180,5 @@ export function startVoice() {
   watch(() => S.quick, (q, was) => { if (was?.talk && !q) { if (S.note?.ask && !boxed.value) { S.note = null; clearTimeout(gone); tell("voice.pick", { id: "", n: 0 }); } if (S.note?.button) S.note = null; if (T.list.length) noList(true); } });      // they closed the box
   let first = true; watch(() => S.ready, (on) => { if (on && first) { first = false; if (S.voice.on) { tell("voice.hush"); tell("voice.pick", { id: "", n: 0 }); } } });       // what the page before this one began to play is over, and so are its numbers
   addEventListener("pagehide", () => { if (now) tell("voice.end", { id: now.id }); if (T.speaks) tell("voice.hush"); });
-  // a headset that is unplugged: the rest would come out of the loudspeaker, in front of everybody
-  let outs = 0; const count = async () => { const n = ((await navigator.mediaDevices?.enumerateDevices().catch(() => [])) || []).filter((d) => d.kind === "audiooutput").length; if (n < outs && T.speaks) hush(); outs = n; };
   watch(() => T.speaks, (on) => on && count()); navigator.mediaDevices?.addEventListener?.("devicechange", count);
 }

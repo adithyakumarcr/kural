@@ -10,16 +10,16 @@ function pick(x) { const b = box.value; at = { name: x.name, from: x.from, rest:
 /** The same words into the other places of this name. */
 async function same() {
   const b = box.value, a = at; at = null; if (!a) return; const said = b.value.slice(a.from, b.value.length - a.rest); if (b.value.length < a.from + a.rest || !said.trim() || said === a.name || !b.value.includes(a.name)) return; const here = b.selectionEnd, before = b.value.slice(0, a.from).split(a.name).length - 1;
-  put(b.value.replaceAll(a.name, () => said)); await nextTick(); const n = here + before * (said.length - a.name.length); b.setSelectionRange(n, n);
+  put(b.value.replaceAll(a.name, () => said)); await nextTick(); const n = here + before * (said.length - a.name.length); if (box.value) b.setSelectionRange(n, n);
 }
-async function go(back) { await same(); const b = box.value, x = p.chip.fill && next(b.value, back ? b.selectionStart : b.selectionEnd, back); if (x) pick(x); else emit("close", true); }
+async function go(back) { await same(); const b = box.value; if (!b) return; const x = p.chip.fill && next(b.value, back ? b.selectionStart : b.selectionEnd, back); if (x) pick(x); else emit("close", true); }
 async function key(e) {
   if (e.isComposing) return;
   if (e.key === "Tab") { if (!p.chip.fill && !e.shiftKey) return; e.preventDefault(); await go(e.shiftKey); }
   else if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); e.stopPropagation(); await same(); emit("close", true); }
 }
 const back = async () => { put(own.value.text); await nextTick(); start(); };
-function start() { const b = box.value; b.focus({ preventScroll: true }); const x = p.chip.fill && next(b.value, 0); if (x) pick(x); else b.setSelectionRange(b.value.length, b.value.length); }
+function start() { const b = box.value; if (!b) return /* he closed it, or wrote on, before it stood */; b.focus({ preventScroll: true }); const x = p.chip.fill && next(b.value, 0); if (x) pick(x); else b.setSelectionRange(b.value.length, b.value.length); }
 onMounted(() => nextTick(start));
 const out = (e) => { if (!root.value?.contains(e.relatedTarget) && document.hasFocus()) emit("close", false); };
 </script>

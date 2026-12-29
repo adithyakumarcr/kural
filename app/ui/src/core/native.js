@@ -1,6 +1,6 @@
 // The editor and the preview are native views ABOVE the page. While a menu, a list, Settings or a box is open the page is lifted
 // above them (ui.lift); one place counts, here.
-import { watch, watchEffect, onUnmounted, computed } from "vue";
+import { watch, watchEffect, onUnmounted, computed, nextTick } from "vue";
 import { S, front, floats, project, asked } from "./store.js";
 
 /** A list that isn't S.menu (the @ list of the chat box ...) says so while it is open. */
@@ -18,6 +18,13 @@ export const floating = () => !!(S.menu || S.fromEditor || S.bell?.project === S
 const hand = { fresh: false, came: false, esc: false, into: null };
 /** The page got the keyboard, or he pressed something. over: something is open already. */
 export function pressed(e, over) { if (e.type === "focus") return void (hand.fresh = true); hand.esc = e.key === "Escape"; hand.into = (over && e.type === "pointerdown" && e.target?.closest?.("[data-native]")) || null; if (!over) hand.came = hand.fresh && e.type === "pointerdown" && !!(e.button || e.ctrlKey || e.target?.closest("button")); hand.fresh = false; }      // a press into the chat box opens nothing: there he wants to write
+
+/** What he pressed is answered and gone, and the keyboard was in the code before that press: there it goes. -> did it? */
+export async function giveBack() {
+  if (!S.app || !hand.came || !nativeShown()) return false; hand.esc = true;
+  if (!floating()) { S.floats++; await nextTick(); S.floats--; }      // (a box that closes gives it back by itself)
+  return true;
+}
 
 /** He closed a menu with a click into the code (or the preview): there he goes on, not in the chat box. */
 export const intoNative = () => !!hand.into && nativeShown();

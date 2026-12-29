@@ -42,7 +42,9 @@ export const fresh = () => ({
   answer: { n: 0 },           // ... its answer to a question: {n, t, at, done, bad}
   rulesAt: null,              // {text, n}: Manage project opens at its rules, with this text in the field
   settingsFind: null,         // {row, n}: Settings scrolls to this row and marks it
+  nameTab: 0,               // counts up: the name of the chat in front can be typed (F2)
   focusBox: 0,              // counts up: the chat box takes the keyboard
+  sends: "",                // the chat whose box sends now by itself: he pressed Enter before it was there
   floats: 0,                // menus and lists that are open and not in S (useFloat)
   toast: null,              // {text, undo?, n}
   asks: [],                 // questions of the editors, in their order: {id, project, ask, checked, values, done?}

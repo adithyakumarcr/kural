@@ -11,7 +11,7 @@ const WHEN = { SessionStart: "When a chat starts", SessionEnd: "When a chat ends
 const head = (r) => (r.unread ? r.name : ({ Hooks: WHEN[r.name] || r.name || "By itself", Monitors: `In the background${r.name ? `: ${r.name}` : ""}`, Connectors: `Connector ${r.name}`, Languages: `Language server ${r.name}`, Programs: "Programs it adds" })[r.k] || r.name);
 onMounted(async () => { const r = await A.call("plugins.look", of()); if (r.ok) v.value = r; else err.value = r.t || "That didn’t work."; });
 let gone = false; onUnmounted(() => (gone = true));      // (closed while it installs: it goes on, and he hears how it ended)
-async function install() { busy.value = true; err.value = ""; const r = await A.call("plugins.do", of({ what: "install", scope: scope.value, ...(ask.value ? { accept: ask.value.sha } : {}) })); busy.value = false; if (!r.ok) return gone ? A.toast(`${P.value.name} isn’t installed. ${r.t || ""}`) : (err.value = r.t || "That didn’t work."); if (r.confirm) return (ask.value = r.confirm); emit("close"); A.toast(r.t); }
+async function install() { busy.value = true; err.value = ""; const r = await A.call("plugins.do", of({ what: "install", scope: scope.value, ...(ask.value ? { accept: ask.value.sha } : {}) })); busy.value = false; if (!r.ok) return gone ? A.toast(`${P.value.name} isn’t installed. ${r.t || ""}`) : (err.value = r.t || "That didn’t work."); if (r.confirm) return gone ? A.toast(`${P.value.name} isn’t installed: it wants to run a command first. Open it again to read it.`) : (ask.value = r.confirm); emit("close"); A.toast(r.t); }
 </script>
 <template>
   <h2 id="dlg-h" class="t16 nam">{{ P.name }}</h2>

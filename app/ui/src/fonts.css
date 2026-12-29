@@ -19,3 +19,6 @@
 @font-face{font-family:"Fira Sans";font-weight:600;src:url("@fontsource/fira-sans/files/fira-sans-latin-600-normal.woff2") format("woff2")}
 @font-face{font-family:"Fira Code";font-weight:400;src:url("@fontsource/fira-code/files/fira-code-latin-400-normal.woff2") format("woff2")}
 @font-face{font-family:codicon;src:url(./codicon.ttf) format("truetype")}
+/* Tamil: on Linux another font (Noto Sans Grantha) says that it has these letters and draws boxes. The right one by name, and only for them. */
+@font-face{font-family:"Kural Tamil";font-weight:400;src:local("Noto Sans Tamil"),local("NotoSansTamil-Regular"),local("Lohit Tamil");unicode-range:U+0B80-0BFF}
+@font-face{font-family:"Kural Tamil";font-weight:600;src:local("Noto Sans Tamil Bold"),local("NotoSansTamil-Bold"),local("Lohit Tamil");unicode-range:U+0B80-0BFF}

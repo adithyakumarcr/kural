@@ -6,7 +6,7 @@
 // takes no word at all: the engine wants a held key, and nothing here can say that one is held. test/safety.test.js proves it.
 const { BOARD } = require("../../protocol/messages.mjs"), C = require("./commands"), N = require("./names"), { choose } = require("./choose"), { safe, programs } = require("./safe");
 /** On the screen or in the editor: things that need his yes. A name that is not here and still does harm asks in its own dialog, as with the mouse. */
-const HARM = /\b(delete|remove|discard|clear|empty|forget|reset|erase|commit|push|pull|pull request|merge|rebase|run|start|restart|build|build it|execute|install|uninstall|update|deploy|send|sign (?:in|out)|log (?:in|out)|trust|auto|allow|always|turn off|overwrite|replace all|anyway|take back|go back to here|import|quit|undo (?:all|the|everything)|connect|take out|as it came)\b|^use (?:it|all|this role)\b|^add$/i;
+const HARM = /\b(delete|remove|discard|clear|empty|forget|reset|erase|commit|push|pull|pull request|merge|rebase|run|start|restart|build|build it|execute|install|uninstall|update|deploy|send|sign (?:in|out)|log (?:in|out)|trust|auto|allow|always|turn off|overwrite|replace all|anyway|take back|go back to here|import|quit|undo (?:all|the|everything)|connect|take out|as it came|close kural|stop and close)\b|^(?:bring over|clone)$|^use (?:it|all|this role)\b|^add$/i;
 const HELP = "Say what you want: open a file, go to line 20, next error, search for a word, new chat, show changes, commit, or the name of anything on the screen. For everything else just talk with me.";
 /** On a permission card, what one yes is not enough for: it deletes, sends away, or changes the computer. Then he hears it once more. */
 const RISK = /\b(rm|rmdir|unlink|shred|delete|del|remove|uninstall|purge|prune|clean|drop|truncate|reset|restore|checkout|rebase|force|push|publish|deploy|release|merge|commit|kill|killall|pkill|sudo|doas|chmod|chown|mv|dd|mkfs|curl|wget|ssh|scp|rsync|install|update|upgrade|systemctl|osascript|diskutil|launchctl|tccutil|csrutil|trash|srm|brew|softwareupdate|installer|networksetup|scutil|pmset|tmutil|ditto|hdiutil|eject|shutdown|reboot|winget|icacls|taskkill|powershell|pwsh|remove-item|set-itemproperty|stop-process|dscl|nvram|spctl|fdesetup|sysadminctl|pfctl|chflags|crontab|wipefs|fdisk|parted|poweroff|halt|schtasks|vssadmin|bcdedit|netsh|robocopy|msiexec|clear-(?:recyclebin|content|disk)|format-volume)\b|\s-f\b|\n/i, STOOD = 1500, HEARD = 900;
@@ -37,7 +37,7 @@ module.exports = (can) => {
   /** The page does it, and he reads what; or why not. */
   async function show(name, args, say) { const r = await can.page_(name, args); return !r?.ok || r.v?.no ? bad(r?.v?.no || CANT) : did(r.v?.t || say); }
   /** A menu, a window or a box that lies over the page goes first. null: there is none. */
-  async function shut() { const r = await can.page_("key", { name: "shut" }); return r?.ok && r.v?.t ? did(r.v.t) : null; }
+  async function shut(name = "shut") { const r = await can.page_("key", { name }); return r?.ok && r.v?.t ? did(r.v.t) : null; }
   /** One: do it. Several: numbers. */
   function several(project, r, run, sub) {
     if (r.one) return run(r.one); if (!r.many) return null;
@@ -146,7 +146,7 @@ module.exports = (can) => {
       case "page": return show(a.name, undefined, PAGES[a.name]);
       case "theme": return show("theme", { mode: a.mode }, a.mode === "dark" ? "Dark mode." : "Light mode.");
       case "key": return show("key", { name: a.name }, KEYS[a.name]);
-      case "shut": return (await shut()) || (a.bare && a.close && project && can.page() === "code" ? nav(project, "closeTab") : bad(!a.bare ? "That is not open." : a.close ? "Nothing is open to close." : "There is nothing to cancel."));
+      case "shut": return (await shut()) || ((!a.bare || a.close) && (await shut("side"))) || (a.bare && a.close && project && can.page() === "code" ? nav(project, "closeTab") : bad(!a.bare ? "That is not open." : a.close ? "Nothing is open to close." : "There is nothing to cancel."));
       case "newChat": {
         if (!a.role) return show("new", undefined, "A new chat.");
         const l = (can.roles?.(project) || []).map((r) => ({ t: r.name, id: r.id, from: r.from === "project" ? "From the project" : r.from === "mine" ? "Yours" : "" })), r = N.choose(N.rank(a.role, l)); return several("", r, (x) => show("new", { role: x.id }, `A new chat as ${x.t}.`), (x) => x.from) || bad(`I know no role called ${short(a.role, 40)}.`); }
@@ -176,6 +176,7 @@ module.exports = (can) => {
   }
   /** What is committed is said first. Never to the default branch: that wants its name typed. */
   async function commit(chat, what) {
+    if (what === "main") return { ...bad("Main wants its name typed. Say show the changes, and commit it there."), tell: true };
     if (!chat) return bad("Open the chat first whose changes you mean."); const p = await can.plan(chat), l = (p?.repos || []).filter((r) => !r.stop), n = l.reduce((k, r) => k + r.files.length, 0); if (!n) return bad(p?.repos?.[0]?.why ? `${base(p.repos[0].repo)} ${p.repos[0].why}` : "This chat changed nothing. Your own changes are in Source Control.");
     const push = what === "push" && l.some((r) => r.remote); return sure(`Commit${push ? " and push" : ""} ${n} ${n === 1 ? "file" : "files"}${l.length > 1 ? ` in ${l.length} repositories` : ""} to ${p.branch}: “${short(l[0].msg.split("\n")[0], 100)}”. Shall I?`, async () => { try { await can.commit(chat, p, l.map((r) => r.repo), push ? "push" : "commit"); return did(push ? "Committing and pushing." : "Committing."); } catch (e) { return { ...bad(e.why === "ask" ? `${p.branch} is the main branch. Its name has to be typed.` : e.message), tell: true }; } });
   }

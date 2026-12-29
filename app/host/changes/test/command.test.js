@@ -37,3 +37,19 @@ test("his formatter runs after the tool: its lines belong to the edit, unless he
 test("a command that begins in the folder by another name of it, a link or a short name of Windows: its words still say which file", async () => {
   const w = await start({ api: HIS }), c = w.chat("Format"), link = path.join(tmp(), "link"); fs.symlinkSync(w.top, link, "junction"); const k = await w.C.bashBefore({ chat: c, turn: "t", cwd: link, command: "npx prettier --write api" }); await wait(3150); w.write("api/gen.js", "const gen = 1\n"); await w.C.bashAfter(k); assert.equal((await files(w, c))["api/gen.js"].why, undefined); await w.close();
 });
+test("format on save: what VS Code did to lines a chat wrote stays that chat's, and Undo takes them back; his own lines stay, with his words", async () => {
+  const OLD = "const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\n", MADE = OLD.replace("const c = 3;\n", "const c={x:1,y:2}\nconst c2=[1,2]\n"), save = async (w, f, was, now) => { w.write(f, now); w.h.ctx.fire("bridge:saved", { project: w.pid, path: f, before: was, at: Date.now() }); await wait(150); };
+  const w = await start({ api: { "a.js": OLD, "b.js": OLD, "d.js": OLD } }), c = w.chat("Edit"), d = w.chat("Second"); await w.edit(c, { "api/a.js": MADE, "api/b.js": MADE, "api/d.js": MADE });
+  // he only saves
+  const TIDY = OLD.replace("const c = 3;\n", "const c = { x: 1, y: 2 };\nconst c2 = [1, 2];\n"); await save(w, "api/a.js", MADE, TIDY); let f = (await files(w, c))["api/a.js"]; assert.equal(f.his, false); assert.equal((await w.of(c)).mine.length, 0);
+  // he wrote a line of his own, and changed one of the chat's: these two are his, whatever VS Code did to them
+  await save(w, "api/b.js", MADE.replace("const e = 5;\n", "const e = 5;\nlet his=1\n"), TIDY.replace("const e = 5;\n", "const e = 5;\nlet his = 1;\n"));
+  // two chats in one file: to each its own
+  await w.edit(d, { "api/d.js": (t) => t.replace("const e = 5;\n", "const e={z:5}\n") }); await save(w, "api/d.js", MADE.replace("const e = 5;\n", "const e={z:5}\n"), TIDY.replace("const e = 5;\n", "const e = { z: 5 };\n"));
+  await w.undo(c); assert.equal(w.read("api/a.js"), OLD); assert.equal(w.read("api/b.js"), OLD + "let his = 1;\n"); assert.equal(w.read("api/d.js"), OLD.replace("const e = 5;\n", "const e = { z: 5 };\n")); await w.undo(d); assert.equal(w.read("api/d.js"), OLD); await w.close();
+});
+test("format on save: his new line right beside the chat's ones, and one of the chat's that he changed", async () => {
+  const w = await start({ api: { "a.js": "const a = 1;\n", "b.js": "const a = 1;\n" } }), c = w.chat("Edit"), was = "const a = 1;\n", save = async (f, before, now) => { w.write(f, now); w.h.ctx.fire("bridge:saved", { project: w.pid, path: f, before, at: Date.now() }); await wait(150); };
+  await w.edit(c, { "api/a.js": was + "const k=1\nconst m=2\n" }); await save("api/a.js", was + "const k=1\nconst m=2\nlet his=3\n", was + "const k = 1;\nconst m = 2;\nlet his = 3;\n"); await w.undo(c); assert.equal(w.read("api/a.js"), was + "let his = 3;\n");
+  await w.edit(c, { "api/b.js": was + "const k=1\nconst m=2\n" }); await save("api/b.js", was + "const k=111\nconst m=2\n", was + "const k = 111;\nconst m = 2;\n"); assert.match((await why(w.undo(c))).t || "", /Your words stay/); assert.match(w.read("api/b.js"), /k = 111;/); await w.close();
+});

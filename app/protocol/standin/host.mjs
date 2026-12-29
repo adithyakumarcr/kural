@@ -50,6 +50,7 @@ export function standin({ speed = 1 } = {}) {
   Object.assign(H, {
     "app.hello": () => ({ state: structuredClone(S) }), "look.set": ({ set: s }) => set("look", { ...S.look, ...s }), "prefs.set": ({ set: s }) => set("prefs", { ...S.prefs, ...s }), "place.set": ({ set: s }) => { Object.assign(S.place, s); }, "notice.close": ({ id }) => set("notices", S.notices.filter((x) => x.id !== id)), "claude.check": () => ({}),
     "project.trust": ({ id, yes }) => { set("projects", S.projects.map((p) => (p.id === id ? { ...p, repos: p.repos.map((r) => ({ ...r, trust: yes ? "yes" : "no" })) } : p))); return { ok: true }; },
+    "project.clone": ({ url, into }) => ({ folder: `${into}/${url.split("/").pop().replace(/\.git$/, "")}` }),
     "project.add": ({ folders, name }) => { const id = uid("p"); set("projects", [...S.projects, { id, name: name || folders[0].split("/").pop(), color: (S.projects.length % 8) + 1, about: "", workspace: "", folders: [], lastChat: "", lastPage: "chat", repos: folders.map((f) => repo(f.split("/").pop(), "")) }]); return { id }; },
     "project.set": ({ id, set: s }) => P(id, () => s), "project.tabs": ({ ids }) => set("tabs", ids),
     "chat.new": ({ project, mode, draft }) => { const c = make({ project, mode: mode || "agent", at: Date.now(), ...(draft ? { draft } : {}) }); meta(c); return { id: c.id }; }, "chat.open": ({ id }) => ({ chat: structuredClone(C(id)), n: n[id] }), "chat.set": ({ id, set: s }) => ev(C(id), { k: "chat", set: s }),

@@ -59,7 +59,7 @@ diff --git a/src/vs/platform/kural/common/gone.ts b/src/vs/platform/kural/common
 new file mode 100644
 --- /dev/null
 +++ b/src/vs/platform/kural/common/gone.ts
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,26 @@
 +/*---------------------------------------------------------------------------------------------
 + *  What VS Code offers and Kural doesn't: not in a menu, not in the palette, without keys. The commands are still there, for extensions.
 + *--------------------------------------------------------------------------------------------*/
@@ -78,9 +78,11 @@ new file mode 100644
 +	// the makers' introductions to VS Code
 +	'workbench.action.openWalkthrough', 'welcome.showAllWalkthroughs', 'workbench.action.showInteractivePlayground', 'workbench.action.getStartedWithAccessibilityFeatures',
 +]);
++// VS Code's own voice and dictation (editor, terminal, chat, "Agents Voice"): Kural has its voice mode
++const VOICE = /^(agentsVoice|voiceEventStream|voiceTranscripts|chat\.(dictation|voiceMode)|workbench\.action\.editorDictation)\.|^workbench\.action\.(terminal\.(start|stop)Voice$|chat\..*(voice|dictation|speechToText))/i;
 +const SUBMENUS = new Set(['OpenProfile']); // New Window with Profile
 +
-+export const kuralGone = (command: string): boolean => COMMANDS.has(command);
++export const kuralGone = (command: string): boolean => COMMANDS.has(command) || VOICE.test(command);
 +export const kuralGoneMenu = (submenu: string): boolean => SUBMENUS.has(submenu);
 +/** Settings of the chat that is switched off (chat.disableAIFeatures), and of the trust Kural asks for: the Settings editor doesn't show them. */
 +export const kuralGoneSetting = (key: string): boolean => /chat|copilot|dictation|^(agents?|sessions|mcp)\.|^security\.workspace\.trust\.(enabled|startupPrompt|emptyWindow)$/i.test(key);

@@ -84,7 +84,7 @@ module.exports = (context, ai, stale = () => false) => {
     } else if (r.t) ui.say(r.t);
   }
   function go(step) {
-    const e = active(), l = of(e?.document.uri); if (!l.length) return;
+    const e = active(), l = of(e?.document.uri); if (!l.length) return false;
     const line = e.selection.active.line + 1, next = step > 0 ? l.find((p) => p.from > line) || l[0] : [...l].reverse().find((p) => p.from < line) || l.at(-1);
     const at = new vscode.Position(clamp(e.document, next.from - 1), 0);
     e.selection = new vscode.Selection(at, at); e.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
@@ -92,7 +92,7 @@ module.exports = (context, ai, stale = () => false) => {
   // from a lens: (path, key); from a key: the place at the cursor
   const one = (what) => (a, key) => {
     if (typeof a === "string") return decide(what, a, key);
-    const p = atCursor(); if (p && !(p.two && what === "undo")) return decide(what, pathOf(active().document.uri), p.key);
+    const p = atCursor(); if (p && !(p.two && what === "undo")) return decide(what, pathOf(active().document.uri), p.key); return false;      // (voice says so)
   };
   const file = (what) => () => decide(what, active() && pathOf(active().document.uri));
   const cmd = (name, f) => vscode.commands.registerCommand(`kuralBridge.${name}`, f);

@@ -1,6 +1,6 @@
 <script setup>
 // Rows that unfold something have a chevron, rows that do something a button. Your data and Log need the frame: without its answer they are not shown.
-import { computed, nextTick, onMounted, ref } from "vue"; import { S, project } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Ic } from "../../parts/index.js"; import Menu from "../../kit/Menu.vue"; import { version } from "../../../../package.json"; import { KURAL, keysOf } from "./keys.js"; import { WAY, way, how, card } from "../../core/tabcard.js"; import TabCard from "../../core/TabCard.vue"; import { lineOf } from "../../core/update.js"; import { web } from "../changes/state.js";
+import { computed, nextTick, onMounted, ref } from "vue"; import { S, project } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Ic } from "../../parts/index.js"; import Menu from "../../kit/Menu.vue"; import { version } from "../../../../package.json"; import { KURAL, keysOf } from "./keys.js"; import { AIS } from "../../core/ais.js"; import { WAY, way, how, card } from "../../core/tabcard.js"; import TabCard from "../../core/TabCard.vue"; import { lineOf } from "../../core/update.js"; import { web } from "../changes/state.js";
 const NOTE = { away: "When I’m away", always: "Always", off: "Never" }, notes = computed(() => Object.entries(NOTE).map(([id, t]) => ({ t, on: S.prefs.notify === id, run: () => A.setPrefs({ notify: id }) })));
 // the offer stands at its row: asked for here, or already up
 const asked = ref(false), pick = (what) => { asked.value = what === "local" || what === "offer"; A.act("tab.do", { what }); };
@@ -23,10 +23,14 @@ const fresh = computed(() => lineOf(S.update)), press = (b) => (b.web ? web(b.we
 // What leaves this computer. Only what is so: colleagues are asked this by their customers. Whoever adds something that talks to a server adds it here
 const leaves = computed(() => [
   ["To Claude", `What you write, the files Claude reads for you, and what commands print. In voice mode the words you say, as text, and the part of the open file you see.${S.prefs.tab === false || S.tab?.engine === "local" ? "" : " For Tab completion the code around the cursor."} For the name of a branch and a commit the changed lines.`],
+  ...["codex", "agy"].filter((id) => !["missing", "look", undefined].includes(S.ais[id]?.state)).map((id) => [`To ${AIS[id].name}`, "The same, in the chats and jobs you give it."]),
   ["To your Git server", "Your commits, when you push. Pull requests, when you open them."],
+  ...(S.devices.length ? [["To your other computers", "What you and your chats do there, over SSH."]] : []),
+  ["To websites", "What you or a chat open in Kural’s browser, as in every browser."],
   ["To open-vsx.org", "What you search in Extensions, and which ones you have, to find updates."],
   ["To raw.githubusercontent.com", "Nothing about you. The list of extensions known to be harmful comes from there, so that they are kept out."],
   ["To github.com, huggingface.co and pypi.org", "Nothing about you. The files for voice mode come from there once, when you ask for them. Your sound and what Kural says are worked out on this computer."],
+  ["To ollama.com", "Nothing about you. The model for Tab completion on this computer comes from there once, when you ask for it."],
   ["To github.com, for updates", S.prefs.updates === false ? "Nothing by itself. Kural asks for new versions when you click it." : "Once a day the question which versions of Kural there are. Nothing about you, not even your version."],
   ["To registry.modelcontextprotocol.io", "What you look for, when you press Search the public list in Connectors."],
   ["To github.com, for plugins", "Nothing about you. When you look at a plugin that isn’t installed, its files are read from there. The lists of plugins are fetched by Claude Code and Codex themselves."],

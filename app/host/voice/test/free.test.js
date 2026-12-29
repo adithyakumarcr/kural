@@ -39,3 +39,9 @@ test("the helper ends in the middle of a conversation: it goes on with the next 
   const x = await talk(t), f = await x.free(), h = x.helper(); f.start(); f.h.emit("transcript_partial", { utt: 1, text: "Open the" }); h.kill(); await until(() => Fake.last !== h && Fake.last.sent.some((s) => s[0] === "begin"), "the next one"); assert.equal(f.done().at(-1).say, "Please say that again."); assert.equal(x.ctx.S.voice.state, "ready");
   const n = f.done().length; Fake.last.emit("vad", { speaking: true }); Fake.last.emit("turn_end", { utt: 1, text: "Go to the settings.", silenceMs: 250, reason: "smart" }); await until(() => f.done().length > n, "his words"); assert.equal(f.done().at(-1).what, "did");
 });
+test("he goes on after a pause just when the answer is there: not one sound of it over his words; after a cough it comes", async (t) => {
+  for (const cough of [true, false]) {
+    const x = await talk(t), f = await x.free(); x.model.wait = 60; x.model.say = () => "Half a second is enough."; await f.say("Is half a second"); f.start(); await wait(200); assert.equal(x.model.asked.length, 1); assert.equal(x.speak().length, 0, "it is ready and waits");
+    if (cough) { f.h.emit("utterance_dropped", {}); await until(() => x.speak().length, "the answer"); } else { await f.say("enough for the gas?"); await until(() => x.speak().length, "the answer"); assert.match(x.model.asked.at(-1), /Is half a second enough for the gas\?/); assert.equal(x.spoken().at(-1), "Half a second is enough."); }
+  }
+});

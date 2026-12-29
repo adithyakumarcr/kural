@@ -1,6 +1,6 @@
 <script setup>
 // One thing that goes along with a message: a file, lines, a picture, an element of the page ... In the box (rm: with an x) and in a sent message.
-import { computed } from "vue"; import { Ic } from "../parts/index.js"; import { S } from "./store.js"; import { openFile, SECRET, savePicture } from "./actions.js";
+import { computed } from "vue"; import { Ic } from "../parts/index.js"; import { S } from "./store.js"; import { openFile, mayHold, savePicture } from "./actions.js";
 const p = defineProps({ c: Object, rm: Boolean }), emit = defineEmits(["rm"]);
 const pic = computed(() => p.c.k === "image" && p.c.data);
 // lines are written "name L21-L23", one line "L21", also for what was added before
@@ -9,7 +9,7 @@ const name = computed(() => { const t = String(p.c.t || p.c.path || p.c.k); retu
 const text = computed(() => (lines.value ? `${name.value} ${lines.value}` : name.value));
 // a file from the disk (disk) and a picture are shown here, not opened in Code
 const at = computed(() => (p.c.disk || pic.value ? null : p.c.path ? p.c : p.c.data?.path ? p.c.data : null));   // a chip from the editor keeps its place in data
-const secret = computed(() => SECRET.test(String(at.value?.path || p.c.t || "").split(/[\\/]/).pop()));
+const secret = computed(() => mayHold(String(at.value?.path || p.c.path || p.c.t || "")));
 const tip = computed(() => (at.value && !secret.value ? `Open ${at.value.path}${lines.value ? ` ${lines.value}` : ""}` : "Show " + (p.c.disk ? p.c.path : text.value)));
 // a file of the project opens in Code; anything else is shown here, so he can check what goes along
 const show = () => (at.value && !secret.value ? openFile(at.value.path, at.value.from) : (S.dialog = { name: "chip", c: p.c, secret: secret.value, ...(pic.value && !p.rm ? { save: () => savePicture(p.c.data, p.c.t) } : {}) }));

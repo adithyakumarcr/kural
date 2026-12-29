@@ -46,6 +46,6 @@ module.exports = (ctx, store, L, { log, files, told }) => {
     if (off || !Object.keys(by).length || (!opt.describe && !ctx.areas.claude?.account)) return null; const { repos, text } = await question(id, by), key = crypto.createHash("sha256").update(text).digest("hex"), old = known.get(id); if (old?.key === key) return wait ? old.job : old.v; const x = { key, v: null };
     x.job = Promise.resolve().then(() => go(id, text)).then((t) => { x.v = read(t, repos); if (!x.v && known.get(id) === x) setTimeout(() => known.get(id) === x && known.delete(id), 60000).unref(); if (x.v && !off && known.get(id) === x) told(id, x.v); return x.v; }).catch((e) => { ctx.log(`describe: ${e.message}`); return null; }); known.set(id, x); return wait ? x.job : null;
   }
-  return { of: (id, wait = false) => files(id).then((by) => of(id, by, wait)).catch((e) => { ctx.log(`describe: ${e.stack}`); return null; }), forget: (id) => known.delete(id), stop() { off = true; known.clear(); } };
+  return { of: (id, wait = false) => files(id).then((by) => of(id, by, wait)).catch((e) => { if (ctx.S.chats[id]) ctx.log(`describe: ${e.stack}`); return null; }), forget: (id) => known.delete(id), stop() { off = true; known.clear(); } };
 };
 Object.assign(module.exports, { read, SYSTEM });
