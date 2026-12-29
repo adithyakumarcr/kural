@@ -1,7 +1,7 @@
 // The page is enlarged with the text (a zoom on .z), the mouse and the window are not. What one element says about its place counts without the
 // zoom, so whatever is compared with the mouse or the window goes through native.js. Else, at every size but 13, a tooltip stands far from its button.
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import path from "node:path"; import { page } from "./page.mjs";
-await page("core/Tip.vue"); const { inWin, rectOf } = await import("../src/core/native.js"), { room } = await import("../src/kit/room.js"), SRC = new URL("../src/", import.meta.url).pathname;
+await page("core/Tip.vue"); const { inWin, rectOf } = await import("../src/core/native.js"), { room } = await import("../src/kit/room.js"), SRC = (await import("node:url")).fileURLToPath(new URL("../src/", import.meta.url));
 const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height }), z = document.createElement("div"), b = document.createElement("button"); z.zoom = 1.5; Object.defineProperty(b, "parentElement", { value: z }); b.getBoundingClientRect = () => box(400, 100, 40, 20);
 const was = globalThis.getComputedStyle; globalThis.getComputedStyle = (e) => ({ ...(was?.(e) || {}), zoom: String(e.zoom || 1), overflowY: "visible" }); test.after(() => { globalThis.getComputedStyle = was; });
 

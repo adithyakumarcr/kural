@@ -6,13 +6,15 @@ export function resets(at, now = Date.now()) {
   return today ? t : d.toLocaleDateString("en-GB", { weekday: "long" }) + " " + t;
 }
 export const time = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`);
+/** What a question about several files says after the first one. A commit’s question counts them itself. */
+export const also = (r) => (r.paths?.length > 1 && !r.sent ? ` The same in ${many(r.paths.length - 1, "more file")}.` : "");
 export const many = (n, w, more = w + "s") => `${n} ${n === 1 ? w : more}`;
 
 /** The app the preview offers when he chose none: one of a repo this chat changed, then one that is a web page. */
 export function appOf(list, chat, chosen) {
-  const changed = new Set((chat?.items || []).filter((i) => i.k === "files" && !i.undone).flatMap((i) => i.f.map(([path]) => path.split("/")[0])));
-  const page = new Set((chat?.items || []).filter((i) => i.k === "files" && !i.undone).flatMap((i) => i.f.filter(([path]) => /\.(html|vue|svelte|jsx|tsx|css|scss)$/i.test(path)).map(([path]) => path.split("/")[0])));
-  const rank = (a) => (page.has(a.id) ? 4 : 0) + (changed.has(a.id) ? 2 : 0) + (a.url ? 1 : 0);      // the repo whose page changed first
+  const changed = new Set((chat?.items || []).filter((i) => i.k === "files" && !i.undone).flatMap((i) => i.f.map(([path]) => path)));
+  const page = new Set((chat?.items || []).filter((i) => i.k === "files" && !i.undone).flatMap((i) => i.f.filter(([path]) => /\.(html|vue|svelte|jsx|tsx|css|scss)$/i.test(path)).map(([path]) => path)));
+  const of = (l, a) => [...l].some((f) => f.startsWith(a.id + "/")) /* an app can be a folder of a repo */, rank = (a) => (of(page, a) ? 4 : 0) + (of(changed, a) ? 2 : 0) + (a.url ? 1 : 0);      // the repo whose page changed first
   return list.find((a) => a.id === chosen) || [...list].sort((a, b) => rank(b) - rank(a))[0];
 }
 /** Why an app stopped, in one line: its own words where there are some (they stand above a long list of places, out of sight), else how it ended. */

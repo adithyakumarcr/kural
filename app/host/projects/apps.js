@@ -44,18 +44,32 @@ async function identity(pid, { win = WIN, run = execFile } = {}) {
  *  an app, and not what that one started: afterwards nobody finds the server by its parent. */
 const tree = (pid, { run = execFile } = {}) => new Promise((done) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$l = @(Get-CimInstance Win32_Process); function t($p) { $p; foreach ($c in $l) { if ($c.ParentProcessId -eq $p.ProcessId -and $c.ProcessId -ne $p.ProcessId -and $c.CreationDate -ge $p.CreationDate) { t $c } } }; foreach ($p in $l) { if ($p.ProcessId -eq ${+pid}) { t $p | ForEach-Object { [string][char]1 + $_.ProcessId; $_.CreationDate.ToUniversalTime().ToString('o'); $_.CommandLine } } }`], { windowsHide: true, timeout: 15000, maxBuffer: 8 << 20 }, (e, out) => done(e ? {} : Object.fromEntries(String(out).split("\x01").map((x) => x.trim().split(/\r?\n/)).filter((x) => /^\d+$/.test(x[0]) && x.length > 2).map(([n, started, ...command]) => [n, { started, command: command.join("\n") }])))));
 
-/** What can be started in a repository, from its files. */
-function detect(dir) {
+/** What can be started in a repository, from its files. up: the folder above it whose lock file counts, too. */
+function detect(dir, up = dir) {
   try {
     const p = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")), s = ["dev", "start", "serve"].find((n) => typeof p.scripts?.[n] === "string");
     // (an extension or a desktop app has "start" too: nothing for a preview)
     if (s && !p.engines?.vscode && !p.devDependencies?.electron && !p.dependencies?.electron) {
-      const tool = fs.existsSync(path.join(dir, "pnpm-lock.yaml")) ? "pnpm" : fs.existsSync(path.join(dir, "yarn.lock")) ? "yarn" : fs.existsSync(path.join(dir, "bun.lockb")) || fs.existsSync(path.join(dir, "bun.lock")) ? "bun" : "npm";
+      const has = (f) => fs.existsSync(path.join(dir, f)) || fs.existsSync(path.join(up, f)), tool = has("pnpm-lock.yaml") ? "pnpm" : has("yarn.lock") ? "yarn" : has("bun.lockb") || has("bun.lock") ? "bun" : "npm";
       return { cmd: s === "start" && tool !== "bun" ? `${tool} start` : `${tool} run ${s}`, url: "" };
     }
     return null;
   } catch { /* no package.json, or a broken one */ }
   return fs.existsSync(path.join(dir, "index.html")) ? { cmd: "", url: "", static: true } : null;
+}
+/** The apps in the folders right below a repository that has none at its top: [{name, found}]. Only those that say themselves how they start: a page alone is
+ *  mostly a report or an example there. A link may lead out of the folder he trusts, so none is followed. */
+const NOISE = /^(\.|(node_modules|vendor|dist|build|out|target|coverage|venv|__pycache__)$)/i;
+function below(dir) {
+  try {
+    const p = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")); if (p.engines?.vscode || p.devDependencies?.electron || p.dependencies?.electron) return [];      // (what lies in it are its parts)
+  } catch { /* none, or a broken one */ }
+  try {
+    let off = []; try { off = fs.readFileSync(path.join(dir, ".gitignore"), "utf8").split(/\r?\n/).map((l) => l.trim().replace(/^\/|\/$/g, "")); } catch { /* none */ }
+    const names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !NOISE.test(e.name) && !off.includes(e.name)).map((e) => e.name).sort().slice(0, 100), out = [];
+    for (const name of names) { const found = detect(path.join(dir, name), dir); if (found?.cmd) out.push({ name, found }); if (out.length > 11) break; }
+    return out;
+  } catch { return []; }
 }
 
 module.exports = (ctx, model) => {
@@ -87,13 +101,24 @@ module.exports = (ctx, model) => {
 
   function listOf(p) {
     const out = [];
-    for (const r of p.repos) {
-      const own = mine[p.id]?.[r.id], found = r.missing ? null : detect(r.dir), l = live.get(key(p.id, r.id));
-      if (!own?.cmd && !own?.url && !found && !l) continue;
+    const put = (id, found) => {
+      const own = mine[p.id]?.[id], l = live.get(key(p.id, id)); if (!own?.cmd && !own?.url && !found && !l) return false;
       const cmd = own?.cmd ?? found?.cmd ?? "";
-      out.push({ id: r.id, repo: r.id, cmd, url: l?.url || own?.url || "", at: own?.url || "", state: l?.state || "off", out: l?.out.slice() || [], note: l?.note || "", ...(l?.n ? { n: l.n } : {}) });
+      out.push({ id, repo: id, cmd, url: l?.url || own?.url || "", at: own?.url || "", state: l?.state || "off", out: l?.out.slice() || [], note: l?.note || "", ...(l?.n ? { n: l.n } : {}) }); return true;
+    };
+    for (const r of p.repos) {
+      const own = mine[p.id]?.[r.id], found = r.missing ? null : detect(r.dir); put(r.id, found);
+      // none at its top, and he said none: the ones in its folders, each as "repo/folder". One that runs stays in the list whatever happens to its files
+      const subs = found || own?.cmd || own?.url ? [] : subsOf(p, r), runs = [...live.keys()].filter((k) => k.startsWith(key(p.id, `${r.id}/`)) && live.get(k).state !== "off").map((k) => k.slice(p.id.length + 1));
+      for (const s of subs) put(s.id, s.found); for (const id of runs) if (!subs.some((s) => s.id === id)) put(id, null);
     }
     return out;
+  }
+  const subsOf = (p, r) => (r.missing ? [] : below(r.dir).map((s) => ({ ...s, id: `${r.id}/${s.name}`, dir: path.join(r.dir, s.name) })).filter((s) => !p.repos.some((x) => x.dir === s.dir)));
+  /** An app by its id: a repository, or a folder in one, which has to be one of those that are offered. -> {r, dir, found} or null */
+  function appAt(p, app) {
+    const r = p.repos.find((x) => x.id === String(app).split("/")[0]); if (!r) return null; if (r.id === app) return { r, dir: r.dir, found: r.missing ? null : detect(r.dir) };
+    const s = subsOf(p, r).find((x) => x.id === app); return s ? { r, dir: s.dir, found: s.found } : null;
   }
   const publishNow = () => { timer = null; const all = {}; for (const p of ctx.S.projects) { const l = p.closed ? [] : listOf(p); if (l.length) all[p.id] = l; } if (JSON.stringify(all) !== JSON.stringify(ctx.S.apps)) ctx.set("apps", all); };
   const publish = () => { if (!timer && !stopped) timer = setTimeout(publishNow, 150); };
@@ -118,11 +143,11 @@ module.exports = (ctx, model) => {
 
   // moved: {from, to}, when the port it wanted was taken and it is started once more with another
   async function start({ project, app }, moved = null) {
-    const p = model.need(project), r = p.repos.find((x) => x.id === app); if (!r) throw ctx.no("gone", "This app is not there any more.");
+    const p = model.need(project), it = appAt(p, app), r = it?.r; if (!r) throw ctx.no("gone", "This app is not there any more.");
     const k = key(p.id, app), was = live.get(k); if (was && (was.state === "start" || was.state === "run")) return {};
     if (r.trust !== "yes") throw ctx.no("trust", `Trust the folder ${r.id} first. Its app runs programs from it.`);
-    if (r.missing || !fs.existsSync(r.dir)) throw ctx.no("missing", `The folder of ${r.id} isn't there.`);
-    const own = mine[p.id]?.[app], found = detect(r.dir), cmd = own?.cmd ?? found?.cmd ?? "", url = own?.url || "";
+    if (r.missing || !fs.existsSync(it.dir)) throw ctx.no("missing", `The folder of ${r.id} isn't there.`);
+    const own = mine[p.id]?.[app], { dir, found } = it, cmd = own?.cmd ?? found?.cmd ?? "", url = own?.url || "";
     const l = { state: "start", out: [], url, note: "", child: null, server: null, run: (was?.run || 0) + 1 }; live.set(k, l); publish();
     const n = l.run, mineStill = () => live.get(k) === l && l.run === n;
     const add = (s) => { l.out.push(s.slice(0, 1000)); if (l.out.length > LINES) l.out.splice(0, l.out.length - LINES); publish(); };
@@ -131,7 +156,7 @@ module.exports = (ctx, model) => {
     if (!cmd) {
       if (url) { run(); return {}; }     // somebody else runs it; he gave the address
       if (!found?.static) { l.state = "off"; publish(); throw ctx.no("cmd", "Say how this app starts first."); }
-      try { l.server = await serveFolder(r.dir, () => {}, () => { l.n = (l.n || 0) + 1; publish(); }); } catch (e) { l.state = "crash"; l.note = e.message; publish(); return {}; }
+      try { l.server = await serveFolder(dir, () => {}, () => { l.n = (l.n || 0) + 1; publish(); }); } catch (e) { l.state = "crash"; l.note = e.message; publish(); return {}; }
       if (!mineStill()) { l.server.close(); return {}; }
       l.url = l.server.url; add(`Serving ${r.id} at ${l.url}`); run(); return {};
     }
@@ -142,8 +167,8 @@ module.exports = (ctx, model) => {
     for (const v of Object.keys(env)) if (/^(ELECTRON_|VSCODE_|KURAL_)/.test(v)) delete env[v];
     if (moved) env.PORT = String(moved.to);
     if (stopped || !mineStill()) return {};
-    const child = WIN ? spawn(cmd, { cwd: r.dir, env, shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
-      : spawn("/bin/sh", ["-c", cmd], { cwd: r.dir, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = WIN ? spawn(cmd, { cwd: dir, env, shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
+      : spawn("/bin/sh", ["-c", cmd], { cwd: dir, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     l.child = child; note(child);
     let guess = 0;
     const heard = (stream) => {
@@ -195,7 +220,7 @@ module.exports = (ctx, model) => {
     start,
     async stop({ project, app }) { await halt(key(project, app)); publishNow(); return {}; },
     set({ project, app, set }) {
-      const p = model.need(project); if (!p.repos.some((r) => r.id === app)) throw ctx.no("gone", "This app is not there any more.");
+      const p = model.need(project); if (!appAt(p, app)) throw ctx.no("gone", "This app is not there any more.");
       const next = { ...mine[p.id]?.[app] };
       if (typeof set.cmd === "string") { const c = set.cmd.trim(); if (/[\x00\n\r]/.test(c)) throw ctx.no("cmd", "One command, on one line."); if (c) next.cmd = c; else delete next.cmd; }
       if (typeof set.url === "string") { const u = set.url.trim(); if (!u) delete next.url; else { const ok = localUrl(u); if (!ok) throw ctx.no("url", "Give an address of this computer, like localhost:3000."); next.url = ok; } }
@@ -205,14 +230,14 @@ module.exports = (ctx, model) => {
     async close(project) { for (const k of [...live.keys()]) if (k.startsWith(`${project} `)) await halt(k); publishNow(); },
     /** A repository or a project goes away: its apps stop. */
     async drop(project, repo) {
-      const kept = mine[project]?.[repo];
-      for (const k of [...live.keys()]) { const [p, a] = [k.slice(0, k.indexOf(" ")), k.slice(k.indexOf(" ") + 1)]; if (p === project && (!repo || a === repo)) { await halt(k); live.delete(k); } }
-      if (mine[project]) { if (repo) delete mine[project][repo]; else delete mine[project]; files.writeJson(file, mine); }
+      const of = (a) => !repo || a === repo || a.startsWith(`${repo}/`), kept = Object.fromEntries(Object.entries(mine[project] || {}).filter(([a]) => of(a)));
+      for (const k of [...live.keys()]) { const [p, a] = [k.slice(0, k.indexOf(" ")), k.slice(k.indexOf(" ") + 1)]; if (p === project && of(a)) { await halt(k); live.delete(k); } }
+      if (mine[project]) { if (repo) for (const a of Object.keys(kept)) delete mine[project][a]; else delete mine[project]; files.writeJson(file, mine); }
       publishNow(); return kept;
     },
     /** A folder taken out and put back: its command is his again. */
-    keep(project, repo, set) { if (!set) return; (mine[project] ||= {})[repo] = set; files.writeJson(file, mine); publishNow(); },
+    keep(project, set) { if (!set) return; Object.assign(mine[project] ||= {}, set); files.writeJson(file, mine); publishNow(); },
     async stopAll() { stopped = true; clearTimeout(timer); clearTimeout(again); await Promise.all([...live.keys()].map(halt)); process.off("exit", onExit); },
   };
 };
-Object.assign(module.exports, { detect, identity, tree, unknown, takenPort, addressIn, portIn, localUrl, airplay });
+Object.assign(module.exports, { detect, below, identity, tree, unknown, takenPort, addressIn, portIn, localUrl, airplay });

@@ -3,7 +3,7 @@
 // New in 2.0 (../test/policy2.test.js): `repos` (each repository of a project is edit, ask or context), `plain` (commands that
 // only read run without a card, also in Plan), secret files, and commands that work on another computer.
 
-const fs = require("fs"), path = require("path"), { within, runsLater, expand, follow, isHomeOrAbove, privateFolder, privateUse, privateWords } = require("./paths");
+const fs = require("fs"), path = require("path"), { within, runsLater, expand, follow, once, real, isHomeOrAbove, privateFolder, privateUse, privateWords } = require("./paths");
 const { dangerous } = require("./danger");
 const WIN = process.platform === "win32";
 const { isAtlassianRead } = require("./atlassian");
@@ -121,7 +121,7 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   // Downloads folder", Apple Music, Photos), so Kural asks first, in every mode (Auto too: Adithya, 18 Oct 2026), and
   // "Allow all" doesn't cover it. Not for what you attached.
   if (privateFolders) {
-    const why = privateWhy(tool, input, cwd, [...granted, ...readRoots, ...writeRoots], mac);
+    const why = privateWhy(tool, input, cwd, [...granted, ...readRoots, ...writeRoots], mac, writeRoots);
     // It is one sentence more on the card, never the whole verdict: the same command may also send something to a robot, change main or
     // a locked repository (2.0). A lock asks for itself first; this one comes again behind his yes to it.
     if (why) { const rest = plain ? decide({ ...call, privateFolders: false }) : {}; if (rest.deny || rest.access) return rest; delete rest.reads; return { ...(rest.ask ? rest : { ask: true }), private: true, risky: { ...rest.risky, why: [why, rest.risky?.why].filter(Boolean).join(" ") } }; }
@@ -245,14 +245,15 @@ function globs(tool, input, cwd) {
 
 // Why this call would look in your private folders (a card's "Asks first: …"), or null. ok: what you attached and the
 // project folders (a project in ~/Documents is already allowed there: you opened it).
-function privateWhy(tool, input, cwd, ok, mac) {
+// (work: the repositories. One in ~/Documents/work/api: then "../web" is his work too, as beside any other project. ~/Documents itself never is, nor the top of iCloud Drive.)
+function privateWhy(tool, input, cwd, ok, mac, work = []) {
   const P = require("path");
   const attached = (p) => within(p, ok.filter(Boolean));
   const at = (p) => P.resolve(cwd, expand(String(p)));
   let found = null;
   if (tool === "Bash") {
     const runIn = input.cwd ? at(input.cwd) : cwd;
-    const more = privateNames(input.command, runIn); found = privateUse(input.command, runIn) || (more.length ? more : null);
+    const up = work.filter((d) => d && privateFolder(d)).map((d) => P.dirname(real(d))).filter((d) => privateFolder(P.dirname(/^Library/.test(privateFolder(d) || "") ? P.dirname(d) : d))), more = privateNames(input.command, runIn).filter((f) => !(f.path && up.length && within(f.path, up))); found = privateUse(input.command, runIn) || (more.length ? more : null);
     if (found && found.every((f) => f.path && attached(f.path))) found = null;
     // (A command started inside one of them reads it, whatever it says: Gemini's run_command has its own folder.)
     const inside = privateFolder(runIn);
@@ -302,4 +303,4 @@ function allowLabel(tool) {
   return `Allow everything from ${server} in this chat`;
 }
 
-module.exports = { decide, gatedMode, grantKey, allowAllNow, allowKind, allowLabel, allowedKinds, isLookup, autoWarning, READ_TOOLS, EDIT_TOOLS, SUBAGENT_TOOLS, DEVICE_TOOLS, DEVICE_TOOL_RE };
+module.exports = { decide: (o) => once(() => decide(o)), gatedMode, grantKey, allowAllNow, allowKind, allowLabel, allowedKinds, isLookup, autoWarning, READ_TOOLS, EDIT_TOOLS, SUBAGENT_TOOLS, DEVICE_TOOLS, DEVICE_TOOL_RE };

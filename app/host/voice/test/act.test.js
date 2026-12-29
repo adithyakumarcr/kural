@@ -31,6 +31,14 @@ test("a line the file does not have: he hears how many there are", async () => {
 test("one or two words that were hardly heard are no sentence; heard well they are for the talker", async () => {
   const w = world(); assert.deepEqual(await w.say("add test", false), { what: "none" }); assert.deepEqual(await w.say("add test"), { what: "chat" }); assert.deepEqual(await w.say("Fix the parser please, it hangs.", false), { what: "chat" }); assert.equal((await w.say("Next error.")).what, "did");
 });
+test("hardly heard while numbers stand there: they stay, and he reads what was heard", async () => {
+  const w = world({ editor: () => null }); await w.say("Open main."); const r = await w.say("Mole.", false); assert.deepEqual([r.what, r.say, r.list.length], ["pick", "I heard: “Mole”. Which one?", 2]); assert.equal((await w.say("Two.")).say, "Opened main.py.");
+});
+test("a name that was cut off (\"pre-\"): the files that begin like it", async () => {
+  const files = ["cell/preflow.py", "cell/test_preflow.py", "cell/panel.vue", "cell/gas_valve.py"], w = world({ files: async () => files }), two = world({ files: async () => [...files, "cell/pre_check.py"], recent: () => ["cell/pre_check.py"] });
+  for (const t of ["Open pre-", "Open, pre-.", "Show me the pre-"]) assert.equal((await w.say(t)).say, "Opened preflow.py.", t); assert.deepEqual((await two.say("Open pre-")).list.map((x) => x.t), ["pre_check.py", "preflow.py"]);
+  assert.equal((await w.say("Open thr-")).say, "I found no file called “thr-”."); assert.equal((await w.say("Open pre.")).what, "bad", "said like that it is no beginning");
+});
 test("what the talker may begin with before the sentence is over: only what is plainly for it", async () => {
   const at = { chat: "c1", project: "p1" }, w = world(); for (const t of ["Why does the arc start late?", "Add a test for it"]) assert.equal(w.A.talks(at, t), true, t); for (const t of ["Open preflow.", "Yes.", "No.", "Two.", "Stop.", "Commit.", "Hm"]) assert.equal(w.A.talks(at, t), false, t); assert.equal(world({ cards: () => [{ id: "a" }] }).A.talks(at, "Why does it want that?"), false, "a card is open: it may be the answer");
 });
@@ -70,7 +78,8 @@ test("Claude's quick model chooses from the list; what it makes up is nothing", 
 });
 test("a message: sent, thrown away; a commit says what it is", async () => {
   const plan = { branch: "feature/x", repos: [{ repo: "cell", files: ["a", "b"], msg: "Keep the pre-flow\n\nlong", remote: true }, { repo: "api", stop: true, why: "is not in Git", files: ["c"] }] }, done = [], w = world({ plan: async () => plan, commit: async (...a) => { done.push(a); } });
-  await w.say("Send it."); assert.equal((await w.say("Clear the message.")).what, "ask"); await w.say("Yes."); assert.deepEqual(w.log, [["send", undefined], ["clear", undefined]]);
+  await w.say("Send it."); assert.equal((await w.say("Clear the message.")).what, "ask"); await w.say("Yes."); assert.deepEqual(w.log, [["send", undefined], ["clear", { look: true }], ["clear", undefined]]);
+  const no = world({ page_: async () => ({ ok: true, v: { no: "There are no words in the box." } }) }); assert.deepEqual(await no.say("Clear the message."), { what: "bad", say: "There are no words in the box." }); assert.equal((await no.say("Yes.")).what, "chat", "nothing was asked");
   assert.equal((await w.say("Commit.")).say, "Commit 2 files to feature/x: “Keep the pre-flow”. Shall I?"); assert.equal(done.length, 0); await w.say("Go ahead."); assert.deepEqual(done, [["c1", plan, ["cell"], "commit"]]); assert.match((await w.say("Commit and push.")).say, /^Commit and push 2/); await w.say("no");
   const main = world({ plan: async () => ({ ...plan, branch: "main" }), commit: async () => { throw Object.assign(new Error("x"), { why: "ask" }); } }); await main.say("Commit it."); assert.match((await main.say("Yes.")).say, /main branch/); assert.equal((await world({ plan: async () => ({ branch: "x", repos: [] }) }).say("Commit.")).what, "bad"); for (const t of ["Commit to main.", "Commit it to the main branch.", "Commit and push to main.", "Push it to master."]) assert.match((await w.say(t)).say, /^Main wants its name typed/, t); assert.equal(done.length, 1);
 });

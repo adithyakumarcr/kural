@@ -2,7 +2,7 @@
 // What was said and done in a chat. Results first, details behind one line. The scrolling is in Stream.vue.
 // The items are the protocol's (app/protocol/chat.mjs).
 import { h, computed, reactive, ref, watch, onUnmounted, nextTick, provide } from "vue"; import { S, base, repoOf, repoName } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { Ic, Txt } from "../../parts/index.js";
-import { time, many, resets, plainly } from "../../core/words.js"; import { passed } from "./result.js"; import { span } from "./span.js"; import { keeps } from "./kept.js"; import { editOf, lastEdit, putEdit } from "../../core/places.js"; import { AIS, aiOf } from "../../core/ais.js";
+import { time, many, also, resets, plainly } from "../../core/words.js"; import { passed } from "./result.js"; import { span } from "./span.js"; import { keeps } from "./kept.js"; import { editOf, lastEdit, putEdit } from "../../core/places.js"; import { AIS, aiOf } from "../../core/ais.js";
 import { colorOf } from "../../core/roles.js"; import Rich from "./Rich.vue"; import Robot from "./Robot.vue"; import Questions from "./Questions.vue"; import Term from "./Term.vue"; import Steps from "./Steps.vue"; import Chip from "../../core/Chip.vue"; import Mentions from "../../core/Mentions.vue"; import { mentionBox } from "../../core/mentionBox.js"; import AtList from "../../core/AtList.vue"; import ShortcutCard from "../../core/ShortcutCard.vue"; import SlashList from "../../core/SlashList.vue"; import { took, withTyped, places, plain } from "../../core/shortcuts.js"; import Prs from "../changes/Prs.vue"; import Helper from "./Helper.vue"; import PageWork from "./PageWork.vue"; import { see as seePage, pageOf, pageHere } from "../../core/browse.js"; import Agents from "./Agents.vue"; import Back from "./Back.vue"; import RuleAsk from "./RuleAsk.vue"; import Menu from "../../kit/Menu.vue"; import { toRules } from "../../core/rules.js";
 const p = defineProps({ c: Object, slim: Boolean, start: Function /* the block he was at when he left this chat */ }), open = reactive({}), run = computed(() => p.c.status !== "idle"), asked = computed(() => p.c.status === "ask");
 provide("chat", computed(() => p.c));   // pictures in the words and in the steps are asked for in this chat's name
@@ -29,13 +29,15 @@ function build(L, newest) {
     else { if (i.k === "me") from = i.at; close(); out.push({ k: i.k, key: i.id, it: i }); if (i.k === "agents") { from = i.at + (i.ms || 0); after = true; } }
     if (i.k === "ans" || (i.k === "plan" && i.text)) said.push(i);
   }
-  if (!newest) { close(); acts(); return out.filter(counts); }
+  if (!newest) { close(); acts(); return tidy(out); }
   const last = L.at(-1), tail = L.findLast((i) => !(i.k === "ask" && i.agent));
   if (run.value && !asked.value && !(last?.k === "ans" && last.live) && last?.k !== "prs" && !(last?.k === "ai" && !last.ms) && !(tail?.k === "agents" && tail.state === "run")) { if (g) { g.live = true; out.splice(out.indexOf(g), 1); out.push(g); g = null; } else out.push({ k: "work", key: "live", l: [], fl: [], live: true, own }); }
   else { if (g && run.value && !asked.value && last?.k !== "prs") { g.live = true; g = null; } close(); }
   if (!run.value) acts();
-  return out.filter(counts);
+  return tidy(out);
 }
+// tried again and stopped again (no internet): only the last "Stopped" stands there
+const tidy = (l) => l.filter(counts).filter((b, i, a) => !(b.k === "stop" && b.it.over && a[i + 1]?.k === "stop"));
 const counts = (b) => b.k !== "work" || b.live || b.l.some((i) => i.k !== "files");
 // One message with its answer is a turn, and only the turn in which something changed is put together again: a long chat has hundreds
 const turns = computed((was) => {
@@ -124,7 +126,7 @@ async function goBack(id, text, files, force, chips) {
   const c = p.c, was = text === undefined && { ...c.draft }, mine = c.items.find((i) => i.id === id);
   const r = text === undefined ? await A.backTo(c, id, files, force) : await A.resend(c, id, text, files, force, chips);
   // "ask" twice: first whether the files of later answers go back too, then (with words) that his own lines are in the way
-  if (p.c.id === c.id) back.value = r.why === "ask" ? { id, text, chips, files: r.files || [], how: files, t: files ? r.t : "", commit: r.commit || "" } : null;
+  if (p.c.id === c.id) back.value = r.why === "ask" ? { id, text, chips, files: r.files || [], how: files, t: files ? r.t + also(r) : "", commit: r.commit || "" } : null;
   if (text !== undefined && r.ok) drop(id, c); else if (text !== undefined && r.why !== "ask" && p.c.id === c.id && !edit.value && mine) change(mine);      // refused: he is in his words again
   if (!r.ok) return;
   // nothing he wrote is lost: the host puts the message into an empty box; into one that has words it goes above them
@@ -134,7 +136,7 @@ async function goBack(id, text, files, force, chips) {
 // Fork under an answer (and at his message): the second chat starts here. Files changed since: the same question as Go back to here
 async function fork(id, files, force) {
   const c = p.c, r = await A.fork(c, id, files, force); if (p.c.id === c.id)
-  back.value = r.why === "ask" ? { id, fork: true, files: r.files || [], how: files, t: files ? r.t : "", commit: "" } : null;
+  back.value = r.why === "ask" ? { id, fork: true, files: r.files || [], how: files, t: files ? r.t + also(r) : "", commit: "" } : null;
 }
 const copied = ref(""); let c3 = 0; onUnmounted(() => clearTimeout(c3));
 const wordsOf = (b) => b.said.map((x) => x.t ?? x.text).filter(Boolean);
@@ -172,7 +174,7 @@ const building = computed(() => !p.c.items.slice(p.c.items.indexOf(plan.value) +
         <div v-if="own(b.it).length || seen(b.it).length || b.it.by === 'lead'" class="cs"><Chip v-for="(x, j) in own(b.it)" :key="j" :c="x" /><span v-for="x in seen(b.it)" :key="x.t" class="s3 op" :title="x.path">{{ x.t }}</span><span v-if="b.it.by === 'lead'" class="s3 op">From the leading chat</span></div>
         <form v-if="edit === b.it.id" class="me ed" @submit.prevent="send(b.it)"><div class="ta"><Mentions v-if="names.list.value.length || all2.length" ref="layer" layer :t="words" :chips="all2" /><textarea ref="box" v-model="words" rows="1" aria-label="Your message" aria-autocomplete="list" @input="grow" @keydown="editKey($event, b.it)" @keyup="atList()?.look(), slList()?.look()" @click="atList()?.look(); slList()?.look(); press($event)" @blur="atList()?.blur(); slList()?.blur()" @beforeinput="names.input" @selectionchange="names.select" @pointerdown="names.pointerdown" @scroll="names.scroll" @mousemove="names.hover" /></div><AtList ref="at" :c="c" :text="words" :chips="picked" :box="field" :names="names" @chips="(l) => (picked = l)" /><SlashList ref="slash" :c="c" :text="words" :box="field" @picked="slPicked" /><ShortcutCard v-if="shortOf" :key="shortOf.t" :chip="shortOf" @change="onCard" @close="shutCard" /><div class="flex"><span class="sp" /><button type="button" class="btn q" @click="cancel">Cancel</button><button class="btn" :disabled="!words.trim()">Send</button></div></form>
         <template v-else><div v-if="b.it.t" class="me" :class="{ cut: long(b.it.t) && !all[b.it.id] }"><Mentions :t="b.it.t" :chips="b.it.chips" /></div><button v-if="b.it.t && long(b.it.t)" class="btn q sm" :aria-expanded="!!all[b.it.id]" @click="all[b.it.id] = !all[b.it.id]">{{ all[b.it.id] ? "Show less" : "Show all" }}</button>
-          <div v-if="!c.parent" class="mact hid"><template v-if="!run"><button class="btn q" @click="change(b.it)">Edit</button><button class="btn q" title="Everything after this message goes away" @click="goBack(b.it.id)">Go back to here</button></template><button v-if="!slim || !b.it.t" class="btn q" title="A second chat that starts here" @click="fork(b.it.id)">Fork</button><Menu v-if="b.it.t" :name="'me' + b.key" title="More for this message" right :width="280" cls="ib" :items="[...(slim ? [{ t: 'Fork', s: 'A second chat that starts here', run: () => fork(b.it.id) }] : []), { t: 'Save as shortcut...', s: 'A /name for these words, for other messages', run: () => (S.dialog = { name: 'shortcut', text: plain(b.it.t, b.it.chips) }) }, { t: 'Make it a rule...', s: 'It then holds in every chat of this project', run: () => (S.dialog = { name: 'rule', t: plain(b.it.t, b.it.chips).slice(0, 2000), project: c.project }) }]"><Ic n="more" /></Menu></div></template>
+          <div v-if="!c.parent && back?.id !== b.it.id" class="mact hid"><template v-if="!run"><button class="btn q" @click="change(b.it)">Edit</button><button class="btn q" title="Everything after this message goes away" @click="goBack(b.it.id)">Go back to here</button></template><button v-if="!slim || !b.it.t" class="btn q" title="A second chat that starts here" @click="fork(b.it.id)">Fork</button><Menu v-if="b.it.t" :name="'me' + b.key" title="More for this message" right :width="280" cls="ib" :items="[...(slim ? [{ t: 'Fork', s: 'A second chat that starts here', run: () => fork(b.it.id) }] : []), { t: 'Save as shortcut...', s: 'A /name for these words, for other messages', run: () => (S.dialog = { name: 'shortcut', text: plain(b.it.t, b.it.chips) }) }, { t: 'Make it a rule...', s: 'It then holds in every chat of this project', run: () => (S.dialog = { name: 'rule', t: plain(b.it.t, b.it.chips).slice(0, 2000), project: c.project }) }]"><Ic n="more" /></Menu></div></template>
         <Back v-if="back?.id === b.it.id" :back="back" @go="again" @leave="leave()" />
       </div>
 
@@ -190,7 +192,7 @@ const building = computed(() => !p.c.items.slice(p.c.items.indexOf(plan.value) +
 
       <div v-else-if="b.k === 'did'" :data-b="b.key" class="dw2"><div v-for="d in [did(b.g)]" :key="0" class="did hidhost" :class="{ gone: b.past }"><span>{{ many(d.n, "file") }} changed{{ d.undone ? (d.part ? ", undone except for lines changed since" : ", undone") : d.none ? ", nothing of it is left" : d.sent }}</span><template v-if="!d.none"><span v-if="d.add" class="good">+{{ d.add }}</span><span v-if="d.rem" class="bad">−{{ d.rem }}</span></template><span class="sp" />
           <span v-if="!run && !c.parent" class="da" :class="{ hid: b.past }"><button v-if="going[b.key]" class="btn q" disabled role="status">{{ going[b.key] }}</button><button v-else-if="d.undone" class="btn q" @click="redo(b)">Redo</button><template v-else><button v-if="d.can" class="btn q" @click="undo(b)">Undo</button><button v-else-if="d.part" class="btn q" @click="redo(b)">Redo</button><button v-if="!b.past && c.did" class="btn" @click="A.review(c.id, !$event.detail)">Review</button></template></span></div>
-        <div v-if="warn[b.key]" class="asks" role="alert" @keydown.esc.stop.prevent="leave(b.key)"><div>{{ warn[b.key].t }}</div><div class="do"><button class="btn" @click="warn[b.key].redo ? redo(b, true) : undo(b, true)">{{ warn[b.key].redo ? "Redo anyway" : warn[b.key].sent ? "Undo" : "Undo anyway" }}</button><button v-if="warn[b.key].sent || warn[b.key].redo" class="btn q" @click="leave(b.key)">Cancel</button><button v-else class="btn" @click="A.review(c.id); delete warn[b.key]">Look first</button></div></div></div>
+        <div v-if="warn[b.key]" class="asks" role="alert" @keydown.esc.stop.prevent="leave(b.key)"><div>{{ warn[b.key].t + also(warn[b.key]) }}</div><div class="do"><button class="btn" @click="warn[b.key].redo ? redo(b, true) : undo(b, true)">{{ warn[b.key].redo ? "Redo anyway" : warn[b.key].sent ? "Undo" : "Undo anyway" }}</button><button v-if="warn[b.key].sent || warn[b.key].redo" class="btn q" @click="leave(b.key)">Cancel</button><button v-else class="btn" @click="A.review(c.id); delete warn[b.key]">Look first</button></div></div></div>
 
       <Robot v-else-if="b.k === 'ask' && !b.it.done && b.it.what === 'robot'" :data-b="b.key" :it="b.it" :c="c" />
       <template v-else-if="b.k === 'ask' && !b.it.done"><div :data-b="b.key" class="asks"><div v-if="b.it.qs && b.it.agent" class="s2">{{ b.it.agent.t }}</div><Questions v-if="b.it.qs" :it="b.it" :c="c" />

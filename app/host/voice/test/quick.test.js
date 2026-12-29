@@ -1,6 +1,9 @@
 // How soon Kural answers, and that nothing gets worse for it: the helper's decisions without a model (helper_quick.py), what is made ahead, and what is asked.
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), path = require("path"), { execFileSync } = require("child_process"), { talk, until, wait } = require("./stub"), S = require("../says");
-const PY = process.env.KURAL_VOICE_PYTHON, skip = PY && fs.existsSync(PY) ? false : "the voice's Python is not here"; let got = null; const helper = () => (got ||= JSON.parse(execFileSync(PY, [path.join(__dirname, "helper_quick.py")], { encoding: "utf8" })));
+const PY = process.env.KURAL_VOICE_PYTHON, skip = PY && fs.existsSync(PY) ? false : "the voice's Python is not here"; let got = null;
+/** What Whisper wrote -> what he said. */
+const ONCE = { "Open preflow, Open preflow, Open": "Open preflow", "Open preflow, Open": "Open preflow", "Open main.py, open main.py": "Open main.py", "Open preflow, open panel": "", "Open preflow, Open preflow, Open preflow, Open preflow, Open preflow, Open pre": "Open preflow", "No, no, no, no, no, stop the tests?": "No, stop the tests?", "That is very very very very very good, keep it.": "", "Again and again and again.": "", "No, no, no.": "", "Is it late, or is it early?": "", "Yes, do it.": "", "Open preflow.": "", "The first, the second": "" };
+ const helper = () => (got ||= JSON.parse(execFileSync(PY, [path.join(__dirname, "helper_quick.py"), JSON.stringify(Object.keys(ONCE))], { encoding: "utf8" })));
 
 test("he has finished, and it sounds like it: his words go out with the first silence, the turn ends after 0.3 s", { skip }, () => {
   const { told, passes } = helper().sure; assert.deepEqual(told.map((l) => l[0]), ["early", "turn_end"]); assert.ok(told[0][1] <= 64, `${told[0][1]} ms`); assert.ok(told[1][1] >= 300 && told[1][1] < 400, `${told[1][1]} ms`); assert.equal(told[0][2], told[1][2]); assert.ok(passes <= 4, `${passes} passes`);
@@ -17,6 +20,9 @@ test("the voice's models with smaller weights: the same result, a third of the s
 });
 test("what an answer begins with is made ahead, only while nobody waits, and is there at once", { skip }, () => {
   const o = helper().openers; assert.deepEqual(o.made, ["not now", ["F1", "Yes.", 8], ["F1", "I don't know.", 8], ["M1", "Yes.", 6]]); assert.ok(o.sound); assert.equal(o.todo, 1); assert.equal(o.kept, 0, "another voice: the old ones go");
+});
+test("a short command that Whisper began to repeat is heard once; what a person repeats stays", { skip }, () => {
+  for (const [t, want] of Object.entries(ONCE)) assert.equal(helper().once[t], want || t, t);
 });
 test("the helper hears once what to make ahead, and again when he takes another voice", async (t) => {
   const x = await talk(t), sent = () => x.helper().sent.filter((s) => s[0] === "openers").map((s) => s[1]), f = await x.free(); await until(() => sent().length, "openers"); assert.deepEqual(sent()[0].texts, S.OPENERS); for (const w of S.WAITS) assert.ok(S.OPENERS.includes(w)); await f.end(); await x.free(); await wait(20); assert.equal(sent().length, 1); await x.call("voice.set", { set: { name: "M1" } }); await until(() => sent().length === 2, "the new voice"); assert.equal(sent()[1].voice, "M1");

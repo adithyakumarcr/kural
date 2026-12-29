@@ -53,3 +53,19 @@ test("a chat he hasn't seen for a while leaves the page and is read again; one w
   await A.newChat(); const now = Date.now(), n = S.open[a].items.length, min = 6e4; A.rest(now); A.rest(now + 14 * min); assert.ok(S.open[a]); A.rest(now + 16 * min); assert.equal(S.open[a], undefined); assert.ok(S.open[b], "his words"); assert.ok(S.open[S.chatId], "he looks at it");
   await A.openChat(a); await until(() => S.open[a]); assert.equal(S.open[a].items.length, n); A.rest(now + 99 * min); assert.ok(S.open[a]);
 });
+
+test("without Claude, and ready for ChatGPT, a chat without a message takes ChatGPT's model by itself; back with Claude, never against a choice of his", async () => {
+  const was = [S.claude, S.ais, S.faults, globalThis.localStorage], kept = {}, model = (id) => S.chats[id].model || "", rest = () => new Promise((r) => setTimeout(r, 60)); Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => (kept[k] = v) } });
+  const put = (state, o = {}, ai = "ok") => { S.claude = { state, models: [], ...o }; S.ais = { codex: { state: ai, limits: {}, models: [{ id: "codex:gpt-6", name: "GPT-6" }, { id: "codex:gpt-6-mini", name: "GPT-6 Mini" }] } }; };
+  try {
+    put("ok"); await A.newChat(); const id = S.chatId; A.setDraft(S.open[id], "typed, not sent"); await rest(); assert.equal(model(id), "");
+    const said = Object.values(S.open).find((c) => c.items.some((i) => i.k === "me")) || Object.values(S.chats).find((c) => c.wrote && !c.parent), old = said && (said.model || "");
+    put("missing", {}, "out"); await rest(); assert.equal(model(id), "", "ChatGPT isn't ready");
+    put("missing", { had: true }); await rest(); assert.equal(model(id), "", "he works with Claude: this is only a failure");
+    S.faults = [{ id: "claude", tone: "grey", t: "Installing Claude Code, 5 s" }]; put("missing"); await rest(); assert.equal(model(id), "", "Claude is just being installed"); S.faults = [];
+    await until(() => model(id) === "codex:gpt-6"); assert.equal(kept["kural.model"], undefined, "that was no choice of his"); if (said) assert.equal(S.chats[said.id].model || "", old, "a chat with messages keeps its model");
+    assert.equal(A.lastModel(), "codex:gpt-6", "the Welcome page has no line about Claude then"); await A.newChat(); const two = S.chatId; assert.notEqual(two, id); await until(() => model(two) === "codex:gpt-6");
+    put("look"); await rest(); assert.equal(model(two), "codex:gpt-6"); put("ok"); await rest(); await until(() => model(two) === "" && model(id) === "");
+    A.setChat(two, { model: "opus" }); await until(() => model(two) === "opus"); assert.equal(kept["kural.model"], "opus"); put("out"); await rest(); assert.equal(model(two), "opus"); assert.equal(model(id), "");
+  } finally { [S.claude, S.ais, S.faults] = was; Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: was[3] }); }
+});

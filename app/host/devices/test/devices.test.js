@@ -42,6 +42,9 @@ test("a terminal on it: in the open project, with the amber sentence; without a 
   const x = await make(t), id = await x.add(); await assert.rejects(async () => x.do("terminal", { id }), /Open a project first/); const d = path.join(x.base, "p"); fs.mkdirSync(d); const p = (await x.h.handlers["project.add"]({ folders: [d], name: "P" })).id, b = x.h.ctx.areas.projects.bridge, sent = []; b.send = (...a) => (sent.push(a), true);
   await x.do("terminal", { id, project: p }); const [to, name, a] = sent.at(-1); assert.deepEqual([to, name, a.name, a.moves], [p, "shell", "cell-robot", true]); assert.equal(a.args.at(-1), "pi@cell.local"); assert.ok(a.args.includes("-t")); assert.ok(!JSON.stringify(a).includes("secret"));
   const { BRIDGE_DOWN, check } = require("../../../protocol/messages.mjs"); assert.equal(check(BRIDGE_DOWN, "shell", a), "");
+  // Code is still opening: the terminal waits for it, and doesn't come for a computer that was taken out meanwhile
+  let up = false; b.send = (...a) => up && (sent.push(a), true); const n = sent.length, begin = () => { up = true; x.h.ctx.fire("bridge:connected", { project: p }); up = false; };
+  await x.do("terminal", { id, project: p }); begin(); assert.equal(sent.length, n + 1); await x.do("terminal", { id, project: p }); await x.do("remove", { id }); begin(); assert.equal(sent.length, n + 1);
 });
 test("the tools: nothing without his yes for exactly this call, once; and they end with the chat", DAY, async (t) => {
   const x = await make(t), id = await x.add(), yes = [], done = []; const d = await x.h.ctx.areas.devices.open({ device: id, name: "cell-robot", may: (tool, a) => (yes.length ? yes.shift() : null), done: (k, r) => done.push([k, r]) }), s = d.servers.device; assert.ok(!JSON.stringify(s.args).includes(s.env.KURAL_DEVICE_TOKEN));

@@ -252,7 +252,7 @@ module.exports = async (ctx) => {
     },
     "project.addRepo": async ({ id, folder }) => { after(model.addRepo(id, folder)); return {}; },
     "project.removeRepo": async ({ id, repo }) => { const q = model.removeRepo(id, repo); const cmd = await apps.drop(id, repo); if (cmd) cmds.set(`${id} ${repo}`, cmd); files.forget(id); beside(q); sync(); return {}; },
-    "project.putBack": async ({ id, repo }) => { const q = model.putBack(id, repo); files.forget(id); apps.keep(id, repo, cmds.get(`${id} ${repo}`)); after(q); return {}; },
+    "project.putBack": async ({ id, repo }) => { const q = model.putBack(id, repo); files.forget(id); apps.keep(id, cmds.get(`${id} ${repo}`)); after(q); return {}; },
     "project.look": async ({ id }) => { await look(); return { there: !!model.get(id)?.repos.some((r) => !r.missing) }; },
     "repo.find": async ({ id, repo, dir, force }) => { await find(id, repo, dir, force); return {}; },
     "project.trust": async ({ id, yes, repo }) => {

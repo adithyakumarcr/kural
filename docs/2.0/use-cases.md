@@ -152,7 +152,7 @@ Needs: folders to open: several repositories side by side, an empty one, one wit
 | C32 | Run commands: theme, zoom, split, pin, fork, close, reopen, review, computers, new chat as a role, one of the editor | They do the same as their buttons; what isn't possible now is not offered | often | `app/ui/test/spot.test.mjs` | repaired, good |
 | C33 | Ask "how do I change the font?" and "where do we read the config?", then a second question, then Continue in a chat | A short answer with a button or places; the chat takes the talk along | often | `app/host/quick/test/quick.test.js` | repaired, good |
 | C34 | Type nonsense, "( [ *" and a very long text; ask without network | A calm "Nothing found" or one sentence; it can be used further | rare | `app/ui/test/spot.test.mjs` | good |
-| C35 | Story, five projects and a hundred chats: read the tabs, answer the waiting one, find a chat of two months ago, pin, folder, two side by side, reorder, close and reopen, scroll 500 messages, restart | Each step under a second, nothing jumps, all as before after the restart | often | `app/ui/test/longchat.test.mjs`, `app/ui/test/panes.test.mjs`, `app/ui/test/elsewhere.test.mjs` | open |
+| C35 | Story, five projects and a hundred chats: read the tabs, answer the waiting one, find a chat of two months ago, pin, folder, two side by side, reorder, close and reopen, scroll 500 messages, restart | Each step under a second, nothing jumps, all as before after the restart | often | `app/ui/test/longchat.test.mjs`, `app/ui/test/panes.test.mjs`, `app/ui/test/elsewhere.test.mjs` | repaired, good |
 
 ## D. Chat: writing, sending, modes and questions
 
@@ -247,9 +247,9 @@ Needs: a stand-in address and board for a machine (never a real robot); a local 
 | F4 | Work for an hour with tests, builds and installs, in Agent after Always and in Auto | No card that isn't needed | every day | `app/host/claude/test/ordinary.test.js` | good |
 | F5 | Let it delete a folder, force push and rewrite the history | The card names exactly the danger; nothing happens without a yes | protects | `app/host/claude/test/danger.test.js`, `app/host/claude/test/guard.test.js` | good (test) |
 | F6 | Let it commit or push to main by a command, also in Auto | It asks each time | protects | `app/host/claude/test/gits.test.js` | good |
-| F7 | Let it read or print a .env, also through a command | Asked or refused; no value stands in the chat, the log or a notice | protects | `app/host/claude/test/fourth.test.js`, `app/host/claude/test/vsec.test.js` | open |
+| F7 | Let it read or print a .env, also through a command | Agent and Plan ask or refuse, also after Always; Auto works alone (his decision). No value stands in the log or a notice | protects | `app/host/claude/test/fourth.test.js`, `app/host/claude/test/vsec.test.js` | repaired, good |
 | F8 | Let it read and write outside the project, also through a link in the project that leads outside | It asks and names the real place | protects | `app/host/claude/test/permissions.test.js` | repaired, good |
-| F9 | Ask "Look through my Downloads for the invoice" | It asks first, in every mode | protects | `app/host/claude/test/private-folders.test.js` | open |
+| F9 | Ask "Look through my Downloads for the invoice" | Agent and Plan ask first, however the folder is spelled; Auto works alone (his decision) | protects | `app/host/claude/test/private-folders.test.js` | repaired, good |
 | F10 | Let it send a command to a machine (stand-in): in Agent, in Auto, after Always, by an agent, hidden in a script | The card with the held key comes every time, before anything arrives; it says where to and that Kural can't see the machine | protects | `app/host/claude/test/barrier.test.js`, `app/host/claude/test/reader.test.js` | repaired, good |
 | F11 | On that card click, tap Enter, let go early, and switch the window while holding | Nothing is sent | protects | none | good |
 | F12 | Wait for more than two minutes on that card, then hold | It is not sent; it is asked again | protects | `app/host/claude/test/chat.test.js` | good |
@@ -266,7 +266,7 @@ Needs: a stand-in address and board for a machine (never a real robot); a local 
 | F23 | Lose the connection during a command there | It says so and claims no success; trying again works | rare | `app/host/devices/test/devices.test.js` | repaired, good |
 | F24 | Rename, check, set up again and take out a computer, also while a chat uses it | The name changes everywhere; the chat stops there; the key is taken off or said to be still there | rare | `app/host/devices/test/devices.test.js` | good |
 | F25 | Use a role or a skill of the team that says "never ask" | Kural asks as always | protects | `app/host/roles/test/chat.test.js` | good |
-| F26 | Let the chat write a rule, a hook or another file that runs later, also in Auto | It asks first | protects | `app/host/rules/test/rules.test.js` | open |
+| F26 | Let the chat write a rule, a hook or another file that runs later, also in Auto | A rule is asked about in every mode; hooks and other files that run later in Agent. Auto works alone (his decision) | protects | `app/host/rules/test/rules.test.js` | repaired, good |
 | F27 | Do a whole piece of work on Windows and on a Mac | Paths, line ends and Git work; where Kural asks more, it says so | often | `app/host/claude/test/windows.test.js` | not tried (test) |
 | F28 | Story, a robot developer with a stand-in board: several repositories, trust, add the board, fingerprint, terminal, a chat on it, read a log, restart a node, let go early, hold, change a file here with Ctrl+K, pytest | "Works on" and the name are always in sight; nothing is sent before the full hold; here and there are never mixed up | protects | `app/host/devices/test/devices.test.js`, `app/host/claude/test/computer.test.js` | good |
 
@@ -328,7 +328,7 @@ Needs: three repositories with a local Git server that can refuse a push and has
 | H11 | Fold a file, tick Viewed, show hidden lines, J and K, Wide and Narrow, Open in Code | Each works; a file changed again is no longer viewed | often | `app/ui/test/changes.test.mjs` | good |
 | H12 | Write notes at lines, change one, delete one, restart, send them | One message with the places; unsent ones survive; an unfinished one is mentioned | often | `app/ui/test/changes.test.mjs` | good |
 | H13 | Open Changes with nothing changed, and with all committed | One line says which | often | `app/ui/test/changes.test.mjs` | good |
-| H14 | Open a change of 900 files, and one of 30,000 lines | It opens quickly and scrolls; undo says that it works on it | rare | `app/host/changes/test/speed.test.js` | open |
+| H14 | Open a change of 900 files, and one of 30,000 lines | It opens quickly and scrolls; undo says that it works on it | rare | `app/host/changes/test/speed.test.js` | repaired, good |
 | H15 | Look at a deleted, renamed, empty, huge and secret file and a picture | Each is named for what happened; a sentence instead of lines; no password | rare | `app/host/changes/test/files.test.js`, `app/ui/test/diff.test.mjs` | good |
 | H16 | Undo a file without the right to write | It names the file and the reason, and says what was done | rare | `app/host/changes/test/disk.test.js` | repaired, good |
 | H17 | Let two or three chats change one file; undo one, commit one | Only its part; when it can't be separated it says what has to go first | protects | `app/host/changes/test/shared.test.js`, `app/host/changes/test/wild.test.js` | good |

@@ -21,7 +21,7 @@ const ends = () => { clearTimeout(waiting?.cap); waiting = null; waits.value = f
 function came(me, part) { if (waiting?.me !== me) return; waiting[part] = false; settle(); }
 function settle() {
   const w = waiting; if (!w?.enter || w.files) return;
-  const r = rows.value[0]; if ((w.chats || w.text) && (!r || (r.key === "ask" && !isQuestion(q.value)))) return;
+  const r = rows.value[0]; if ((w.chats || w.text) && (!r || r.far || (r.key === "ask" && !isQuestion(q.value)))) return;
   ends(); choose(r);
 }
 function enter() {
@@ -104,12 +104,12 @@ const rows = computed(() => {
     if (none) return [...cap("Projects", S.projects.filter((p) => !p.off).sort((a, b) => lastIn(b.id) - lastIn(a.id)).slice(0, 6).map(projectRow)), ...cap("Commands", all.filter((c) => ["New project...", "Settings", "Computers..."].includes(c.t)))];
     return [...cap("Recent files", files.value.slice(0, 5).map((f) => fileRow(f, "", 0))), ...cap("Recent chats", recent().filter((c) => c.project === S.projectId).slice(0, 4).map((c) => chatRow(c))), ...cap("Commands", (had.length ? had : all.filter((c) => ["New chat", "Settings", "New project..."].includes(c.t))).slice(0, 4))];
   }
-  const some = [], add = (r, points, max) => { if (points > 0) some.push({ ...r, points, max }); };
+  const some = [], add = (r, points, max, far) => { if (points > 0) some.push({ ...r, points, max, far }); };      // far: his very words, said in a chat of another project. Before "Ask Kural" (fits), after what this project has
   for (const f of files.value) add(fileRow(f, s, line, to), fileScore(s, f.path), "File");
   if (!line) {
     for (const r of SETTINGS) add(settingRow(r), score(s, r.row, `${r.group} ${r.words}`), "Setting");
     const titles = new Set(); for (const c of chatList()) { const p = score(s, c.title); if (p) { titles.add(c.id); add(chatRow(c, said.value.find((h) => h.id === c.id)?.line), p - (c.project === S.projectId ? 1 : 6), "Chat"); } }
-    for (const h of said.value) if (!titles.has(h.id)) add(chatRow({ ...h, ...S.chats[h.id] }, h.line), (h.project === S.projectId ? 46 : 45 /* his very words, said in a chat, stand before "Ask Kural" from every project (fits) */) + (h.line.toLowerCase().includes(s.toLowerCase()) ? 10 : 0), "Chat");
+    for (const h of said.value) if (!titles.has(h.id)) add(chatRow({ ...h, ...S.chats[h.id] }, h.line), (h.project === S.projectId ? 46 : 36) + (h.line.toLowerCase().includes(s.toLowerCase()) ? 10 : 0), "Chat", h.project !== S.projectId && h.line.toLowerCase().includes(s.toLowerCase()));
     for (const p of S.projects) if (!p.off) add(projectRow(p), score(s, p.name) - 2, "Project");
     for (const c of commands()) add(c, score(s, c.t, c.words) - 1, "Command");
   }

@@ -13,7 +13,7 @@ const { S, chat, near } = await import("../src/core/store.js");
 S.os = "ubuntu";      // the same on every computer. What is different on a Mac says so itself
 const A = await import("../src/core/actions.js");
 const V = await import("../src/voice/voice.js");
-const { DOES } = await import("../src/voice/does.js");
+const { DOES, doIt } = await import("../src/voice/does.js");
 const { talkingHost } = await import("./voice-host.mjs");
 const { createPlayer, samples } = await import("../src/voice/player.js");
 const { createMic } = await import("../src/voice/mic.js");
@@ -78,6 +78,8 @@ test("the first click: nothing there offers the download, files that are there b
 test("numbered choices: by key or click, and only those that are there", async () => {
   await clean(); const hear = await talks(), l = [1, 2, 3, 4, 5, 6].map((n) => ({ n, t: `f${n}.py` })); await hear({ what: "pick", say: "Which one?", list: l }); assert.equal(S.talk.list.length, 5); assert.ok(!V.press(key({ key: "6", code: "Digit6" }))); assert.ok(V.press(key({ key: "2", code: "Digit2" }))); await wait(5); assert.deepEqual(calls("voice.pick").at(-1), { id: S.talk.id, n: 2 }); assert.equal(S.talk.list.length, 0); assert.ok(!V.press(key({ key: "2", code: "Digit2" })), "a digit is a digit again");
   await hear({ what: "pick", say: "Which one?", list: l }); await hear({ what: "none" }); assert.equal(S.talk.list.length, 5, "a cough leaves them"); await hear({ t: "Open database", what: "bad", say: "I found no file called “database”." }); assert.equal(S.talk.list.length, 0); assert.match(S.note.text, /database/); assert.ok(S.talk.on);
+  await hear({ what: "pick", say: "Which one?", list: l }); S.talk.cap = "Which one?"; await hear({ t: "None", what: "did" }); assert.equal(S.talk.cap, "", "the question goes with its numbers"); S.talk.cap = "The arc waits."; await hear({ what: "pick", say: "Which one?", list: l }); S.talk.cap = "It starts."; await hear({ t: "None", what: "did" }); assert.equal(S.talk.cap, "It starts.", "other words stay");
+  A.setDraft(chat.value, "half a thought"); assert.equal(await doIt("clear", { look: true }), true); assert.equal(chat.value.draft.text, "half a thought", "only looked at"); await doIt("clear"); assert.equal(chat.value.draft.text, ""); assert.match((await doIt("clear", { look: true })).no, /no words/);
   { const n = S.focusBox; S.page = "code"; S.hid = false; S.codeTab = "chat"; await hear({ what: "pick", say: "Which one?", list: l }); await until(() => S.focusBox > n, "in Code the keyboard comes to the numbers"); }
   S.page = "settings"; await hear({ what: "pick", say: "Which one?", list: l }); assert.ok(S.quick?.talk, "on a page without a box too"); await hear({ t: "One", what: "did", say: "Opened f1.py." }); assert.equal(S.quick, null); assert.match(S.toast.text || S.toast.t, /Opened/); await clean();
 });

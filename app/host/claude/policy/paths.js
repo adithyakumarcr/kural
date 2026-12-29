@@ -20,14 +20,18 @@ const same = (p) => process.platform === "linux" ? String(p) : String(p).normali
 // The real place of a path (links followed), also for a file that doesn't exist yet (its nearest existing folder's).
 // So a link inside the project that points at ~/.zshrc counts as ~/.zshrc. A link whose target doesn't exist yet
 // (dangling) is followed too: writing through it would create the target, wherever it points.
-function real(p, depth = 0) {
+// (Within one decision, `once`, the same path is one look at the disk: a long command names the same few folders thousands of times.)
+let seen = null;
+const once = (f) => { if (seen) return f(); seen = new Map(); try { return f(); } finally { seen = null; } }, kept = (k, f) => { if (!seen) return f(); let v = seen.get(k); if (v === undefined) seen.set(k, (v = f())); return v; };
+const real = (p) => kept(String(p), () => really(p)), follow = (at, p) => (/(^|[\\/])\.\.([\\/]|$)/.test(p) ? kept(`${at}\0${p}`, () => opens(at, p)) : path.resolve(at, p));
+function really(p, depth = 0) {
   let cur = path.resolve(expand(p)), rest = [];
   for (let i = 0; i < 64; i++) {
     try { return path.join(fs.realpathSync.native(cur), ...rest.reverse()); } catch { /* not there yet, or a dangling link */ }
     if (depth < 16) {
       let to = null;
       try { to = fs.lstatSync(cur).isSymbolicLink() ? fs.readlinkSync(cur) : null; } catch { /* no such entry */ }
-      if (to !== null) return path.join(real(path.resolve(path.dirname(cur), to), depth + 1), ...rest.reverse());
+      if (to !== null) return path.join(really(path.resolve(path.dirname(cur), to), depth + 1), ...rest.reverse());
     }
     const up = path.dirname(cur);
     if (up === cur) break;
@@ -38,9 +42,9 @@ function real(p, depth = 0) {
 
 // The file a program opens for this path (a `cd` of the shell goes by the text instead). It follows a link before it goes up: with docs -> /elsewhere/docs,
 // "docs/../x" is /elsewhere/x and no file of the project. A repository can bring such a link, so what is said about a file is said about this one.
-function follow(at, p) {
-  const text = path.resolve(at, p); if (process.platform === "win32" || !/(^|\/)\.\.(\/|$)/.test(p)) return text;
-  let cur = path.isAbsolute(p) ? "/" : at; for (const x of p.split("/")) cur = x === ".." ? path.dirname(real(cur)) : path.join(cur, x);
+function opens(at, p) {
+  const text = path.resolve(at, p); if (process.platform === "win32" || p.length > 4096 /* no system opens a longer one, and it took minutes */ || !/(^|\/)\.\.(\/|$)/.test(p)) return text;
+  let cur = path.isAbsolute(p) ? "/" : at, up = false; for (const x of p.split("/")) if (x === "..") { cur = path.dirname(up ? cur : real(cur)); up = true; } else if (x && x !== ".") { cur = path.join(cur, x); up = false; }      // (up: cur is a real folder already)
   return real(cur) === real(text) ? text : cur;
 }
 
@@ -179,4 +183,4 @@ function privateTmp(sub) {
   return d;
 }
 
-module.exports = { runsLater, privateTmp, real, follow, within, isProtected, isHomeOrAbove, hasControl, expand, unix, same, HOME_PROTECTED, PRIVATE, privateFolder, privateUse, privateWords };
+module.exports = { runsLater, privateTmp, once, real, follow, within, isProtected, isHomeOrAbove, hasControl, expand, unix, same, HOME_PROTECTED, PRIVATE, privateFolder, privateUse, privateWords };

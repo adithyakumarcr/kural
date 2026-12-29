@@ -111,7 +111,7 @@ function drop(s) { if (now === s) now = null; s.over = true; clearInterval(watch
 const shut = () => { if (S.quick?.talk && !T.list.length && !S.note?.button && !S.note?.ask) S.quick = null; };
 export function hush() { player?.quiet(); T.trying = ""; tell("voice.hush"); }
 /** The numbers go away. told: they took them away themselves; the host forgets them too, or a "two" later on would choose something nobody sees. */
-const noList = (told) => { if (told) tell("voice.pick", { id: T.pick, n: 0 }); T.list = []; T.say = ""; T.pick = ""; };
+const noList = (told) => { if (told) tell("voice.pick", { id: T.pick, n: 0 }); if (T.cap === T.say) T.cap = ""; T.list = []; T.say = ""; T.pick = ""; };
 /** One of the numbered choices: by a click, or the keys 1 to 5. */
 export function pick(n) { const id = T.pick; if (!T.list.some((x) => x.n === n)) return false; noList(); shut(); picked = id; tell("voice.pick", { id, n }); return true; }
 let picked = "";

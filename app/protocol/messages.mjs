@@ -348,7 +348,7 @@ export const STATE = () => ({
   projects: [],     // {id, name, color 1-8, tint 0-8, closed: he closed it (no tab, not started), off: taken off the list of closed ones until he opens the folder again, about, workspace, folders: [chat folders], lastChat, lastPage, repos: [{id, dir, kind, access: edit|context|ask, git, branch, ahead, behind, remote, changed, missing, trust: "yes"|"no"|"" (not asked yet: nothing of the folder may run)}]}
   tabs: [],
   chats: {},        // id -> META of chat.mjs
-  apps: {},         // project -> [{id, repo, cmd, url, state: off|start|run|crash, out: [last lines], note, at: the address he gave, n: counts the changes of a page Kural serves itself}]
+  apps: {},         // project -> [{id, repo ("shop", or "shop/web" for a folder in it when it has no app at its top), cmd, url, state: off|start|run|crash, out: [last lines], note, at: the address he gave, n: counts the changes of a page Kural serves itself}]
   look: { mode: "dark", accent: "peacock", hue: null, ui: "Hanken Grotesk", code: "JetBrains Mono", size: 13, zoom: 0, tone: "" },
                     // zoom: -3 to 5, half steps. tone: the greys of the surfaces, "" = neutral (colors.js has the list)
   shortcuts: { list: [], say: "", at: "" },      // list: [{name, text, fill?}]. say: the one line about what came from 1.x by itself (shortcuts, and roles), until he closes it. at: the page of the settings that shows it
@@ -363,7 +363,7 @@ export const STATE = () => ({
   prefs: { notify: "always", tab: true, updates: true },                   // notify: always (a chat he is not looking at) | away (only when the window is not in front) | off. tab: Tab completion; tabBy: auto|local|claude. updates: Kural looks once a day whether there is a new version
   tab: null,        // {engine: local|claude, local: ready|nomodel|stopped|missing|"", model, ask: the card is up, n: counts the offers he asked for, tried: the model last fetched, big: room for the larger model, job: null | {model, percent}, error, done: n}
   place: { projectId: "", chatId: "", page: "chat", right: null, wide: false },
-  claude: { state: "look", version: "", who: "", plan: "", models: [], t: "" },     // state: look | ok | missing | old | out
+  claude: { state: "look", version: "", who: "", plan: "", models: [], t: "", had: false },     // state: look | ok | missing | old | out. had: it was signed in here before, and he didn’t sign out himself
   voice: { on: false, have: false, state: "off", load: 0, got: 0, total: 0, t: "", mic: "", name: "", speed: 1, names: [] },
                     // state: off | load (being fetched, load 0-100, got/total bytes) | start | ready | bad (t = why). names: [{id, t, about}] the voices to choose from. mic: "" = the system's
   ais: {},          // codex, agy -> {state: look | missing | old | out | ok | bad, who, plan, version, t, limits: {session, week, month: {used, resets}}, full: null | {until}: its limit is used up, models: [{id: "codex:...", name, s}] a chat can run on (ChatGPT only), job: null | {what: add | in | out, t, cmd, lines, url, code, terminal, bad}}

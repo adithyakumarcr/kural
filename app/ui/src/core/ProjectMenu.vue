@@ -27,14 +27,16 @@ function open(p) {
   S.menu = null;
   if (c) A.bring(c.id); else if (!here) A.openProject(p.id); else if (!/chat|code/.test(front.value)) A.go(p.lastPage || "chat");
 }
-const menu = () => { at.value = arrow.value?.offsetLeft || 0; S.menu = S.menu === "project" ? null : "project"; };
-const more = async (p, e) => { at.value = e.currentTarget.parentElement.offsetLeft; S.menu = "tab" + p.id; await nextTick(); root.value?.querySelector(".sml .row")?.focus({ preventScroll: true }); };
+/** Where a list `wide` pixels wide begins: under its button, or in a small window as far left as it must to lie all inside. */
+const place = (x, wide) => { const z = root.value?.closest(".z"), a = z?.getBoundingClientRect(), k = a?.width / z?.offsetWidth || 1; return a?.width ? Math.min(x, z.offsetWidth - wide - 6 - (root.value.getBoundingClientRect().left - a.left) / k) : x; };
+const menu = () => { S.menu = S.menu === "project" ? null : "project"; };
+const more = async (p, e) => { at.value = place(e.currentTarget.parentElement.offsetLeft, 232); S.menu = "tab" + p.id; await nextTick(); root.value?.querySelector(".sml .row")?.focus({ preventScroll: true }); };
 const manage = async (p) => { S.menu = null; if (p.id !== S.projectId) await A.openProject(p.id); A.go("project"); };
 // its name, in place: Enter or a click elsewhere keeps it, Esc leaves it. Nothing in the field: the old one stays
 const names = ref(""), rename = async (p) => { S.menu = null; names.value = p.id; await nextTick(); root.value?.querySelector(".ren input")?.select(); };
 const named = (p, e) => { if (names.value !== p.id) return; names.value = ""; const v = e.target.value.trim(); if (v && v !== p.name) A.setProject(p.id, { name: v }); };
 // the list: the project he is in has the focus, arrows move, Enter in the field takes the first one
-const box = ref(null); watch(() => S.menu === "project", async (o) => { if (!o) return; q.value = ""; at.value = arrow.value?.offsetLeft || 0; await nextTick(); (box.value?.querySelector("input") || box.value?.querySelector(".on .n") || box.value?.querySelector("button"))?.focus({ preventScroll: true }); });
+const box = ref(null); watch(() => S.menu === "project", async (o) => { if (!o) return; q.value = ""; at.value = place(arrow.value?.offsetLeft || 0, 260); await nextTick(); (box.value?.querySelector("input") || box.value?.querySelector(".on .n") || box.value?.querySelector("button"))?.focus({ preventScroll: true }); });
 function keys(e) { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...e.currentTarget.querySelectorAll("input,.n,button.row,.dt")], i = l.indexOf(document.activeElement); l[(i + d + l.length) % l.length]?.focus(); }
 // a tab can be dragged to another place
 function over(p, e) { const l = [...ids.value], a = l.indexOf(drag.value), b = l.indexOf(p.id), r = inWin(e.currentTarget), mid = r.left + r.width / 2; if (a >= 0 && b >= 0 && (a < b ? e.clientX > mid : a > b && e.clientX < mid)) { l.splice(b, 0, ...l.splice(a, 1)); order.value = l; } }

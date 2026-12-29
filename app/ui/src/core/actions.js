@@ -1,6 +1,6 @@
 // Everything the page can do: each function sends the protocol's messages (app/protocol/messages.mjs) and the host answers with
 // events. Nothing here changes a chat by itself.
-import { onEnhance } from "./enhance.js"; import { onSkills } from "./skills.js"; import { onPage, offer as offerPage, known as knownPages } from "./browse.js";
+import { usual } from "./ais.js"; import { also } from "./words.js"; import { onEnhance } from "./enhance.js"; import { onSkills } from "./skills.js"; import { onPage, offer as offerPage, known as knownPages } from "./browse.js";
 import { computed, watch, nextTick } from "vue";
 import { apply, newChat as blank } from "../../../protocol/chat.mjs"; import { BOARD } from "../../../protocol/messages.mjs";
 import { floats, S, project, chat, chatsOf, base, repoName, inSight, tabbed, faceOf, near, asked as asking } from "./store.js";
@@ -27,7 +27,7 @@ const answered = (r) => { S.focusBox++; return r; };
 /** A call whose refusal he should read. "ask" is a question for the caller, "later" is something that isn't built. */
 export async function act(name, args) {
   const r = await call(name, args);
-  if (r && r.ok === false && !["ask", "later", "gone"].includes(r.why) && r.t) toast(r.t);
+  if (r && r.ok === false && !["ask", "later", "gone"].includes(r.why) && r.t) toast(r.t + (r.why === "stays" ? also(r) : ""));
   return r || { ok: false };
 }
 
@@ -409,20 +409,27 @@ function typedMeanwhile() {
     setDraft(c, c.draft.text + sent); S.sends = id; await nextTick(); S.sends = ""; if (t) setDraft(c, c.draft.text + t);
   }, 20);
 }
-const lastModel = () => { try { return localStorage.getItem("kural.model") || ""; } catch { return ""; } };
+const chosen = () => { try { return localStorage.getItem("kural.model") || ""; } catch { return ""; } };
+/** The model of the next new chat. */
+export const lastModel = () => chosen() || usual() || "";
+/** Chats that are still empty take the usual model when it becomes another one (ais.js), as long as he never chose one. Those of a role keep the role’s. */
+function follow() {
+  const m = usual(); if (!S.ready || m === null || chosen()) return; const other = (c) => !c.role && (c.model || "") !== m, unused = (c) => (S.open[c.id] ? c.status === "idle" && !S.going[c.id] && !S.open[c.id].items.length : isEmpty(c));      // (words he only typed so far don’t count)
+  for (const c of Object.values(S.chats)) if (!c.parent && unused(c) && other(c)) setChat(c.id, { model: m }, false); for (const c of Object.values(S.spares)) if (other(c)) c.model = m;
+}
 /** role: who answers. its: the model that goes with the role, when he chose another one than the role brings. */
 async function make(pid, { mode, model, draft, folder, side, role = "", its }) {
-  const as = (id) => { if (role !== (S.chats[id]?.role?.id || "")) setChat(id, { role, ...(its ? { model: its } : {}) }); };      // after the model: the one of the role comes with it
+  const as = (id) => { if (role !== (S.chats[id]?.role?.id || "")) setChat(id, { role, ...(its ? { model: its } : {}) }, false); };      // after the model: the one of the role comes with it
   model ||= lastModel(); const row = rowsOf(pid), free = (id) => { const p = P.paneOf(row, id); return !p || (!side && p === P.active(row)); };      // an empty one in another pane stays there
   const old = !draft && chatsOf(pid).find((c) => isEmpty(c) && free(c.id));
-  if (old) { await openChat(old.id, undefined, side); if (folder || (model && model !== S.chats[old.id].model)) setChat(old.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) }); as(old.id); return old.id; }
+  if (old) { await openChat(old.id, undefined, side); if (folder || (model && model !== S.chats[old.id].model)) setChat(old.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) }, false); as(old.id); return old.id; }
   const r = await act("chat.new", { project: pid, ...(mode ? { mode } : {}), ...(draft ? { draft } : {}) });
   if (!r.ok) return;
   if (!S.chats[r.id]) S.chats[r.id] = { id: r.id, project: pid, title: "New chat", status: "idle", sub: "", at: Date.now(), made: Date.now(), seen: true, folder: folder || "", pinned: false };
   if (S.projectId !== pid) return r.id;
   const on = S.chats[P.active(row).on]; if (!side || !P.split(row, row.at, side, r.id)) P.open(row, r.id, { instead: on && isEmpty(on) ? on.id : "" });
   sync(); await load(r.id);
-  if (folder || model) setChat(r.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) });
+  if (folder || model) setChat(r.id, { ...(folder ? { folder } : {}), ...(model ? { model } : {}) }, false);
   as(r.id); return r.id;
 }
 
@@ -467,8 +474,9 @@ async function begin(c, text, chips, o) {
 }
 
 // ---------- in a chat
-export function setChat(id, set) {
-  if (set.model) try { localStorage.setItem("kural.model", set.model); } catch { /* no store: the next chat takes the default */ }
+/** his: he chose it, so the next chats take this model too. */
+export function setChat(id, set, his = true) {
+  if (set.model && his) try { localStorage.setItem("kural.model", set.model); } catch { /* no store: the next chat takes the default */ }
   if (id) return act("chat.set", { id, set }).then((r) => { if (!r.ok && "role" in set && r.t && ["ask", "gone"].includes(r.why)) toast(r.t); return r; });
   Object.assign(S.spares[S.projectId] || {}, set);   // no chat yet: it takes these along when it is made
 }
@@ -680,6 +688,7 @@ function watchers() {
     S.right = sides.get(id) || null; S.wide = false; offerPage(id);
   }, { flush: "sync" });
   watch(() => S.dialog, (d, was) => { if (was?.name === "close" && d !== was) window.kural.frame.call("win.close", { how: was.how || "keep" }); }, { flush: "sync" });
+  watch(() => `${S.ready} ${usual()}`, follow);
   watch(() => S.look.zoom, (z) => frame()?.call("win.zoom", { level: z || 0 }));
   watch(() => S.ready, (on) => { if (on) for (const e of early.splice(0)) onFrame(...e); });
   watch(() => Object.entries(S.apps).flatMap(([p, l]) => l.filter((a) => a.state !== "run").map((a) => p + " " + a.id)).join("\n"), (l) => { for (const k of l.split("\n")) if (k) S.pv.stale[k] = true; });   // an app that stopped: its page is loaded again

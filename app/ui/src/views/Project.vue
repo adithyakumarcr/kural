@@ -19,7 +19,7 @@ const there = ref(""), lost = computed(() => (p.value.repos?.some((r) => r.id ==
 const rename = (e) => { const v = e.target.value.trim(); if (v && v !== p.value.name) set({ name: v }); else e.target.value = p.value.name; }, leave = (e) => { e.target.value = p.value.name; page.value?.focus({ preventScroll: true }); };
 const app = (a, k, e) => { const v = e.target.value.trim(); if (v !== (k === "url" ? a.at || "" : a[k])) A.act("app.set", { project: p.value.id, app: a.id, set: { [k]: v } }); };
 // every folder has its line, also one Kural knows no command of: this is the place to give it. at: the address he gave, not the one it runs on now
-const cmds = computed(() => (p.value.repos || []).filter((r) => !r.missing).map((r) => apps.value.find((a) => a.id === r.id) || { id: r.id, repo: r.id, cmd: "", at: "" }));
+const cmds = computed(() => (p.value.repos || []).filter((r) => !r.missing).flatMap((r) => [apps.value.find((a) => a.id === r.id) || { id: r.id, repo: r.id, cmd: "", at: "" }, ...apps.value.filter((a) => a.id.startsWith(r.id + "/"))]));
 // the chats of this project, to say how many would go
 const chats = computed(() => A.listed(S.projectId).length);
 const clear = () => (S.dialog = { name: "clear", project: p.value.id });

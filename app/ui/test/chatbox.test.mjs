@@ -36,11 +36,11 @@ test("a waiting message that is read while he changes it: no Send on the sent on
   c.items[1].wait = true; c.draft.text = ""; await nextTick(); await go(); await read(); assert.equal(d.el.all("textarea").length, 0); assert.equal(c.draft.text, ""); d.end();
 });
 test("Cancel at the question about the files brings his changed message back, it is not lost", async () => {
-  Element.prototype.setSelectionRange = () => {}; const c = chat({ items: [{ id: "m1", at: 1, k: "me", t: "one" }, { id: "a1", at: 2, k: "ans", t: "yes" }] }), d = draw(Items, { c }), wait = () => new Promise((r) => setTimeout(r, 20)); await nextTick();
+  Element.prototype.setSelectionRange = () => {}; const c = chat({ items: [{ id: "m1", at: 1, k: "me", t: "one" }, { id: "a1", at: 2, k: "ans", t: "yes" }] }), d = draw(Items, { c }), wait = async (ok = () => true) => { for (let n = 0; n < 150; n++) { await new Promise((r) => setTimeout(r, 20)); if (ok()) return; } }; await nextTick();
   const heard = []; window.addEventListener = (n, f) => n === "message" && heard.push(f); window.kural = { frame: { on() {}, call: async () => ({ ok: true }) } }; actions.boot(); const { port1, port2 } = new MessageChannel(), asks = () => { throw no("ask", "1 file changed after this.", { files: ["a"] }); };
   serve(portWire(port2), { actions: M.ACTIONS, events: M.EVENTS, handlers: Object.fromEntries(Object.keys(M.ACTIONS).map((n) => [n, async () => (n === "app.hello" ? { state: M.STATE() } : n === "chat.resend" ? asks() : {})])) }); heard.forEach((f) => f({ data: "kural-host", ports: [port1] })); port1.unref?.(); port2.unref?.(); await wait();
-  const at = (t) => d.el.all(".btn").find((x) => x.textContent === t); at("Edit").click(); await wait(); const b = d.el.all("textarea")[0]; b.value = "one, better"; b.fire("input"); await wait();
-  d.el.all("form")[0].fire("submit"); await wait(); assert.equal(d.el.all("textarea").length, 0); at("Cancel").click(); await wait(); assert.equal(d.el.all("textarea")[0].value, "one, better"); d.end();
+  const at = (t) => d.el.all(".btn").find((x) => x.textContent === t); at("Edit").click(); await wait(() => d.el.all("textarea").length); const b = d.el.all("textarea")[0]; b.value = "one, better"; b.fire("input"); await wait();
+  d.el.all("form")[0].fire("submit"); await wait(() => at("Cancel") && !d.el.all("textarea").length); assert.equal(d.el.all("textarea").length, 0); at("Cancel").click(); await wait(() => d.el.all("textarea").length); assert.equal(d.el.all("textarea")[0].value, "one, better"); d.end();
 });
 test("a question can be skipped, and the card says so in one line afterwards", async () => {
   const ask = { id: "q1", at: 1, k: "ask", what: "question", t: "Which colour?", qs: [{ q: "Which colour?", many: false, opts: [{ t: "Red" }, { t: "Blue" }] }], buttons: [["Red", "0"], ["Blue", "1"], ["Skip", "skip"]] }, c = chat({ status: "ask", items: [ask] }), d = draw(Items, { c }); await nextTick();
@@ -49,4 +49,14 @@ test("a question can be skipped, and the card says so in one line afterwards", a
 test("the menu of models leads to signing in when ChatGPT is there but signed out, and says nothing of it when it isn't there", async () => {
   const was = S.ais, d = draw(Composer, { of: chat() }), rows = async (state) => { S.ais = { codex: { state, models: [], limits: {} } }; d.el.all(".mdl")[0].click(); await nextTick(); await nextTick(); const t = d.el.textContent; S.menu = null; await nextTick(); return t; };
   assert.match(await rows("out"), /Sign in to ChatGPT/); const cl = S.claude; S.claude = { ...cl, models: [{ id: "opus", name: "Opus 5.5" }] }; assert.doesNotMatch(await rows("missing"), /ChatGPT/); S.claude = { ...cl, models: [] }; assert.match(await rows("missing"), /Add ChatGPT/, "no Claude either"); S.claude = cl; S.ais = was; d.end();
+});
+test("stopped twice without internet is one line, and the buttons at his message wait while it asks about the files", async () => {
+  const c = chat({ items: [{ id: "m1", at: 1, k: "me", t: "one" }, { id: "s1", at: 2, k: "stop", why: "error", t: "No internet.", over: true }, { id: "s2", at: 3, k: "stop", why: "error", t: "No internet.", over: true }, { id: "a1", at: 4, k: "ans", t: "yes" }, { id: "s3", at: 5, k: "stop", why: "user", over: true }] }), d = draw(Items, { c }), wait = () => new Promise((r) => setTimeout(r, 20)), n = () => d.el.textContent.split("Stopped").length - 1; await nextTick();
+  try {
+    assert.equal(n(), 2, "one before the answer, one after it"); c.items[2].over = false; await nextTick(); assert.equal(n(), 2); assert.match(d.el.textContent, /Stopped by an error. No internet./, "the line with its reason says it alone");
+    let asked = 0; const heard = []; window.addEventListener = (n, f) => n === "message" && heard.push(f); window.kural = { frame: { on() {}, call: async () => ({ ok: true }) } }; actions.boot(); const { port1, port2 } = new MessageChannel(), asks = (a) => { asked++; throw a.files ? no("ask", "You changed the same lines in a.js since.", { path: "a.js", paths: ["a.js", "b.js", "c.js"] }) : no("ask", "", { files: ["a.js", "b.js", "c.js"] }); };
+    serve(portWire(port2), { actions: M.ACTIONS, events: M.EVENTS, handlers: Object.fromEntries(Object.keys(M.ACTIONS).map((n) => [n, async (a) => (n === "app.hello" ? { state: M.STATE() } : n === "chat.backTo" ? asks(a) : {})])) }); heard.forEach((f) => f({ data: "kural-host", ports: [port1] })); port1.unref?.(); port2.unref?.(); await wait();
+    const at = (t) => d.el.all(".btn").find((x) => x.textContent === t); assert.ok(at("Edit")); at("Go back to here").click(); await wait(); assert.equal(asked, 1); assert.ok(!at("Edit") && !at("Go back to here"), "the row is away");
+    at("Undo the 3 files").click(); await wait(); assert.match(d.el.textContent, /in a\.js since\. The same in 2 more files\./); at("Cancel").click(); await wait(); assert.ok(at("Go back to here"), "and back");
+  } finally { d.end(); }
 });

@@ -134,7 +134,22 @@ def again_and_again(text):
 def once(text):
     """Still caught after the longest look: what it said again and again is what he said, once ("Open preflow, Open pre…")."""
     m = again_and_again(text) and re.match(r"\W*(\w+(?:\W+\w+){0,5}?)(?:\W+\1\b){4}", text, re.I)
-    return m.group(1) if m else text
+    if m:
+        said, more = m.group(1), text[m.end():]
+        a, b = norm(said), norm(more)
+        cut = all(w == a[i % len(a)] or (i == len(b) - 1 and a[i % len(a)].startswith(w)) for i, w in enumerate(b))
+        return said if cut else said + more      # "No, no, no, no, no, stop the tests": what comes after it is his
+    m = AGAIN.match(text)      # caught for a moment only: "Open preflow, Open preflow, Open"
+    return m.group(1) if m and text[m.end(1):].strip(" ,.!?") and _same(m.group(1), text[m.end(1):]) else text
+
+
+AGAIN = re.compile(r"\W*(\w+(?:(?:\.|[^\w,.!?]+)\w+){1,5})(?=[,.!?]\s)")
+
+
+def _same(said, rest):
+    """The rest is nothing but the same words, again and again, the last time perhaps not to the end."""
+    a, b = norm(said), norm(rest)
+    return len(set(a)) > 1 and all(w == a[i % len(a)] for i, w in enumerate(b))
 
 
 def twice(text):

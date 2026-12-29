@@ -93,6 +93,7 @@ test("the preview offers the app of a repo the chat changed, then a web page", a
   assert.equal(appOf(list, { items: [{ k: "files", f: [["api/a.js", 1, 0]] }] }).id, "api");
   assert.equal(appOf(list, { items: [{ k: "files", undone: true, f: [["api/a.js", 1, 0]] }] }).id, "panel");
   assert.equal(appOf(list, null, "api").id, "api");
+  const shop = ["shop/api", "shop/web"].map((id) => ({ id, url: "" })), did = (p) => ({ items: [{ k: "files", f: [[p, 1, 0]] }] }); assert.equal(appOf(shop, did("shop/web/a.vue")).id, "shop/web", "a folder of a repo"); assert.equal(appOf(shop, did("shop/webby/a.vue")).id, "shop/api");
 });
 test("one answer, one notification: the host's tell, never a second one made from the chat's state", async () => {
   const { onEvent } = await import("../src/core/actions.js");

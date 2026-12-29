@@ -25,18 +25,21 @@
 - **The Board is gone for now.** A chat in another project that waits, works or stopped shows at that project's tab and under
   your chats, and one click takes you there.
 - While a file is written you see its last lines, and clicking a result in the search box works again.
+- **Without Claude** a new chat works with ChatGPT by itself, once you are signed in there.
+- **Preview** also finds the apps of a repository that keeps them in folders, such as `web` and `api`.
 
 **Faster and safer.** Changes with thousands of files are there after a second or two. A half-written message, a commit message
-and the place where you were reading are still there after a restart. Kural now also asks before searches that would print a file
-with passwords, and before a merge on GitHub or GitLab, however the command is written.
+and the place where you were reading are still there after a restart. In Agent and Plan, Kural now also asks before searches
+that would print a file with passwords, before anything reads or writes outside your project, and before a push or merge that
+reaches `main`, however the command is written. Auto still works alone.
 
 **Tested so far:** about 420 things one does with Kural were tried by hand on Ubuntu 24.04, most of them with a stand-in for the
 AI and about fifty with the real Claude. On a Mac (Apple Silicon), on Windows and on Ubuntu 22.04 GitHub's machines install it,
 open a project, get an answer, open the editor and close it. Voice was tried with recorded and made voices, not with a real
 microphone, and other computers over SSH with a stand-in. Nobody has worked a whole day with it on a Mac or on Windows yet.
 
-**Who gets it.** Kural 2 (alpha.5) offers it by itself within a day, or at once in Settings, General, Check for updates. Your
-projects, chats and settings stay. If you go back to alpha.5, your chats are still there; roles, rules, shortcuts and what the AI
+**Who gets it.** Kural 2 (alpha.5) offers it by itself within a day, or at once with "Look for new versions" in Settings,
+General; then click "Install and restart". Your projects, chats and settings stay. If you go back to alpha.5, your chats are still there; roles, rules, shortcuts and what the AI
 did in the browser are not shown there.
 
 **Known gaps**

@@ -1,7 +1,7 @@
 <script setup>
 // Code: the editor, and right of it the chat of this project in a column that can be widened or closed. The editor is a native view of
 // the frame: the page leaves it a hole and says where it is.
-import { computed, nextTick, ref, watch, onMounted, onUnmounted } from "vue"; import { S, project, chat } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js"; import { follow, rectOf, inWin, useFloat } from "../core/native.js";
+import { computed, nextTick, ref, watch, onMounted, onUnmounted } from "vue"; import { S, project, chat } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js"; import { follow, rectOf, inWin, intoCode, useFloat } from "../core/native.js";
 import { words, tip } from "../core/limits.js"; import * as P from "../core/panes.js"; import Panes from "./chat/Panes.vue"; import Foot from "./chat/Foot.vue"; import Changes from "./changes/Changes.vue";
 const hole = ref(null), frame = S.app ? window.kural.frame : null, c = chat, state = computed(() => S.codeState[S.projectId]), did = computed(() => c.value?.did || 0);
 // How wide the column is, is his: any width from 270 pixels up to all but the editor's strip of icons. Kept as a share of the page, so it goes with the size
@@ -40,7 +40,7 @@ const trust = computed(() => project.value.repos?.filter((r) => r.trust === "yes
 watch(() => trust.value.join("\n"), () => shown && show());
 onMounted(() => { if (!frame || !hole.value) return; stop = follow(hole.value, (r) => { rect = r; if (!shown) show(); else frame.call("code.place", { rect: r }); }); });
 onUnmounted(() => { stop?.(); if (shown) frame.call("code.hide"); });
-const hide = () => { S.hid = true; S.gave = false; frame?.call("code.do", { what: "focus" }); };      // the chat box is gone: he writes on in the code
+const hide = () => { S.hid = true; S.gave = false; intoCode(); };
 </script>
 <template>
   <section class="code" aria-label="Code">

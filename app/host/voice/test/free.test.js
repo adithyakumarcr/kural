@@ -23,6 +23,9 @@ test("a yes to a question that Kural is still asking counts; one that Kural said
   const x = await talk(t), f = await x.free(); x.page.list = [{ id: 3, t: "Delete chat" }]; assert.equal((await f.say("Delete chat.")).what, "ask"); await until(() => x.speak().length, "it asks"); assert.equal((await f.say("Yes.")).say, "Delete chat."); assert.deepEqual(x.page.did.filter(([n]) => n === "act"), [["act", { id: 3, t: "Delete chat" }]]);
   x.page.list = [{ id: 0, t: "Delete the yes chat" }]; x.events.length = 0; await f.say("Delete the yes chat."); await until(() => x.speak().length, "it asks"); const n = f.done().length; f.start(); f.h.emit("turn_end", { utt: 1, text: "Yes.", silenceMs: 250, reason: "smart" }); await wait(20); assert.equal(f.done().length, n); assert.equal(x.page.did.filter(([k]) => k === "act").length, 1);
 });
+test("a word or two hardly heard: he reads what was heard, and it goes no further", async (t) => {
+  const x = await talk(t), f = await x.free(), had = x.k.items.length, r = await f.say("Open.", { sure: -0.84 }); assert.deepEqual([r.what, r.say], ["did", "I heard only “Open”."]); assert.equal(x.model.asked.length, 0); assert.equal(x.spoken().length, 0); assert.equal(x.k.items.length, had);
+});
 test("what Whisper makes of a cough over Kural's voice is no sentence; the same without Kural is asked for", async (t) => {
   const { f, quiet } = await speaking(t), n = quiet(); f.start(); f.h.emit("transcript_partial", { utt: 1, text: "I have to hide my name.", sure: -1.26 }); f.h.emit("turn_end", { utt: 1, text: "I have to hide my name.", sure: -1.26, silenceMs: 250, reason: "smart" }); await wait(10); assert.equal(f.done().length, 0); assert.equal(quiet(), n); assert.equal(f.shown().at(-1), "no");
 });

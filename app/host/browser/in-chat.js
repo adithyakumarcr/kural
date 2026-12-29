@@ -6,6 +6,9 @@ const fs = require("fs"), path = require("path"), W = require("./words"), { tidy
 const canon = (v) => (Array.isArray(v) ? `[${v.map(canon)}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`)}}` : JSON.stringify(v)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const STOP = "The user pressed Stop.", CLOSED = "The user closed the project, and the page went with it. Go on without a page.", USED = "The user has just used the page themselves, so nothing was done. Look at it again with browser_look: it may be different.", STEPS = 60, PICS = 12;
 
+/** An app is a repository or a folder in one ("shop/web"): which repository, the rest, and what he calls it. */
+const repoOf = (a) => a.repo.split("/")[0], underOf = (a) => a.repo.slice(repoOf(a).length + 1), nameOf = (a, r) => [r?.name || repoOf(a), underOf(a)].filter(Boolean).join("/");
+
 class Browse {
   constructor(chat) { this.k = chat; this.yes = []; this.hand = ""; this.item = ""; this.runs = new Set(); this.waits = new Set(); this.holds = new Set(); this.last = null; this.used = false; this.idle = null; this.names = []; }
   get A() { return this.k.ctx.areas.browser; }
@@ -21,10 +24,10 @@ class Browse {
   // ---------- before a call
   /** The app of the project: one that runs, else the first one whose folder he trusts. */
   app() {
-    const k = this.k, repos = k.project?.repos || [], l = (k.ctx.S.apps[k.project?.id] || []).map((a) => ({ a, r: repos.find((r) => r.id === a.repo) })).filter((x) => x.r?.trust === "yes" && !x.r.missing), x = l.find((x) => x.a.state === "run" && x.a.url) || l.find((x) => x.a.state === "start") || l[0];
-    return x ? { id: x.a.id, name: x.r.name || x.r.id, url: x.a.url, state: x.a.state, cmd: x.a.cmd, dir: x.r.dir } : null;
+    const k = this.k, repos = k.project?.repos || [], l = (k.ctx.S.apps[k.project?.id] || []).map((a) => ({ a, r: repos.find((r) => r.id === repoOf(a)) })).filter((x) => x.r?.trust === "yes" && !x.r.missing), x = l.find((x) => x.a.state === "run" && x.a.url) || l.find((x) => x.a.state === "start") || l[0];
+    return x ? { id: x.a.id, name: nameOf(x.a, x.r), url: x.a.url, state: x.a.state, cmd: x.a.cmd, dir: path.join(x.r.dir, underOf(x.a)) } : null;
   }
-  appAt(site) { const k = this.k, a = site && (k.ctx.S.apps[k.project?.id] || []).find((x) => x.url && siteOf(x.url) === site); return a ? { name: k.project.repos.find((r) => r.id === a.repo)?.name || a.repo, url: a.url } : null; }
+  appAt(site) { const k = this.k, a = site && (k.ctx.S.apps[k.project?.id] || []).find((x) => x.url && siteOf(x.url) === site); return a ? { name: nameOf(a, k.project.repos.find((r) => r.id === repoOf(a))), url: a.url } : null; }
   /** What it would touch, and what the rule says. left: he said yes already to leave what was filled in. */
   async look(tool, i, cwd, signal, left) {
     const t = browserTool(tool), at = t === "browser_open" && i.url ? webUrl(i.url) : "", f = await this.call("about", { name: t, input: i, ...(at ? { to: at } : {}), sites: this.sites }, signal); let app = null;

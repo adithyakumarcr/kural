@@ -31,6 +31,7 @@ const RANK = ["claude", "login", "limit", "offline", "slow"], STOPS = new Set(["
 module.exports = (ctx, { release, stopChat }) => {
   const T = process.env, opt = { ...(T.KURAL_TEST_COPY && T.KURAL_TEST_CLAUDE_INSTALL ? { install: ["/bin/sh", ["-c", T.KURAL_TEST_CLAUDE_INSTALL]] } : {}), ...ctx.options.claude }, bin = () => findClaude(opt.bin), env = () => cleanEnv(opt.env), saved = path.join(ctx.data, "claude.json"), acts = {}; let off = false, checking = null, working = false, login = null, tries = 0, limit = null;
   const every = {}, repeat = (k, ms, f) => { clearInterval(every[k]); if (ms) { every[k] = setInterval(f, ms); every[k].unref?.(); } };
+  if (files.readJson(saved, true)?.models) ctx.S.claude.had = true;      // he has worked with it here: a failure of it doesn’t take his new chats to ChatGPT (ui/src/core/ais.js)
   const run = (args, ms = 15000) => { const b = bin(); return b ? runs(b, args, { cwd: os.tmpdir(), env: env(), ms }) : Promise.resolve({ code: 1, out: "", err: "missing" }); };
   /** His own Claude Code, in a test copy: it is neither updated nor signed in or out. */
   const his = () => held(bin(), findClaude(""));
@@ -91,7 +92,7 @@ module.exports = (ctx, { release, stopChat }) => {
     const a = await auth(); if (off) return; if (a?.loggedIn === false) { claude({ version }); out(); return fault("claude", null); }
     const plan = planOf(a);
     if (ctx.S.claude.who && a?.email && a.email !== ctx.S.claude.who) forget();
-    claude({ state: "ok", version, who: a?.email || "", plan, t: "", models: ctx.S.claude.models.length ? ctx.S.claude.models : BASIC }); fault("claude", null); if (a && !poor) fault("login", null); knows();
+    claude({ state: "ok", version, who: a?.email || "", plan, t: "", ...(a?.loggedIn ? { had: true } : {}), models: ctx.S.claude.models.length ? ctx.S.claude.models : BASIC }); fault("claude", null); if (a && !poor) fault("login", null); knows();
     const key = `${version} ${plan} first`, old = files.readJson(saved, true); let l = old?.key === key ? old.models : null; if (!l && (l = await models()) && !off) files.writeJson(saved, { key, models: l }); if (l && !off) claude({ models: l });
   }
 
@@ -168,7 +169,7 @@ module.exports = (ctx, { release, stopChat }) => {
     program: () => bin() || opt.bin || process.env.KURAL_CLAUDE || "claude",
     bin, env: opt.env, blocked, check, failed, again, usage, tooOld, modelsOf, modelFor, signIn: () => { if (!login) signIn().catch((e) => ctx.log(`sign in: ${e.stack}`)); },
     /** Claude Code's own sign-out: his terminal is signed out with it. */
-    async signOut() { if (his()) throw ctx.no("test", HELD); const r = await run(["auth", "logout"], 30000), a = await auth(); if (a?.loggedIn) throw ctx.no("signout", `Claude Code did not sign out. ${(r.err || r.out).trim().split("\n").pop().slice(0, 200)}`.trim()); claude({ who: "", plan: "" }); forget(); out(); },
+    async signOut() { if (his()) throw ctx.no("test", HELD); const r = await run(["auth", "logout"], 30000), a = await auth(); if (a?.loggedIn) throw ctx.no("signout", `Claude Code did not sign out. ${(r.err || r.out).trim().split("\n").pop().slice(0, 200)}`.trim()); fs.rmSync(saved, { force: true }); claude({ who: "", plan: "", had: false }); forget(); out(); },
     /** The week's limit is free again and Kural asks whether to go on. yes(): he does, in all his chats. */
     asks: () => blocked() === "limit" && ctx.S.faults.find((f) => f.id === "limit").button === "Continue", yes() { acts.limit(); },
     /** An answer worked: no limit, nothing slow. */

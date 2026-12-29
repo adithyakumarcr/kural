@@ -48,7 +48,7 @@ export function fileScore(q, path) {
   return i === letters.length ? 50 : 25;
 }
 /** Does this row fit well enough to stand before "Ask Kural"? A file does by a short form of its name too (srv, setjs), as in VS Code. */
-export const fits = (r) => !!r.code || r.points >= (r.kind === "File" ? 50 : 54);
+export const fits = (r) => !!r.code || !!r.far || r.points >= (r.kind === "File" ? 50 : 54);
 /** "preflow.py:12", "preflow.py L12", as Kural writes it -> {q: "preflow.py", line: 12}. "L12-L14" and "12-14" have an end: to */
 export const lineOf = (s) => { const m = String(s).trim().match(/^(.+?)(?::|\s+L)(\d+)(?:-L?(\d+)|:\d+)?$/); return m ? { q: m[1], line: +m[2], ...(+m[3] > +m[2] ? { to: +m[3] } : {}) } : { q: String(s).trim(), line: 0 }; };
 /** Lines as they are written everywhere: "L12", "L12-L14". */

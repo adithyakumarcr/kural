@@ -99,6 +99,19 @@ test("the address of a server", () => {
   assert.equal(localUrl("3000"), "http://localhost:3000/"); assert.equal(localUrl("http://example.com"), ""); assert.equal(localUrl("file:///etc"), "");
 });
 
+test("apps in the folders of a repository that has none at its top", async () => {
+  const { below } = require("../apps"), top = tmp(), r = path.join(top, "shop"), pkg = (dev, more) => JSON.stringify({ scripts: dev ? { dev } : { build: "x" }, ...more });
+  repo(r, { "web/package.json": pkg("node ../server.js"), "api/package.json": pkg("node ../server.js"), "lib/package.json": pkg(""), "report/index.html": "x", "old/package.json": pkg("x"), ".tool/package.json": pkg("x"), "deep/er/package.json": pkg("x"), "desk/package.json": pkg("x", { devDependencies: { electron: "1" } }), "server.js": SERVER, "pnpm-lock.yaml": "", ".gitignore": "/old/\n" });
+  put(r, "node_modules/package.json", pkg("x")); put(top, "far/package.json", pkg("x")); if (!WIN) fs.symlinkSync(path.join(top, "far"), path.join(r, "far"));
+  assert.deepEqual(below(r).map((x) => [x.name, x.found.cmd]), [["api", "pnpm run dev"], ["web", "pnpm run dev"]]); fs.rmSync(path.join(r, "pnpm-lock.yaml"));
+  const t = await start(), { id } = await t.call("project.add", { folders: [r] }), list = () => (t.S.apps[id] || []).map((a) => a.id), app = (a) => t.S.apps[id].find((x) => x.id === a); await until(() => list().length); assert.deepEqual(list(), ["shop/api", "shop/web"]); assert.ok(t.S.apps[id].every((a) => a.state === "off"), "nothing starts by itself");
+  assert.equal((await t.call("app.start", { project: id, app: "shop/web" })).why, "trust"); await t.call("project.trust", { id, yes: true });
+  for (const bad of ["shop/lib", "shop/../far", "shop/far", "shop/web/x", "other/web"]) { assert.equal((await t.call("app.start", { project: id, app: bad })).why, "gone", bad); assert.equal((await t.call("app.set", { project: id, app: bad, set: { cmd: "x" } })).why, "gone", bad); }
+  await t.call("app.set", { project: id, app: "shop/web", set: { cmd: "node ../server.js" } }); assert.ok((await t.call("app.start", { project: id, app: "shop/web" })).ok); await until(() => app("shop/web").state === "run", 20000); assert.equal(await (await fetch(app("shop/web").url)).text(), "hello");      // (its own folder is where it runs)
+  await t.call("app.set", { project: id, app: "shop", set: { cmd: "node server.js" } }); assert.deepEqual(list(), ["shop", "shop/web"], "his own command for all of it, and what still runs"); await t.call("app.stop", { project: id, app: "shop/web" }); assert.deepEqual(list(), ["shop"]);
+  await t.call("app.set", { project: id, app: "shop", set: { cmd: "" } }); assert.deepEqual(list(), ["shop/api", "shop/web"]); assert.equal(app("shop/web").cmd, "node ../server.js"); await t.h.close();
+});
+
 test("an app starts, shows its address, stops with its whole group; a broken one crashes", async () => {
   const top = tmp(), r = path.join(top, "web"), page = path.join(top, "page");
   repo(r, { "package.json": JSON.stringify({ scripts: { dev: "node server.js" } }), "server.js": SERVER }); repo(page, { "index.html": "<h1>One</h1>", ".env": "K=1" });

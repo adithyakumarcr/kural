@@ -26,6 +26,9 @@ export async function giveBack() {
   return true;
 }
 
+/** The chat column is put away: he goes on where he was in the code (a terminal too). Was he in the chat, the keyboard goes into the editor. */
+export const intoCode = async () => { if (!(await giveBack())) window.kural?.frame?.call("code.do", { what: "focus" }); };
+
 /** He closed a menu with a click into the code (or the preview): there he goes on, not in the chat box. */
 export const intoNative = () => !!hand.into && nativeShown();
 

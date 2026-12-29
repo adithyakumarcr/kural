@@ -7,7 +7,7 @@ import tempfile
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "helper"))
-from kural_voice import listener, smaller, tts  # noqa: E402
+from kural_voice import listener, smaller, stt, tts  # noqa: E402
 from kural_voice.supertonic import Unwanted  # noqa: E402
 
 
@@ -141,5 +141,5 @@ print(json.dumps({
     "later": talk([1000, 3000], WORDS, lambda ms: 0.95 if ms > 400 else 0.3),
     "open": talk([1000, 3000], WORDS, lambda ms: 0.6),
     "trails": talk([1000, 3000], [(0, ""), (200, "I want to change the")], lambda ms: 0.95),
-    "model": model(), "openers": openers(),
+    "model": model(), "openers": openers(), "once": {t: stt.once(t) for t in json.loads(sys.argv[1])} if len(sys.argv) > 1 else {},
 }))

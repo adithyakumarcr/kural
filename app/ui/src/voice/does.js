@@ -87,7 +87,8 @@ export const DOES = {
     const c = box(); if (!c) return false; const t = c.draft.text.trim(), all = used(t, withTyped(t, c.draft.chips, S.shortcuts.list)), empty = openPlace(all), file = S.page === "code" && openFileOf(c); if (!t && !all.length) return false;
     if (empty) return { no: `/${empty.t} has a place to fill in first.` }; send(c, t, file ? [...all, file] : all, { by: "voice" });
   },
-  clear() { const c = box(); if (!c) return false; setDraft(c, ""); },
+  /** look: is there anything to clear? */
+  clear({ look } = {}) { const c = box(); if (!c) return false; if (look) return c.draft.text.trim() ? true : { no: "There are no words in the box." }; setDraft(c, ""); },
 };
 const BEHIND = new Set(["list", "act", "stop", "theme", "off", "shut", "clearYes"]);         // what goes on while a dialog lies over the page
 /** -> what it says, or false: that was not possible. */

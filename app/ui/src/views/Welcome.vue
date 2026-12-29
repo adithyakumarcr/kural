@@ -13,7 +13,7 @@ function keyboard() { S.showKeys = true; A.settingsPage("General"); }
 </script>
 <template>
   <section class="pane grow welcome" aria-label="Welcome"><div class="scroll grow"><div class="in">
-    <div class="line"><Line /></div>
+    <div class="line"><Line :c="{ model: A.lastModel() }" /></div>
     <div class="cols">
       <div class="start">
         <header><Mark :size="40" a="var(--text-primary)" b="var(--accent-fill)" /><div><h1>Kural</h1><p class="s3">Kural {{ version }}</p><button v-if="lineOf(S.update).fresh" class="link" @click="A.settingsPage('General')">{{ lineOf(S.update).fresh }}</button></div></header>

@@ -10,6 +10,8 @@ export const nameOf = (model) => groups().flatMap((g) => g.models).find((m) => m
 export const answers = (model) => { const l = groups().find((g) => g.ai === aiOf(model))?.models || []; return l.length && !l.some((m) => m.id === model) ? l[0].id : model || ""; };
 /** The name of the model a chat or an agent works with, also when it is the usual one (no id). */
 export const worksWith = (model) => nameOf(answers(model));
+/** The model of a new chat while he has chosen none himself: "" is Claude’s usual one. Without Claude, and ready for ChatGPT, it is ChatGPT’s. null: it stays as it is (Claude only fails for now, or is being installed). */
+export const usual = () => { const c = S.claude?.state, g = S.ais?.codex; return c === "ok" ? "" : ["missing", "out"].includes(c) && !S.claude.had && g?.state === "ok" && g.models?.length && !(S.faults || []).some((f) => ["claude", "login"].includes(f.id) && f.tone === "grey") ? g.models[0].id : null; };
 /** state.faults that belong to a chat of this AI: what stops the other one isn't its business. */
 export const concerns = (f, ai) => (f.ai ? f.ai === ai : ai === "claude" || !["claude", "login", "limit", "offline", "slow"].includes(f.id));
 for (const id of ["codex", "agy"]) watch(() => S.ais?.[id]?.job?.url, (u) => { if (u && /^https:\/\//.test(u)) web(u); });

@@ -15,6 +15,7 @@ test("a port somebody else has: the reason is there although the app never said 
 test("no app is known: the way to give its command is one click, and every folder has its line there", async () => {
   begin([]); let d = draw(Preview, {}); await nextTick(); d.el.all("button").find((b) => /Add a command/.test(b.textContent)).click(); await nextTick(); assert.equal(S.page, "project"); d.end();
   begin([{ id: "web", repo: "web", cmd: "npm start", url: "http://localhost:5173/", at: "", state: "run", out: [] }]); d = draw(Project, {}); await nextTick(); const f = (n) => d.el.all("input").find((i) => i.getAttribute("aria-label") === n); assert.ok(f("Command that starts notes")); assert.equal(f("Address of web").value ?? "", "", "the address it runs on now is none he gave"); d.end();
+  begin(["web/api", "web/panel"].map((id) => ({ id, repo: id, cmd: "npm run dev", url: "", at: "", state: "off", out: [] }))); d = draw(Project, {}); await nextTick(); for (const n of ["web", "web/api", "web/panel", "notes"]) assert.ok(f(`Command that starts ${n}`), n); d.end();
 });
 test("the width of the right side is there again after the next start; nonsense isn't", async () => {
   const was = globalThis.localStorage, kept = { "kural.rightShare": "37.5" }; Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); } } });

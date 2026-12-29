@@ -51,6 +51,11 @@ module.exports = (can) => {
     if (all) { const n = N.split(all).join(""), l = entries(await can.files(project)).filter((x) => N.split(x.t).join("") === n); if (l.length === 1) return { one: l[0] }; }
     const r = await fits(project, q); if (r.one || r.many) return r; if (README.test(q)) return fits(project, q.replace(README, "readme")); return SORT.test(q) ? fits(project, q.replace(SORT, "")) : r;
   }
+  /** Whisper cut the name off and wrote so: "Open pre-." The files that begin like that, what he had open first. null: none. */
+  const CUT = /[a-z]-[\s.,!?]*$/i;
+  async function begins(project, q) {
+    const n = N.split(q).join(""), recent = can.recent(project), l = n.length < 2 ? [] : entries(await can.files(project)).filter((x) => x.words.join("").startsWith(n)).sort((a, b) => recent.includes(b.path) - recent.includes(a.path)); return l.length ? (l.length === 1 ? { one: l[0] } : { many: l.slice(0, 5) }) : null;
+  }
   async function fits(project, q) {
     const m = /^(.+?) (?:in|from|of) (?:the )?(.+?)(?: folder| repo| repository)?$/.exec(q), all = entries(await can.files(project)), now = can.editor(project)?.path, recent = can.recent(project); let l = all;
     const look = (words, from) => N.rank(words, from).map((x) => ({ ...x, score: x.score + (x.path === now ? 0.02 : recent.includes(x.path) ? 0.04 : 0) + (now && dir(now) === dir(x.path) ? 0.01 : 0) })).sort((a, b) => b.score - a.score);
@@ -84,7 +89,10 @@ module.exports = (can) => {
   }
 
   /** A word or two that fit nothing and were hardly heard: a sound, no sentence. */
-  async function meaning(s, text, sure = true) { const r = await meant(s, text, sure); return r.what === "chat" && !r.t && !sure && C.plain(text).split(" ").length <= 2 ? { what: "none" } : r; }
+  async function meaning(s, text, sure = true) {
+    const l = list, r = await meant(s, text, sure); if (r.what !== "chat" || r.t || sure || C.plain(text).split(" ").length > 2) return r;
+    if (!l) return { what: "none" }; list = l; return { ...l.shown, say: `I heard: “${short(text.replace(/[.,!?\s]+$/, ""), 40)}”. Which one?` };
+  }
   /** Is this for the talker, as far as it can be said without doing anything? Then it may begin to think before he has quite finished. */
   const talks = (at, text) => !ask && !list && !can.cards(at.chat).length && !C.parse(text) && !C.yes(text) && !C.refuses(text) && !C.alone(text) && C.plain(text).split(" ").length > 1;
   async function meant(at, text, sureOf) {
@@ -159,7 +167,7 @@ module.exports = (can) => {
       case "undoAll": return chat ? sure("Undo everything Kural changed in this chat. Shall I?", () => show("key", { name: "undoAll" }, "The files are as before.")) : bad("Open the chat first whose changes you mean.");
       case "clearChats": { const r = await can.page_("key", { name: "clearChats" }), away = () => can.page_("key", { name: "shut" }); if (!r?.ok || r.v?.no) return bad(r?.v?.no || CANT); return sure(`Delete all chats${r.v?.t ? ` of ${r.v.t}` : ""}. Shall I?`, () => show("key", { name: "clearYes" }, "Deleting the chats."), { no: async () => { await away(); return did(NOT); }, late: away }); }
       case "send": { const r = await can.page_("send"); return r?.ok && !r.v?.no ? did("Sent.") : bad(r?.v?.no || r?.v?.t || "The box is empty."); }
-      case "clear": return sure("Clear the message. Shall I?", async () => { await can.page_("clear"); return did("Cleared."); });
+      case "clear": { const r = await can.page_("clear", { look: true }); if (!r?.ok || r.v?.no) return bad(r?.v?.no || CANT); } return sure("Clear the message. Shall I?", async () => { await can.page_("clear"); return did("Cleared."); });
       case "commit": return commit(chat, a.what);
       case "project": { const r = N.choose(N.rank(a.q, can.projects())); return several("", r, (x) => show("project", { id: x.id }, `Opened ${x.t}.`), (x) => x.about || "") || bad(`I found no project called “${short(a.q, 60)}”.`); }
     }
@@ -170,7 +178,7 @@ module.exports = (can) => {
     if (a.do === "folder") { const r = await folder(project, a.q); if (r) return r; const x = await choice({ chat, project }, text, true); return x.what === "chat" ? bad(`I found no folder called “${short(a.q, 60)}”.`) : x; }
     if (a.do === "delete") { const e = !a.q && can.editor(project)?.path, r = a.q ? await filesLike(project, a.q, a.all) : e ? { one: { path: e, t: base(e) } } : null; if (!r) return bad("No file is open in Code."); return several(project, r, (x) => sure(`Move ${x.t}${dir(x.path).includes("/") ? ` in ${dir(x.path)}` : ""} to the bin. Shall I?`, () => nav(project, "command", `voice:delete ${x.path}`, `${x.t} is in the bin.`)), (x) => dir(x.path)) || noFile(a.q); }
     if (a.do === "line") { const e = can.editor(project); if (!e) return bad("No file is open in Code."); const n = await can.lines(project, e.path); if (n && a.line > n) return bad(`This file has ${has(n)}.`); const to = n && a.to > n ? (n > a.line ? n : undefined) : a.to; can.open(project, e.path, a.line, to); return did(`Line ${a.line}${to ? ` to ${to}` : ""}.`); }
-    if (a.do === "open") { const r = await several(project, await filesLike(project, a.q, a.all), openFile(project, a), (x) => dir(x.path)); if (r) return r; const x = await choice({ chat, project }, text, true); return x.what === "chat" && (a.sure || a.line || a.q.split(" ").length <= 2) ? noFile(a.q) : x; }
+    if (a.do === "open") { const r = await several(project, (CUT.test(text) && (await begins(project, a.q))) || (await filesLike(project, a.q, a.all)), openFile(project, a), (x) => dir(x.path)); if (r) return r; const x = await choice({ chat, project }, text, true); return x.what === "chat" && (a.sure || a.line || a.q.split(" ").length <= 2) ? noFile(a.q) : x; }
     if (a.do === "name") { const r = await named(project, a); if (r.what === "did" || r.what === "pick") return r; const x = await choice({ chat, project }, text, true); return x.what === "chat" ? r : x; }
     return null;
   }

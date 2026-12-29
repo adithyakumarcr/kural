@@ -100,7 +100,7 @@ module.exports = (ctx) => {
     wake, names, emit, log: ctx.log, speech: mouth, asks: () => act.asks || /\?\W*$/.test(mouth.words), thinks: () => talker.busy, open(on) { mouth.mic(on); if (on) talker.cut(); }, steer: ({ project }) => hint(near(project)),
     early: (s, t) => (t && act.talks(s, t) ? talker.ahead(s, t) : talker.back()), empty: () => talker.nothing(),
     async finish(s, text, sure, how = 0) {
-      used(); s.said = text; const r = await act.meaning(s, text, sure); if (s.gone) return { what: "none" }; if (r.what === "none") { talker.nothing(); return r; }
+      used(); s.said = text; const r = await act.meaning(s, text, sure); if (s.gone) return { what: "none" }; if (r.what === "none") { talker.nothing(); return s.during ? r : { what: "did", say: `I heard only “${text.replace(/[.,!?\s]+$/, "")}”.` }; }      // (over Kural's voice it is what the loudspeaker left)
       // German comes out as English nonsense, and Whisper knows that it guessed: that goes to no model. Said aloud once a minute, as it may be other people in the room
       if (r.what === "chat" && how < BABBLE && text.split(" ").length > 2) { talker.nothing(); const loud = Date.now() - (s.lost || 0) > 60e3; if (loud) s.lost = Date.now(); return say({ what: loud ? "bad" : "did", say: says.LOST }); }
       if (r.what === "chat" && !r.t) { talker.said(s, text); return { what: "talk" }; }

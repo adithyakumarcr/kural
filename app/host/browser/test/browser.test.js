@@ -102,3 +102,7 @@ test("a secret of the project never goes to a website, neither in an address nor
 test("an agent in Plan, or whose chat went to Plan, presses nothing", async (t) => {
   const m = await browser(t, { agents: true, mode: "plan" }); await m.k.say(`agents: One= ${m.use("browser_open", { url: HERE })} & ${m.use("browser_act", { click: 2 })} & say Done`); assert.ok(m.F.names().includes("open")); assert.ok(!m.F.names().includes("act"));
 });
+test("the app in a folder of a repository: its name, and its own folder is where its command is judged", () => {
+  const { Browse } = require("../in-chat"), path = require("path"), app = { id: "shop/web", repo: "shop/web", cmd: "npm run dev", url: "", state: "off" }, was = [], k = { project: { id: "p", repos: [{ id: "shop", name: "Shop", dir: "/x/shop", trust: "yes" }] }, ctx: { S: { apps: { p: [app] } } }, judge: (...a) => (was.push(a), { allow: false }) };
+  const b = new Browse(k), a = b.app(); assert.equal(a.name, "Shop/web"); assert.equal(a.dir, path.join("/x/shop", "web")); assert.ok(b.start({ app: a }).ask, "his question stays"); assert.deepEqual(was, [["Bash", { command: "npm run dev" }, a.dir]]); k.project.repos[0].trust = "no"; assert.equal(b.app(), null);
+});

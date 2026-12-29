@@ -26,6 +26,11 @@ test("words said in a chat of another project come before Ask Kural", async () =
   S.projects.push({ id: "q", name: "Q", repos: [], folders: [] }); S.chats.c7 = { ...chat, id: "c7", project: "q", title: "Bus" }; answers.said = [{ id: "c7", project: "q", line: "We take the marmalade protocol." }]; sent.length = 0;
   S.quick = {}; await nextTick(); await nextTick(); const i = d.el.all("input")[0]; i.value = "marmalade protocol"; i.fire("input"); await wait(400); hits({ done: true }); await wait(); const t = d.el.textContent; assert.ok(t.indexOf("Bus") >= 0 && t.indexOf("Bus") < t.indexOf("Ask Kural")); delete answers.said; S.quick = null; await nextTick();
 });
+test("words said in a chat of another project stand after what this project has, and Return waits for that", async () => {
+  answers.said = [{ id: "c7", project: "q", line: "Then commit the plasma part." }]; sent.length = 0; await typed("plasma"); await wait(80); assert.ok(S.quick, "the text in files isn't there yet"); assert.notEqual(S.chatId, "c7");
+  hits({ hits: [{ path: "src/seam.py", line: 3, col: 1, len: 6, text: "plasma = 1" }] }); await wait(); assert.equal(S.quick, null); assert.notEqual(S.chatId, "c7", "not into the other project"); assert.ok(!at("search.ask"));
+  S.quick = {}; await nextTick(); await nextTick(); const i = d.el.all("input")[0]; i.value = "commit"; i.fire("input"); await wait(80); hits({ done: true }); await wait(); const t = d.el.textContent; assert.ok(t.indexOf("Review changes") >= 0 && t.indexOf("Review changes") < t.indexOf("Bus"), "a command comes first"); delete answers.said; S.quick = null; await nextTick();
+});
 test("clone leads to the box for an address, not to the box for a folder", async () => {
   answers = {}; await typed("clone"); await wait(80); hits({ done: true }); await wait(); assert.equal(S.dialog?.name, "clone"); S.dialog = null; S.quick = null; await nextTick();
 });

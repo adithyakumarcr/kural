@@ -46,7 +46,7 @@ const ALL = /^(touch|mkdir|rmdir|rm|unlink|shred|truncate|tee|mv|ln|mkfifo|mknod
 const WRITES = /\bopen\s*\([^)]*,\s*(?:mode\s*=\s*)?["'][rb]*[wax+]|write_text|write_bytes|writeFile|appendFile|createWriteStream|\brename|\breplace\s*\(\s*["'][~/.]|copy\w*\s*\(|\bmove\s*\(|shutil|[sS]ymlink|\bunlink|\bremove\s*\(|rmtree|\brm(?:dir)?(?:Sync)?\s*\(|mkdir|makedirs|truncate|\btouch\s*\(|\bFile\.\w*(?:write|delete|rename)|>\s*["']?(?:\/|~|\.\.)/, DEV = /^(?:\/|[a-z]:\\)dev[\\/](null|stdout|stderr|stdin|tty|zero|fd[\\/]\d+)$/i;
 /** The words of this command that say where it writes. */
 function targets(p, w) {
-  const l = w.slice(1), args = l.filter((x, i) => !opt(x.t) || l.slice(0, i).some((y) => y.t === "--")), out = [], after = (re) => l.forEach((x, i) => { if (re.test(x.t) && l[i + 1]) out.push(l[i + 1]); }), cut = (x, n) => ({ ...x, t: x.t.slice(n), at: (x.at || []).map((a) => a - n) });
+  const l = w.slice(1), end = l.findIndex((x) => x.t === "--"), args = l.filter((x, i) => !opt(x.t) || (end >= 0 && i > end)), out = [], after = (re) => l.forEach((x, i) => { if (re.test(x.t) && l[i + 1]) out.push(l[i + 1]); }), cut = (x, n) => ({ ...x, t: x.t.slice(n), at: (x.at || []).map((a) => a - n) });
   if (ALL.test(p)) out.push(...args); else if (MODE.test(p)) out.push(...args.slice(1)); else if (LAST.test(p)) { const x = args.at(-1); if (args.length > 1 && x && !/^[^/]*:/.test(x.t)) out.push(x); after(/^-t$/); }
   else if ((p === "sed" || p === "perl") && l.some((x) => /^-\w*i|^--in-place/.test(x.t))) out.push(...(l.some((x) => /^-\w*e$|^-f$/.test(x.t)) ? args : args.slice(1)));
   else if (p === "dd") out.push(...l.filter((x) => /^of=/.test(x.t)).map((x) => cut(x, 3))); else if (/^(bsd|g)?tar$/.test(p)) { after(/^(-C|--directory)$/); if (l.some((x, i) => (i === 0 || /^-[^-]/.test(x.t)) && /^-?\w*c\w*f$/.test(x.t))) { const i = l.findIndex((x) => /^-?\w*c\w*f$/.test(x.t)); if (l[i + 1]) out.push(l[i + 1]); } } else if (p === "unzip") after(/^-d$/);
@@ -90,8 +90,10 @@ function privateNames(cmd, cwd) {
     const folder = privateFolder(f); if (folder) out.set(f, { folder, path: f });
   };
   const g = starts(cmd, cwd); for (const { w, at, cmd: c, bad, code } of g) {
-    if (bad || code !== undefined) continue; if (at !== null && w.length && base(w[0].t) !== "cd") look(at);
-    for (const v of [...w.slice(1), ...(c?.redir || []).map((r) => r.to)]) for (const s of g.fill(v, at).l.flatMap(parts)) if (s && !opt(s) && s.length < 4000 && !/:\/\//.test(s) && (at !== null || path.isAbsolute(expand(s)))) look(follow(at || "/", expand(s)));
+    if (bad || code !== undefined) continue; const p = w.length ? base(w[0].t) : ""; if (at !== null && w.length && p !== "cd") look(at);
+    // (echo "../x" opens nothing, a cd goes by the text, and "/my/project:/work" is a folder and its place in a container)
+    const words = /^(echo|printf)$/.test(p) ? w.slice(1).filter((x) => WILD.test(x.t)) : w.slice(1), to = p === "cd" && !w.some((x) => /^-\w*P/.test(x.t)) ? path.resolve : follow;
+    for (const v of [...words, ...(c?.redir || []).map((r) => r.to)]) for (const s of g.fill(v, at).l.flatMap(parts)) if (s && !opt(s) && s.length < 4000 && !/:\/\/|^..+:[\\/]/.test(s) && (at !== null || path.isAbsolute(expand(s)))) look(to(at || "/", expand(s)));
   }
   return [...out.values()];
 }
