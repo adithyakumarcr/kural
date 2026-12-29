@@ -20,8 +20,8 @@ test("a sign for each folder, in Git's colour; the menu's choice goes to the hos
   access.messages.access({ folders: [{ dir: "/p/api", access: "edit", trusted: true }, { dir: "/p/web", access: "context", trusted: false }, { dir: "/p/doc", access: "ask", trusted: true }] });
   await new Promise((r) => setTimeout(r, 20));
   const of = (p) => provider.provideFileDecoration(vscode.Uri.file(p));
-  assert.deepEqual([of("/p/api").badge.id, of("/p/api").tooltip, of("/p/api").color.id], ["edit", "Can edit", "gitDecoration.modifiedResourceForeground"]);
-  assert.deepEqual([of("/p/web").badge.id, of("/p/web").tooltip, of("/p/web").color.id], ["eye", "Not trusted, Kural only reads it", "gitDecoration.untrackedResourceForeground"]);
+  assert.deepEqual([of("/p/api").badge.id, of("/p/api").tooltip, of("/p/api").color.id], ["edit", "Can edit, has changes", "gitDecoration.modifiedResourceForeground"]);
+  assert.deepEqual([of("/p/web").badge.id, of("/p/web").tooltip, of("/p/web").color.id], ["eye", "Not trusted: Kural only reads it, has changes", "gitDecoration.untrackedResourceForeground"]);
   assert.deepEqual([of("/p/doc").badge.id, of("/p/doc").badge.color.id, of("/p/doc").color], ["question", "descriptionForeground", undefined]);
   assert.equal(of("/p/api/a.js"), undefined);
   assert.deepEqual(context["kuralBridge.can.context"], [at("/p/web")]);

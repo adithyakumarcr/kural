@@ -32,9 +32,11 @@ function inside() {
     }
     const w = getComputedStyle(e), l = getComputedStyle(a); return { id: e.id, end: n(b.left + row - r.right), w: n(r.width), bg: clear(w.backgroundColor), t: e.getAttribute("aria-label") || "", on: e.classList.contains("has-command"), a: [n(q.left - r.left), n(q.width)], font: l.fontFamily, p };
   }
+  // before its theme is read VS Code wears a bare "vs-dark": its bar is bright blue then, and that is nothing to tell the page (a theme's class ends with its file)
+  const worn = () => /-(json|jsonc|tmtheme)(\s|$)/i.test(bar.closest(".monaco-workbench")?.className || "");
   function see() {
-    due = 0; last = performance.now(); if (!bar?.isConnected) return; say(); const c = getComputedStyle(bar), b = bar.getBoundingClientRect();
-    const v = { h: n(b.height), bg: c.backgroundColor, fg: c.color, line: bar.classList.contains("status-border-top") ? getComputedStyle(bar, "::after").backgroundColor : "", hov: getComputedStyle(bar.closest(".monaco-workbench")).getPropertyValue("--vscode-statusBarItem-hoverBackground").trim(), row, items: row && b.height ? items().map((e) => item(e, b)).filter(Boolean) : [] };
+    due = 0; last = performance.now(); if (!bar?.isConnected || !worn()) return; say(); const c = getComputedStyle(bar), b = bar.getBoundingClientRect();
+    const v = { h: n(b.height), bg: bar.style.backgroundColor || c.backgroundColor /* where it fades to, not a colour on the way */, fg: c.color, line: bar.classList.contains("status-border-top") ? getComputedStyle(bar, "::after").backgroundColor : "", hov: getComputedStyle(bar.closest(".monaco-workbench")).getPropertyValue("--vscode-statusBarItem-hoverBackground").trim(), row, items: row && b.height ? items().map((e) => item(e, b)).filter(Boolean) : [] };
     Object.assign(edge.style, { left: `${b.right}px`, top: `${b.top}px`, height: `${b.height}px`, background: v.bg, boxShadow: v.line ? `inset 0 1px ${v.line}` : "none" });
     now = JSON.stringify(v); if (now !== told && wait) { const f = wait; wait = null; told = now; f(now); }
   }

@@ -24,16 +24,22 @@ test("Ctrl+K and Tab: answered through the bridge, secret files and context fold
   for (const x of asked().filter((x) => x.start)) {
     assert.ok(x.args.includes("--safe-mode")); assert.equal(x.args[x.args.indexOf("--tools") + 1], ""); assert.equal(x.cwd, path.join(data, "quick", "empty")); assert.ok(!x.args.includes("--permission-mode"));
   }
+  for (const [id, bin, t] of [["login", "x", /Sign in to Claude/], ["claude", "", /needs Claude Code/], ["limit", "x", /Limit reached/]]) {
+    h.ctx.areas.claude = { account: { bin: () => bin, blocked: () => id } }; h.ctx.S.faults = [{ id: "limit", t: "Limit reached." }]; assert.match((await ask("ai.edit", edit)).t, t, "the box says why");
+  }
+  delete h.ctx.areas.claude; h.ctx.S.faults = [];
   assert.deepEqual(asked().filter((x) => x.ask).map((x) => x.model), ["haiku", "sonnet", "haiku"]);
   const count = asked().filter((x) => x.ask).length;
   for (const bad of [`${r}/.env`, "other/a.py", `${r}/../x`]) assert.equal((await ask("ai.tab", { path: bad, before: "K=", after: "" })).ok, false, bad);
   h.handlers["prefs.set"]({ set: { tab: false } }); assert.match((await ask("ai.tab", { path: `${r}/a.py`, before: "x", after: "" })).t, /off/); h.handlers["prefs.set"]({ set: { tab: true } });
   await h.handlers["project.set"]({ id, set: { repos: [{ id: r, access: "context" }] } });
-  assert.match((await ask("ai.edit", edit)).t, /context only/);
+  { const r = await ask("ai.edit", edit); assert.match(r.t, /context only/); assert.equal(r.never, true, "Try again would say the same"); }
   assert.equal(asked().filter((x) => x.ask).length, count, "nothing refused reached claude");
   assert.equal((await ask("ai.edit", { ...edit, say: true })).ok, true);
   await h.handlers["project.set"]({ id, set: { repos: [{ id: r, access: "edit" }] } });
   assert.match((await ask("ai.edit", { ...edit, words: "NOT LOGGED" })).t, /Sign in/);
+  // no internet: said after some seconds, not after the ten tries of Claude Code
+  assert.match((await ask("ai.edit", { ...edit, words: "AWAY" })).t, /can’t be reached/); assert.match((await ask("ai.edit", { ...edit, say: true, words: "CROWD" })).t, /too busy/); assert.deepEqual((await ask("ai.edit", { ...edit, words: "BLINK" })).v, { text: "    return 2" });
   // cancelled: no answer comes, and the process is free for the next
   send("ai.edit", { a: 500, ...edit, words: "SLOW" }); await until(() => asked().some((x) => x.ask?.includes("SLOW"))); send("ai.stop", { a: 500 });
   assert.equal((await ask("ai.edit", edit)).ok, true); assert.ok(!got.some((m) => m.args.a === 500));
@@ -59,10 +65,29 @@ test("the host as main.js starts it: Ctrl+K and Tab find claude, and a claude th
   await until(() => /quick: claude ended.*broken on purpose/s.test(fs.readFileSync(path.join(data, "host.log"), "utf8")));
 });
 
+test("Ctrl+K in German on an English file: the words in the code stay English", () => {
+  assert.match(require("../prompts").EDIT_SYSTEM, /stay in the language the file has, also when the instruction is in another one/);      // Claude wrote a German error message into it
+});
 test("lines around the region that the reply repeats are taken off", () => {
   const { trimEcho } = require("../prompts"), before = 'def gaps(p):\n    """Nothing seen."""', after = "\nprint(gaps([]))";
   assert.equal(trimEcho('def gaps(p):\n    """Nothing seen."""\n    return 2', "    return 1", before, after), "    return 2");
   assert.equal(trimEcho("    return 2\n\nprint(gaps([]))", "    return 1", before, after), "    return 2");
   assert.equal(trimEcho("    return 2", "    return 1", before, after), "    return 2");
   assert.equal(trimEcho("    }\n    x()", "    y()", "if (a) {\n    }", ""), "    }\n    x()");      // too little to be sure
+});
+
+test("the one who talks with him: streamed as it is written, light and without tools, and taken back at once", async () => {
+  const data = tmp(), log = path.join(tmp(), "log"), was = process.env.FAKE_QUICK_LOG; process.env.FAKE_QUICK_LOG = log; const h = await createHost({ data, areas: ["quick"], options: { claude: { bin: require.resolve("./fake-claude.js") } } }), Q = h.ctx.areas.quick;
+  try {
+    const got = [], o = (stop) => ({ signal: stop.signal, more: (t) => got.push(t), thinks() {} }); assert.deepEqual(await Q.talk("What is it?", "You talk.", o(new AbortController())), { text: "It returns two." }); assert.deepEqual(got, ["It returns two."]);
+    const s = new AbortController(), t = Date.now(), slow = Q.talk("SLOW", "You talk.", o(s)); setTimeout(() => s.abort(), 30); assert.deepEqual(await slow, { cancelled: true }); assert.ok(Date.now() - t < 2000); assert.equal((await Q.talk("NOT LOGGED", "You talk.", o(new AbortController()))).error, "login");
+    for (const [q, error] of [["AWAY", "offline"], ["CROWD", "busy"], ["BLINK", undefined]]) assert.equal((await Q.talk(q, "You talk.", o(new AbortController()))).error, error, q);      // said at once, not after 25 s
+    const first = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((x) => x.start), start = first.args, arg = (n) => start[start.indexOf(n) + 1]; assert.equal(first.title, "1", "no two more requests for a title with every question"); assert.equal(arg("--model"), "haiku"); assert.equal(arg("--effort"), "low"); assert.equal(arg("--tools"), ""); assert.ok(start.includes("--safe-mode"));
+  } finally { process.env.FAKE_QUICK_LOG = was; await h.close(); }
+});
+
+test("why there is no answer: the last words of Claude Code name the reason, else the plain sentence", () => {
+  const { why } = require(".."), raw = (t) => why({ error: "claude", raw: t });
+  assert.match(raw("API Error: Unable to connect to API (ENOTFOUND)"), /Is the internet there/); assert.match(raw("Invalid API key · Please run /login"), /Sign in/); assert.match(raw("API Error: 529 Overloaded"), /too busy/);
+  assert.match(raw("Something broke"), /can’t answer just now/); assert.match(raw(undefined), /can’t answer just now/); assert.match(why({ error: "slow" }), /too long/); assert.match(why({ error: "missing" }), /isn’t installed/);
 });

@@ -1,0 +1,26 @@
+# GitHub often has no Mac free, and then ends the job by itself ("not acquired by Runner"). This waits for the run of build-2.yml of the same
+# commit and starts only such jobs again, with a pause, for up to five and a half hours. A job that really failed is never started again.
+name: Try again when no Mac was free
+
+on:
+  push:
+    branches: ["release-2.*"]
+
+permissions:
+  contents: read
+  actions: write      # start the failed jobs of a run again; nothing else needs it
+  checks: read        # why a job ended
+
+concurrency:
+  group: again-2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  again:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: node scripts/again-built.js
+        env: { GITHUB_TOKEN: "${{ github.token }}" }

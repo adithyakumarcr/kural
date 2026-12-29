@@ -35,7 +35,7 @@ module.exports = (context, send, changed) => {
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor(() => { moved = Date.now(); where(); }), vscode.window.onDidChangeTextEditorSelection((e) => { if (e.textEditor === vscode.window.activeTextEditor) { moved = Date.now(); where(); } }),
     vscode.workspace.onDidChangeTextDocument((e) => { if (e.document.uri.scheme === "file") dirty(); }), vscode.workspace.onDidCloseTextDocument(() => dirty()),
-    vscode.workspace.onDidSaveTextDocument((d) => { const path = pathOf(d.uri); if (path) send("saved", { path }); dirty(); }),
+    vscode.workspace.onDidSaveTextDocument((d) => { const path = pathOf(d.uri); if (path) send("saved", { path, ...files.tidied(d) }); dirty(); }),
     { dispose() { clearTimeout(dirtyTimer); clearTimeout(editorTimer); } },
   );
 
@@ -46,6 +46,7 @@ module.exports = (context, send, changed) => {
       if (path === "kural:settings") return void (await vscode.commands.executeCommand("workbench.action.openSettings", ...(words ? [words] : [])));
       if (path === "kural:commands") return void (await vscode.commands.executeCommand("workbench.action.quickOpen", `>${words || ""}`));
       const uri = path === "kural:log" ? vscode.Uri.file(nodePath.join(nodePath.dirname(infoFile(context.globalStorageUri.fsPath)), "host.log")) : nodePath.isAbsolute(path) ? vscode.Uri.file(path) : uriOf(path); if (!uri) return;      // (whole: a file beside the repos, the host checked it)
+      if (!line && (await vscode.workspace.fs.stat(uri).then((s) => s.type & 2, () => 0))) return void (await vscode.commands.executeCommand("revealInExplorer", uri));      // a folder is shown in the Explorer
       await vscode.commands.executeCommand("vscode.open", uri, { preview: false, ...(line ? { selection: len ? new vscode.Range(line - 1, col, line - 1, col + len) : range(line, to) } : {}) });
     },
     async diff({ path, before, title }) {

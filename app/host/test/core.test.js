@@ -27,6 +27,12 @@ test("a chat that is newer than the list (the host was killed) is read from its 
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
+test("chats newer than the list are only read at a start: written then, they were newer again and every start read and wrote them all", async () => {
+  const data = dir(), make = () => createHost({ data, log() {}, options: { claude: { bin: process.execPath, args: ["-e", "0"] } } }), at = (id) => fs.readFileSync(path.join(data, "chats", id, "events.jsonl"), "utf8"); let h = await make(); const ids = [1, 2, 3].map((n) => h.ctx.chats.create({ title: `Chat ${n}` }).id); await h.close();
+  const was = ids.map(at); fs.rmSync(path.join(data, "chats.json")); fs.rmSync(path.join(data, "chats.json.old"), { force: true });
+  h = await make(); await new Promise((r) => setTimeout(r, 600)); assert.deepEqual(ids.map((id) => h.ctx.S.chats[id].title), ["Chat 1", "Chat 2", "Chat 3"]); await h.close(); assert.deepEqual(ids.map(at), was); away(data);
+});
+
 test("a lock left by a power cut holds nobody up, also when somebody else has the number now", { skip: process.platform !== "linux" }, async () => {
   const { lock } = require("../core/files"), f = path.join(dir(), "host.lock"), boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
   for (const old of ["1", "1 another-start 5", `1 ${boot} 999999999`, `${process.ppid}`, "", "rubbish"]) { fs.writeFileSync(f, old); const go = lock(f); go(); assert.equal(fs.existsSync(f), false, old); }
@@ -142,4 +148,12 @@ test("only the line that says what a chat is can't be read, and the list knows i
 });
 test("a small file that can't be opened now counts as not there and stays where it is: it doesn't keep Kural from starting", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
   const files = require("../core/files"), f = path.join(dir(), "usage.json"); files.writeJson(f, { a: 1 }); fs.chmodSync(f, 0); assert.throws(() => files.readJson(f), { code: "EACCES" }); assert.equal(files.readJson(f, true), null); fs.chmodSync(f, 0o600); assert.deepEqual(files.readJson(f, true), { a: 1 });
+});
+
+test("a hundred chats that write at once take turns at the disk; what counts is written at once, and nothing is lost", async () => {
+  const data = dir(), h = await createHost({ data, areas: [], log() {} }), { chats } = h.ctx, l = Array.from({ length: 100 }, () => { const c = chats.create({ title: "Agent", status: "run", parent: "c-lead" }); return [c.id, chats.add(c, { k: "ans", t: "", live: true })]; }), real = fs.writeFileSync; let n = 0;
+  fs.writeFileSync = (f, ...a) => { if (typeof f === "number") n++; return real(f, ...a); };
+  try { for (let i = 0; i < 20; i++) { for (const [c, a] of l) { chats.ev(c, { k: "text", id: a, add: `${i} ` }); chats.set(c, { sub: `Writes ${i}` }); chats.ev(c, { k: "set", id: chats.add(c, { k: "ans", t: "A step", live: true }), set: { live: false } }); } await new Promise((r) => setTimeout(r, 50)); } } finally { fs.writeFileSync = real; }
+  assert.ok(n < 120, `${n} writes in a second`); const [c] = l[50], file = path.join(data, "chats", c, "events.jsonl"); chats.add(c, { k: "me", t: "Mine" }); assert.match(fs.readFileSync(file, "utf8"), /19 .*Mine/s);
+  const was = l.map(([id]) => structuredClone(chats.get(id))); await h.close(); const again = await createHost({ data, areas: [], log() {} }); assert.deepEqual(l.map(([id]) => again.ctx.chats.get(id)), was); await again.close();
 });

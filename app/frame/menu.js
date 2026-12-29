@@ -4,7 +4,7 @@
 //   theirs   the menu VS Code just made, or null
 //   code     a workbench is in front
 //   does     what a click does: does("chat") is the same as the key (core/keys.js run())
-const SEP = { type: "separator" };
+const SEP = { type: "separator" }, { BOARD } = require("../protocol/messages.mjs");
 
 /** What is in it, as plain objects. app: its name. their: VS Code's Preferences, when Code is in front */
 function parts({ app, does, quit, their }) {
@@ -14,7 +14,7 @@ function parts({ app, does, quit, their }) {
       { label: `Hide ${app}`, role: "hide" }, { label: "Hide others", role: "hideOthers" }, { label: "Show all", role: "unhide" }, SEP, { label: `Quit ${app}`, accelerator: "Cmd+Q", click: () => quit() }] },      // no role: that would end Kural past its questions when a page hangs
     file: [it("New chat", "new", "Cmd+Alt+N"), it("New project...", "project"), it("Add folder to project...", "folders"), it("Close project", "close", "Cmd+Shift+W")],
     edit: [["Undo", "undo"], ["Redo", "redo"], 0, ["Cut", "cut"], ["Copy", "copy"], ["Paste", "paste"], ["Paste and match style", "pasteAndMatchStyle"], ["Select all", "selectAll"]].map((x) => (x ? { label: x[0], role: x[1] } : SEP)),
-    places: [it("Chat", "chat", "Cmd+1"), it("Code", "code", "Cmd+2"), it("Board", "board", "Cmd+3")],
+    places: [it("Chat", "chat", "Cmd+1"), it("Code", "code", "Cmd+2"), ...(BOARD ? [it("Board", "board", "Cmd+3")] : [])],
     view: [it("Search", "search", "Cmd+P"), SEP, it("Zoom in", "zoomIn", "Cmd+="), it("Zoom out", "zoomOut", "Cmd+-"), it("Normal size", "zoomReset", "Cmd+0"), SEP, { label: "Full screen", role: "togglefullscreen" }],
     window: { label: "Window", role: "window", submenu: [{ label: "Minimise", role: "minimize" }, { label: "Zoom", role: "zoom" }, SEP, { label: "Bring all to front", role: "front" }] },
     help: { label: "Help", role: "help", submenu: [it("Welcome", "welcome"), it("Keyboard shortcuts", "shortcuts")] },

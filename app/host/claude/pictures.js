@@ -34,7 +34,7 @@ module.exports = (ctx, chat, get = (u) => fetchFar(u)) => {
     const x = id ? chat(id) : null, pr = x ? x.project : ctx.S.projects.find((p) => p.id === project); if (!pr) throw none();
     const repos = pr.repos.filter((r) => !r.missing), dirs = repos.map((r) => r.dir), chips = x ? x.c.items.flatMap((i) => i.chips || []).filter((c) => c.k !== "open") : [];
     const abs = (p) => { const [a, ...rest] = p.split("/"), r = pr.repos.find((y) => y.id === a || y.name === a); return r && rest.length ? path.join(r.dir, ...rest) : ""; };
-    const own = x ? [ctx.areas.ai?.dir(id), x.p?.o.tmp].filter(Boolean) : [], folder = x ? x.folder : "", given = chips.map((c) => c.path || c.data?.path).filter(Boolean).map((p) => (path.isAbsolute(p) ? p : abs(p))).filter(Boolean);
+    const own = x ? [ctx.areas.ai?.dir(id), ctx.data && path.join(ctx.data, "chats", id, "page") /* of the pages it used */, x.p?.o.tmp].filter(Boolean) : [], folder = x ? x.folder : "", given = chips.map((c) => c.path || c.data?.path).filter(Boolean).map((p) => (path.isAbsolute(p) ? p : abs(p))).filter(Boolean);
     return { abs, dirs, chips, given, bases: [...dirs, folder, ...own].filter(Boolean), roots: [...dirs, folder, ...own, ...given].filter(Boolean) };
   }
   /** The file the AI meant: as written, or with %20 read as a space; whole, or from a repository or the project's folder. */

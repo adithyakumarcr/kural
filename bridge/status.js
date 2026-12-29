@@ -32,7 +32,9 @@ module.exports = (context, send = () => {}) => {
       if (lang) list.push({ t: `Off for ${named(lang)}`, on: here, set: { off: false, languages: [...new Set([...s.languages, lang])] } });
       if (host.local && host.local !== "ready") list.push({ t: "Get the faster model…", by: "offer" });
       // the menu comes at the sparkle he clicked (its id in VS Code: extension and item)
-      const n = await ui.menu("Tab completion", list, `${context.extension?.id || "kural.kural-bridge"}.kural.tab`); if (n === undefined) return;
+      const n = await ui.menu("Tab completion", list, `${context.extension?.id || "kural.kural-bridge"}.kural.tab`);
+      if (vscode.window.activeTextEditor) await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");      // his click left the keyboard on the sparkle: he writes on in the code
+      if (n === undefined) return;
       const { by, set } = list[n];
       if (set) await context.globalState.update(KEY, { ...s, ...set });
       if (by) send("tab.way", { by });

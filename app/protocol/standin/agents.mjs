@@ -1,11 +1,11 @@
-// Agents for the pretended host: "do it with 3 agents", or a message sent with Split. The words of the message choose what goes wrong:
-// "ask": the second one asks for a command. "fail": the last one fails. "8 agents": how many. "slow": they take long.
+// Agents for the pretended host: "do it with 3 agents". The words of the message choose what goes wrong:
+// "ask": the second one asks for a command. "fail": the last one fails. "100 agents": how many. "slow": they take long.
 const NAMES = ["Panel texts", "Glossary", "Error messages of the operator panel and the API", "Docs", "Tests", "Settings page", "Status bar", "Release notes"], DOES = ["Reading settings.js", "Reading Settings.vue", "Changing texts.json", "Running npm test in cell-api", "Reading a file with a very long name that does not fit in here because it is long.vue", "Thinking"];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), busy = (x) => /^(run|ask|wait)$/.test(x.state);
 export function agents({ ev, add, make, meta, C, asks, speed }) {
   const teams = {};      // chat -> {c, item, list, live: {agent chat: token}, over}
-  const say = (c, set) => ev(c, { k: "chat", set }), card = (T, set = {}) => ev(T.c, { k: "set", id: T.item, set: { list: structuredClone(T.list), ...set } }), z = (ms) => wait(ms / speed);
-  function row(T, x, set) { if (x.t0 && set.state && set.state !== "run") { x.ms += Date.now() - x.t0; x.t0 = 0; } Object.assign(x, set); if (set.state === "run") x.t0 = Date.now(); card(T); }
+  const say = (c, set) => ev(c, { k: "chat", set }), card = (T, set = {}) => ev(T.c, { k: "set", id: T.item, set }), z = (ms) => wait(ms / speed);
+  function row(T, x, set) { if (x.t0 && set.state && set.state !== "run") { x.ms += Date.now() - x.t0; x.t0 = 0; } Object.assign(x, set); if (set.state === "run") x.t0 = Date.now(); if (set.state === "ok") x.tok = 12000 + T.list.indexOf(x) * 700; ev(T.c, { k: "rows", id: T.item, set: [[x.chat, { ...x }]] }); }
   async function one(T, x, i) {
     const my = (T.live[x.chat] = {}), a = C(x.chat), on = () => T.live[x.chat] === my;
     row(T, x, { state: "run", now: "Starting" }); say(a, { status: "run", t0: Date.now(), sub: "Working", sign: "", cut: false });
@@ -28,10 +28,10 @@ export function agents({ ev, add, make, meta, C, asks, speed }) {
   }
   return {
     async start(c, text) {
-      const n = Math.min(8, +(/(\d) agents/.exec(text)?.[1] || 3)); say(c, { status: "run", t0: Date.now(), sub: "Thinking", sign: "", title: c.title === "New chat" ? "Translate the panel" : c.title }); await z(400); add(c, { k: "step", t: "Read 2 files", now: "Reading settings.js", f: [] }); add(c, { k: "ans", t: "I split this into parts that don’t wait for each other." }); await z(300);
-      const list = NAMES.slice(0, n).map((t) => { const a = make({ project: c.project, title: t, parent: c.id, model: "haiku", at: Date.now() }); meta(a); add(a, { k: "me", by: "lead", t: `Work on ${t}. Count 1, 2, 3 and write one word a second.`, chips: [] }); return { chat: a.id, t, model: "haiku", state: "wait", now: "", ms: 0, t0: 0 }; });
+      const n = +(/(\d+) agents/.exec(text)?.[1] || 3); say(c, { status: "run", t0: Date.now(), sub: "Thinking", sign: "", title: c.title === "New chat" ? "Translate the panel" : c.title }); await z(400); add(c, { k: "step", t: "Read 2 files", now: "Reading settings.js", f: [] }); add(c, { k: "ans", t: "I split this into parts that don’t wait for each other." }); await z(300);
+      const list = Array.from({ length: n }, (_, i) => NAMES[i] || `${NAMES[i % NAMES.length]} ${Math.floor(i / NAMES.length) + 1}`).map((t) => { const a = make({ project: c.project, title: t, parent: c.id, model: "haiku", at: Date.now() }); meta(a); add(a, { k: "me", by: "lead", t: `Work on ${t}. Count 1, 2, 3 and write one word a second.`, chips: [] }); return { chat: a.id, t, model: "haiku", state: "wait", now: "", ms: 0, t0: 0 }; });
       const T = (teams[c.id] = { c, list, live: {}, t0: Date.now(), ms: 0, ask: /\bask/.test(text), fail: /\bfail/.test(text), slow: /\bslow/.test(text) }); T.item = add(c, { k: "agents", state: "run", t0: T.t0, ms: 0, list: structuredClone(list) }); say(c, { sub: `${n} agents work` });
-      list.slice(0, 4).forEach((x, i) => one(T, x, i)); for (let i = 4; i < n; i++) { while (!T.over && list.filter((x) => /^(run|ask)$/.test(x.state)).length > 3) await z(200); if (T.over || list[i].state !== "wait") continue; one(T, list[i], i); }
+      for (const [i, x] of list.entries()) { if (T.over) return; if (x.state === "wait") one(T, x, i); if (n > 8) await z(40); }
     },
     stop(chat, agent) {
       const T = teams[chat]; if (!T || T.over) return; T.quiet = !agent; const mine = (x) => (!agent || x.chat === agent) && busy(x);

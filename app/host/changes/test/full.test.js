@@ -39,3 +39,8 @@ test("the branch Kural made is the first chat's, also when its line had no room:
     await w.edit(c, { "api/a.js": (t) => t + "more\n" }, "t2"); await w.C.turnEnd({ chat: c, turn: "t2" }); await w.edit(d, { "api/b.js": T("bb") }, "t3"); await w.C.turnEnd({ chat: d, turn: "t3" }); assert.notEqual((await w.H["commit.plan"]({ id: d })).branch, w.S.chats[c].branch, `write ${n}, ${at}`); await w.close();
   }
 });
+test("a commit on a full disk says that the disk is full, and goes with Try again", async () => {
+  const w = await start({ api: { "a.js": T("one", "two") } }), c = w.chat("Change the word"), copy = fs.copyFileSync; await w.edit(c, { "api/a.js": T("one", "TWO") }); await w.C.turnEnd({ chat: c, turn: "t1" }); const p = await w.H["commit.plan"]({ id: c }), row = () => w.h.ctx.chats.get(c).items.findLast((i) => i.k === "prs").list[0];
+  fs.copyFileSync = () => { throw Object.assign(new Error("ENOSPC: no space left on device, copyfile"), { code: "ENOSPC" }); }; let item; try { ({ item } = await w.H["commit.run"]({ id: c, branch: p.branch, what: "commit", msgs: { api: "Change" }, repos: ["api"] })); } finally { fs.copyFileSync = copy; }
+  assert.deepEqual([row().state, row().text], ["refused", "not committed, the disk is full"]); await w.H["commit.again"]({ id: c, item, repo: "api" }); assert.equal(row().state, "committed"); await w.close();
+});

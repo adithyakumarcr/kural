@@ -27,6 +27,7 @@ async function turn(text) {
   const request = /<request>\n([\s\S]*?)\n<\/request>/.exec(text)?.[1];
   if (request === undefined) return done(`<prompt>${asked}, as you said: ${(/- .*\? (.*)/.exec(text) || [])[1]}</prompt>`);
   asked = request; await wait();
+  if (DIR && fs.existsSync(path.join(DIR, "offline"))) return done("API Error: Unable to connect to API (ENOTFOUND)", { is_error: true });
   if (/\bfail\b/.test(request)) return done("boom", { subtype: "error_during_execution", is_error: true });
   if (/\bslow\b/.test(request)) { await look("list_files", {}); return; }
   if (/\bclear\b/.test(request)) return done("<clear/>");

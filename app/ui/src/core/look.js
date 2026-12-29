@@ -6,6 +6,6 @@ export const mode = () => (S.look.mode === "system" ? (matchMedia("(prefers-colo
 export function applyLook() {
   const r = document.documentElement, m = mode(); r.dataset.theme = m;
   const t = applyTokens(r, S.look.hue ?? S.look.accent, m, S.look.tone);
-  r.style.setProperty("--ui", `"${S.look.ui}"`); r.style.setProperty("--code", `"${S.look.code}"`); r.style.setProperty("--z", S.look.size / 13);
+  r.style.setProperty("--ui", `"${S.look.ui}","Kural Tamil"`); r.style.setProperty("--code", `"${S.look.code}","Kural Tamil"`); r.style.setProperty("--z", S.look.size / 13);
   window.kural?.frame?.call("win.theme", { bg: t["--surface-0"], dark: m === "dark" });
 }

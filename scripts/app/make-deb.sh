@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the Ubuntu package of Kural 2.0 from a finished app (scripts/app/build.sh). The app folder is only read.
 #   scripts/app/make-deb.sh [app folder]        default: build/kural-2/linux-x64
-# -> build/packages/kural_2.0.0-alpha.5+1.140.06880_amd64.deb and its list of parts. The version is app/package.json's, as
+# -> build/packages/kural_2.0.0-alpha.6+1.140.06880_amd64.deb and its list of parts. The version is app/package.json's, as
 # package.py wrote it into the app. It is the package "kural", so installing it REPLACES Kural 1.3
 # in /usr/share/kural. Before that, keep a way back: scripts/app/save-installed.sh. No data of anybody is touched: Kural 2
 # keeps its own (~/.config/Kural 2, ~/.kural-2) and only reads 1.x's.

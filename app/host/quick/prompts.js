@@ -4,6 +4,7 @@ const EDIT_SYSTEM =
   "You are the code-editing engine inside the Kural code editor. " +
   "You get part of a file with a marked region and an instruction: reply with the code that replaces the marked region, " +
   "complete and correctly indented, matching the file's style. " +
+  "Comments, messages and other words in the code stay in the language the file has, also when the instruction is in another one. " +
   "Only the region's lines: never repeat a line that stands before or after the region. " +
   "Always put the code between a <code> line and a </code> line, exactly like this:\n<code>\n    indented code here\n</code>\n" +
   "Nothing before <code> or after </code>: no explanations, no markdown fences. Each request is independent of earlier ones.";
@@ -17,6 +18,9 @@ Rules:
 - Never repeat text that already comes right after the cursor.
 - Text after the cursor on the same line (often just ")" or "]" the editor added): insert what belongs
   between the cursor and that text.
+- Inside a comment (a line that begins with #, //, --, /*, <!-- or in a docstring): finish its sentence in words on this
+  line, no code and no second #. Also when only the sign stands there: say what the lines below it do, or what is missing
+  next in this file. Only when the comment is already a complete sentence: a newline and the code it describes.
 - If the cursor's line is already complete, insert a newline plus the most likely next line, or nothing.
 - On an empty line, suggest the most useful line(s) for that spot — be helpful, like a teammate who knows the file.
 - If the line(s) just above the cursor are a comment describing what to do (e.g. "# convert mm/s to m/min",
@@ -43,6 +47,25 @@ Cursor: line 1, in the middle of the line. Text before the cursor on this line: 
 def area(w: float, <CURSOR>)
     return w * h
 <insert>h: float</insert>
+
+Cursor: line 1, in a comment, at the end of the line. Text before the cursor on this line: "#"
+#<CURSOR>
+def area(w, h):
+    return w * h
+<insert> area of a rectangle</insert>
+
+Cursor: line 4, in a comment, at the end of the line. Text before the cursor on this line: "# the lon"
+def area(w, h):
+    return w * h
+
+# the lon<CURSOR>
+<insert>gest side of a rectangle</insert>
+
+Cursor: line 1, in a comment, at the end of the line. Text before the cursor on this line: "# square of a number"
+# square of a number<CURSOR>
+<insert>
+def square(x):
+    return x * x</insert>
 
 Cursor: line 3, on an empty line. Text before the cursor on this line: ""
 def speed_m_min(speed_mm_s: float) -> float:
@@ -72,10 +95,10 @@ function trimOverlap(insert, after) {
   return insert;
 }
 // The cursor line is spelled out separately, which keeps small, fast models from "completing" some other line.
-function tabPrompt(file, before, after) {
+function tabPrompt(file, before, after, comment) {
   const b = before.slice(before.lastIndexOf("\n") + 1), end = after.indexOf("\n"), a = end < 0 ? after : after.slice(0, end);
   const where = !b.trim() && !a.trim() ? "on an empty line" : !a.trim() ? "at the end of the line" : "in the middle of the line";
-  return `File: ${file}\nCursor: ${where}. Text before the cursor on this line: ${JSON.stringify(b)}` + (a.trim() ? `, after it: ${JSON.stringify(a)}` : "") + `\n\n${before}<CURSOR>${after}`;
+  return `File: ${file}\nCursor: ${comment ? "in a comment, " : ""}${where}. Text before the cursor on this line: ${JSON.stringify(b)}` + (a.trim() ? `, after it: ${JSON.stringify(a)}` : "") + `\n\n${before}<CURSOR>${after}`;
 }
 function editPrompt(file, text, before, after, words) {
   const empty = !text.trim();

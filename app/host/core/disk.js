@@ -1,7 +1,7 @@
 // Kural can't write to its folder: the disk is full, or it can only be read. That must stop nobody for ever. What the chats say is kept in
 // memory and written later (chats.js), a line above the box says so (state.faults, "disk"), and an answer that could not go on without the
 // disk waits: ctx.fire("disk:free") says when there is room again.
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), os = require("os"), path = require("path");
 const FULL = /^(ENOSPC|EDQUOT)$/, OTHER = /^(EACCES|EPERM|EIO|EMFILE|ENFILE)$/, ROOM = 2 << 20;
 /** An error of the disk in plain words, "" for any other. Also from the words of a program that ran into it. data: Kural's folder; a file of his
  *  that can't be read is no trouble of Kural's. */
@@ -9,7 +9,7 @@ function words(e, data = "") {
   const c = e?.code || /\b(ENOSPC|EDQUOT|EROFS)\b/.exec(String(e?.message || e || ""))?.[1] || "", t = String(e?.message || e || "");
   if (FULL.test(c) || /no space left on device|disk quota exceeded|the disk is full/i.test(t)) return "The disk is full. Make some room, then Kural goes on by itself.";
   if (c === "EROFS" || /read-only file system/i.test(t)) return "The disk can only be read now. When Kural can write again, it goes on by itself.";
-  return OTHER.test(c) && (e.path ? !!data && String(e.path).startsWith(data) : /^(write|fsync)$/.test(e.syscall)) ? `Kural can’t write to its folder (${c}). When it can again, it goes on by itself.` : "";
+  return OTHER.test(c) && (e.path ? !!data && String(e.path).startsWith(data) : /^(write|fsync)$/.test(e.syscall)) ? `Kural can’t write to its folder${data ? ` ${data.replace(os.homedir(), "~")}` : ""} (${c}). When it can again, it goes on by itself.` : "";
 }
 module.exports = (ctx, { every = 3000 } = {}) => {
   let on = false, last = 0, timer = null; const file = path.join(ctx.data, "room.tmp"), show = (t) => ctx.set("faults", [...(t ? [{ id: "disk", tone: "bad", t }] : []), ...ctx.S.faults.filter((f) => f.id !== "disk")]);

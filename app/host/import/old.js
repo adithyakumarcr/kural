@@ -2,9 +2,11 @@
 // opened for writing. Its database is copied into Kural's own folder first, because reading SQLite in place makes files beside it.
 const fs = require("fs"), path = require("path"), os = require("os");
 
-/** config: VS Code's folder of 1.x (User is in it). dot: ~/.kural. KURAL_TEST_OLD: a folder with config/ and dotkural/. */
-function where(env = process.env, platform = process.platform, home = os.homedir()) {
+/** config: VS Code's folder of 1.x (User is in it). dot: ~/.kural. KURAL_TEST_OLD: a folder with config/ and dotkural/. A test copy without one finds nothing:
+ *  it runs in the home folder of whoever tests, and must not come up with his real chats. */
+function where(env = process.env, platform = process.platform, home = "") {
   if (env.KURAL_TEST_OLD) return { config: path.join(env.KURAL_TEST_OLD, "config"), dot: path.join(env.KURAL_TEST_OLD, "dotkural") };
+  if (!home && env.KURAL_TEST_COPY) { const no = path.join(os.tmpdir(), "kural-no-1.x"); return { config: path.join(no, "config"), dot: path.join(no, "dot") }; } home ||= os.homedir();
   const config = platform === "darwin" ? path.join(home, "Library", "Application Support", "Kural") : platform === "win32" ? path.join(env.APPDATA || path.join(home, "AppData", "Roaming"), "Kural") : path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "Kural");
   return { config, dot: path.join(home, ".kural") };
 }
@@ -15,6 +17,8 @@ function jsonc(text) {
 }
 const text = (f) => { try { return fs.readFileSync(f, "utf8"); } catch (e) { return /^(ENOENT|ENOTDIR)$/.test(e.code) ? null : undefined; } };
 const json = (f) => { const t = text(f); if (typeof t !== "string") return t; try { return jsonc(t); } catch { return undefined; } };     // null: not there. undefined: can't be read
+/** A file of settings: one with nothing in it (or only comments) is as good as none, and VS Code takes it so. */
+const own = (f) => { const t = text(f); return typeof t === "string" && !t.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|\uFEFF/g, "").trim() ? null : json(f); };
 const names = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
 const storage = (o) => path.join(o.config, "User", "globalStorage", "kural.kural");
 
@@ -80,9 +84,29 @@ const lookOf = (s) => {
 const ofWindow = (k) => WINDOW.has(k) || /^workbench\.preferred\w*ColorTheme$/.test(k);
 /** Settings that 2.0 takes: not Kural 1.x's own, not its theme, nothing of the window, and nothing that would switch off the question about trusting a folder. */
 const takes = (k, v) => !k.startsWith("kural.") && !k.startsWith("security.workspace.trust") && !ofWindow(k) && !(k === "workbench.colorTheme" && /^Kural/.test(String(v)));
-const settings = (o) => { const s = json(user(o, "settings.json")); return s && typeof s === "object" && !Array.isArray(s) ? s : s === null ? {} : undefined; };
-const keys = (o) => { const k = json(user(o, "keybindings.json")); return Array.isArray(k) ? k : k === null ? [] : undefined; };
+const settings = (o) => { const s = own(user(o, "settings.json")); return s && typeof s === "object" && !Array.isArray(s) ? s : s === null ? {} : undefined; };
+const keys = (o) => { const k = own(user(o, "keybindings.json")); return Array.isArray(k) ? k : k === null ? [] : undefined; };
+/** Its settings are there, but he may not open them. */
+const shut = (o) => text(user(o, "settings.json")) === undefined;
 const snippets = (o) => names(user(o, "snippets")).filter((n) => /\.(json|code-snippets)$/.test(n));
+
+/** His own preferences for the chat ("moods" until 1.2): [{id, name, hint, instructions}]. */
+const moods = (o) => { const seen = new Set(); return rawMoods(o).filter((m) => said(m?.name) && said(m?.instructions)).map((m) => ({ id: said(m.id), name: said(m.name), hint: said(m.hint), instructions: m.instructions })).filter((m) => { const k = `${m.name}\n${m.instructions}`; return !seen.has(k) && seen.add(k); }); };
+/** Those that have no name or no text, so that they can be named: what stays behind is never silent. */
+const halfMoods = (o) => rawMoods(o).filter((m) => !said(m?.name) || !said(m?.instructions)).map((m) => (said(m?.name) ? `${said(m.name).slice(0, 60)}, which has no text` : "one without a name"));
+const said = (x) => (typeof x === "string" ? x.trim() : "");
+const rawMoods = (o) => { const s = settings(o), l = s ? s["kural.chat.moods"] : s === undefined ? salvage(text(user(o, "settings.json")), "kural.chat.moods") : []; return Array.isArray(l) ? l : []; };
+/** A list of {...} out of a settings.json that can't be read as a whole (a bracket is missing somewhere): the entries that are whole. One that isn't: {}. */
+function salvage(all, key) {
+  const at = new RegExp(`"${key.replace(/\./g, "\\.")}"\\s*:\\s*\\[`).exec(String(all || "")); if (!at) return [];
+  const out = [], s = String(all).slice(at.index + at[0].length); let deep = 0, from = 0;
+  for (const m of s.matchAll(/"(?:\\.|[^"\\\n])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\/|[{}\]]/g)) {
+    if (m[0] === "{") { if (!deep++) from = m.index; } else if (m[0] === "}") { if (deep && !--deep) try { out.push(jsonc(s.slice(from, m.index + 1))); } catch { out.push({}); } } else if (m[0] === "]" && !deep) break;
+  }
+  return out;
+}
+/** Is anything of 1.x there at all? Only looked at, not read. */
+const there = (o) => [path.join(storage(o), "chats"), user(o, "settings.json"), path.join(o.dot, "extensions", "extensions.json")].some((f) => fs.existsSync(f));
 
 /** How many rule files of 1.x a folder has: .kural/rules and .cursor/rules, at any depth (lib/rules/core.js). Links are not followed. */
 function rules(dir) {
@@ -97,4 +121,4 @@ const opens = (f) => { try { if (fs.statSync(f).isDirectory()) fs.readdirSync(f)
 /** The ids (small letters) of extensions he had switched off in 1.x. db: database(). */
 const offs = (db) => { const l = db.get("extensionsIdentifiers/disabled"); return new Set((Array.isArray(l) ? l : []).map((x) => String(x?.id || "").toLowerCase()).filter(Boolean)); };
 
-module.exports = { where, jsonc, json, text, names, storage, chats, foldersOf, database, unread, extensions, offs, user, settings, keys, snippets, takes, ofWindow, LOOK, lookOf, rules, sign, opens };
+module.exports = { where, jsonc, json, own, shut, text, names, storage, chats, foldersOf, database, unread, extensions, offs, user, settings, keys, snippets, moods, halfMoods, there, takes, ofWindow, LOOK, lookOf, rules, sign, opens };

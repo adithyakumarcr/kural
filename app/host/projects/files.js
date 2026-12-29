@@ -29,9 +29,9 @@ function score(q, low, name) {
   return Math.max(1, 1000 - low.length);
 }
 function search(index, q, max = 50) {
-  const needle = String(q || "").toLowerCase().replace(/\s+/g, ""), hits = [];
+  const words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean), needle = words.join(""), hits = [];
   if (!needle) return index.slice(0, max).map((f) => f.p);
-  for (const f of index) { const s = score(needle, f.low, f.name); if (s) hits.push([s, f.p]); }
+  for (const f of index) { const s = score(needle, f.low, f.name) || (words.length > 1 && words.every((w) => f.low.includes(w)) && Math.min(...words.map((w) => score(w, f.low, f.name)))) /* a folder and a name, in any order */; if (s) hits.push([s, f.p]); }
   hits.sort((a, b) => b[0] - a[0] || a[1].length - b[1].length || (a[1] < b[1] ? -1 : 1));
   return hits.slice(0, max).map((h) => h[1]);
 }
@@ -77,14 +77,14 @@ module.exports = (ctx, model) => {
     for (const r of p.repos) if (!r.missing) for (const f of await list(r.dir)) index.push(entry(`${r.id}/${f}`));
     return { at: Date.now(), key, index };
   }
-  /** The list of a project's files; an old one is used while a new one is read. */
-  async function index(project) {
+  /** The list of a project's files; an old one is used while a new one is read. now: he means a file that may be a moment old, so the new one is waited for, but not for long. */
+  async function index(project, now = false) {
     const p = model.need(project); let c = cache.get(p.id);
     if (c && c.key !== p.repos.map((r) => r.dir).join("\n")) c = null;
     if (c && (c.index && Date.now() - c.at < OLD)) return c.index;
     if (!c) { c = { key: p.repos.map((r) => r.dir).join("\n"), index: null, at: 0 }; cache.set(p.id, c); }
     c.busy ||= load(p).then((n) => { Object.assign(c, n); }).finally(() => { c.busy = null; });
-    if (!c.index) await c.busy; else c.busy.catch((e) => ctx.log(`files: ${e.message}`));
+    if (!c.index) await c.busy; else { const quiet = c.busy.catch((e) => ctx.log(`files: ${e.message}`)); if (now) await Promise.race([quiet, new Promise((r) => setTimeout(r, 1500).unref())]); }
     return c.index;
   }
 

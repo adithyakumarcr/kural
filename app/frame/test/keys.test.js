@@ -13,3 +13,10 @@ test("zoom: by the printed key and on the number pad, never VS Code's other keys
 });
 test("Mac: hide, minimise, quit and the next window are the menu bar's, also beside the code", () => { for (const [t, c] of [["cmd+h"], ["cmd+m"], ["cmd+q"], ["cmd+`", "Backquote"]]) eq(toCode(k(t, c), true), null, t); for (const t of ["cmd+b", "cmd+j", "cmd+s", "cmd+shift+m"]) eq(!!toCode(k(t), true), true, t); for (const t of ["ctrl+h", "ctrl+m"]) eq(!!toCode(k(t)), true, t); });
 test("what a key is called: Cmd on a Mac, and never with Ctrl held too", () => { const { keyName } = require("../keys"), n = (t, mac, c) => keyName(k(t, c), mac); eq([n("cmd+p", true), n("cmd+q", true), n("cmd+alt+n", true), n("cmd+Space", true), n("ctrl+cmd+Space", true), n("ctrl+cmd+f", true), n("ctrl+p", true), n("ctrl+Tab", true)], ["ctrl+p", "ctrl+q", "ctrl+alt+n", "ctrl+space", "", "", "", "ctrl+tab"]); eq([n("ctrl+p"), n("ctrl+1"), n("ctrl+shift+p"), n("ctrl+Space")], ["ctrl+p", "ctrl+1", "", "ctrl+space"]); });
+test("Alt K, also where it types a sign of its own, and nothing else with Alt", () => { const { keyName } = require("../keys"); eq([keyName(k("alt+k")), keyName(k("alt+k", "KeyK", "˚"), true), keyName(k("alt+j")), keyName(k("alt+shift+k")), keyName(k("ctrl+alt+k")), keyName(k("k")), keyName(k("alt+t", "KeyK"))], ["alt+k", "alt+k", "", "", "ctrl+alt+k", "", ""]); });
+
+test("Ctrl held and Tab again goes on past a project that shows its Code; with Ctrl pressed anew it is VS Code's", () => {
+  const w = require("../keys").walk(), tab = { type: "keyDown", key: "Tab", control: true }, up = { type: "keyUp", key: "Control", control: false };
+  eq(w.code(tab), false); w.page(tab); eq(w.code({ ...tab, type: "keyUp" }), true); eq(w.code(tab), true); eq(w.code(up), false); eq(w.code(tab), false);
+  w.page(tab); w.page(up); eq(w.code(tab), false); w.page(tab); eq(w.code({ type: "keyDown", key: "a", control: false }), false);
+});

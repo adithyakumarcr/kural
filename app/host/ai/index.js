@@ -4,14 +4,14 @@
 //   state.ais[id]: {state: look | missing | old | out | ok | bad, who, plan, version, t, limits: {session, week: {used, resets}}, full: null | {until, pictures}, models: [{id, name, s}] for chats (ChatGPT), job}
 //   job: null | {what: add | update | in | out, t, cmd, lines, url, code: it waits for a code, terminal: he signs in there, bad: it went wrong}
 const fs = require("fs"), os = require("os"), path = require("path"), kids = require("../claude/kids"), { installer, fault } = require("../core/installer"), { held, HELD } = require("../core/hold"), files = require("../core/files"), { within } = require("../claude/policy/paths");
-const { TABLE, OTHERS, can } = require("./table"), { find, askShell, envOf, strip, older, killTree, Trouble, WIN } = require("./run"), { settled } = require("../core/path"), WORK = { codex: require("./codex"), agy: require("./agy") };
+const { fresh } = require("../claude/account"), { TABLE, OTHERS, can } = require("./table"), { find, askShell, envOf, strip, older, killTree, Trouble, WIN } = require("./run"), { settled } = require("../core/path"), WORK = { codex: require("./codex"), agy: require("./agy") };
 const PIC = /\.(png|jpe?g|webp|gif)$/i, MOST = 40 << 20, NONE = () => ({ state: "look", who: "", plan: "", version: "", t: "", limits: {}, full: null, job: null, models: [] });
 /** Only real pictures, by their first bytes. */
 const kindOf = (b) => (b.length < 12 ? "" : b.readUInt32BE(0) === 0x89504e47 ? "png" : b[0] === 0xff && b[1] === 0xd8 ? "jpg" : b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP" ? "webp" : ""), MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 
 module.exports = (ctx) => {
   const opt = { ...(ctx.options.ai || {}) }, E = process.env; for (const id of OTHERS) opt[id] = { bin: E[`KURAL_TEST_${id.toUpperCase()}`] || "", install: E[`KURAL_TEST_${id.toUpperCase()}_INSTALL`] || "", env: E.KURAL_TEST_AI_HOME ? { HOME: E.KURAL_TEST_AI_HOME } : {}, ...opt[id] };
-  const bin = (id) => find(TABLE[id].program, opt[id].bin), env = (id) => envOf(opt[id].env), bridge = require("./bridge")(ctx), looks = {}, seen = {}, anew = new Set(), jobs = {}, runs = new Set(), root = path.join(ctx.data, "ai"); let off = false;
+  const bin = (id) => find(TABLE[id].program, opt[id].bin), env = (id) => envOf(opt[id].env), bridge = require("./bridge")(ctx), looks = {}, seen = {}, anew = new Set(), jobs = {}, runs = new Set(), root = path.join(ctx.data, "ai"); let off = false, ages = null;
   ctx.S.ais = Object.fromEntries(OTHERS.map((id) => [id, NONE()]));
   const get = (id) => ctx.S.ais[id], put = (id, set) => { if (off) return; const n = { ...get(id), ...set }; if (JSON.stringify(n) !== JSON.stringify(get(id))) ctx.set("ais", { ...ctx.S.ais, [id]: n }); }, need = (id) => { if (!OTHERS.includes(id)) throw ctx.no("wrong", "There is no such AI."); return id; };
 
@@ -41,7 +41,7 @@ module.exports = (ctx) => {
   /** His own account, in a test copy: left alone. */
   const own = (id) => { if (held(opt[id].bin, find(TABLE[id].program))) throw new Trouble("other", HELD); };
   async function enter(id, j, signal) {
-    own(id); j.set({ what: "in", t: "Opening the sign-in page", cmd: "", lines: [] }); await WORK[id].signIn(bin(id), env(id), { signal, url: (u) => j.set({ url: u, t: "Sign in in your browser." }), type: (f) => (j.type = f), code: (c) => j.set(c === "terminal" ? { terminal: true, t: `Open a terminal, run ${TABLE[id].program} and sign in there. Kural notices.` } : { code: c, t: c ? "Google shows you a code. Paste it here." : "Looking at the code" }) });
+    own(id); let sent = false; j.set({ what: "in", t: "Opening the sign-in page", cmd: "", lines: [] }); await WORK[id].signIn(bin(id), env(id), { signal, url: (u) => j.set({ url: u, t: "Sign in in your browser." }), type: (f) => (j.type = (c) => { sent = true; f(c); }), code: (c) => j.set(c === "terminal" ? { terminal: true, t: `Open a terminal, run ${TABLE[id].program} and sign in there. Kural notices.` } : { code: c, t: !c ? "Looking at the code" : sent ? "That code didn’t work. Copy it from Google once more." : "Google shows you a code. Paste it here." }) });
     await look(id); if (get(id).state !== "ok") throw new Trouble("other", get(id).t || "The sign-in didn’t work.");
   }
   /** What is missing for it to work: the program, a newer one, his account. */
@@ -84,5 +84,5 @@ module.exports = (ctx) => {
   };
   return { handlers, ready, setUp, ask, dir, open: bridge.open, heard, look, program: (id) => ({ bin: bin(id), env: env(id) }),
     /** ChatGPT's models stand in the menu of the chats, so it is asked once at the start, if it is there. */
-    start() { if (!opt.quiet) look("codex").finally(() => { seen.codex = 0; }); }, stop() { off = true; for (const j of Object.values(jobs)) j.ctl.abort(); for (const r of runs) r.ctl.abort(); bridge.stop(); } };
+    start() { if (!opt.quiet) look("codex").finally(() => { seen.codex = 0; }); ages = setInterval(() => { for (const id of OTHERS) if (get(id).limits) put(id, { limits: fresh(get(id).limits) }); }, 15000); ages.unref?.(); }, stop() { off = true; clearInterval(ages); for (const j of Object.values(jobs)) j.ctl.abort(); for (const r of runs) r.ctl.abort(); bridge.stop(); } };
 };

@@ -73,6 +73,7 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
     const r = real(f);
     if (inside(r, real(os.homedir())) !== null) throw ctx.no("home", "That is your home folder or above it. Choose the folder of one project.");
     if (/^[a-z]:\\$/i.test(r) && !fs.existsSync(path.join(r, ".git"))) throw ctx.no("home", "That is a whole drive. Choose the folder of one project.");      // (Windows: his home is on another one)
+    try { fs.opendirSync(r).closeSync(); } catch { throw ctx.no("denied", `Kural may not read ${path.basename(r)}. Look at the rights of the folder.`); }
     return written(f, r);
   }
   /** A path by one spelling: Windows takes c:\WORK for C:\Work, and what stands in the lists is compared letter by letter. A link or a mapped drive stays as he named it. */
@@ -183,8 +184,12 @@ module.exports = (ctx, trust, tints = { dark: [], light: [] }) => {
     folder,
     /** Repositories whose folders were moved: [{id, dir}]. Everything else of them stays: what Kural may do there, chats, changes. top: the folder around them, or undefined. */
     moved(id, list, top) {
-      const p = change(id, (p) => ({ repos: named(p.repos.map((r) => { const m = list.find((x) => x.id === r.id); return m ? { ...r, dir: m.dir, kind: kindOf(m.dir), git: fs.existsSync(path.join(m.dir, ".git")), missing: false, trust: trust.of(m.dir) } : r; })), folder: top })); if (p.workspace) writeWorkspace(p); return p;
+      const p = change(id, (p) => ({ repos: named(p.repos.map((r) => { const m = list.find((x) => x.id === r.id); return m ? { ...r, dir: m.dir, kind: kindOf(m.dir), git: fs.existsSync(path.join(m.dir, ".git")), missing: false, trust: trust.of(m.dir) } : r; })), folder: top,
+        moved: [...(p.moved || []), ...list.map((m) => ({ from: p.repos.find((r) => r.id === m.id)?.dir, to: m.dir }))].slice(-20) }));      // for the tabs that are open in Code (follows)
+      if (p.workspace) writeWorkspace(p); return p;
     },
+    /** The open files of Code are in the new place, too. */
+    followed(id, list) { const l = get(id)?.moved; if (l) change(id, () => ({ moved: l.slice(list.length).length ? l.slice(list.length) : undefined })); },
     /** Undo of removeRepo: the folder stands where it stood, with the same name and access. His trust is kept by folder, so nothing is asked again. */
     putBack(id, repo) {
       const t = taken.get(`${id} ${repo}`), p = need(id);

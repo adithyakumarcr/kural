@@ -4,6 +4,20 @@ Code read: `main` at d25ed0d (1.3.0-beta.1), the voice and remote branches, VS C
 **UD** = user data: Mac `~/Library/Application Support/Kural`, Windows `%APPDATA%\Kural`, Ubuntu `~/.config/Kural`. **KS** = Kural's own storage: `UD/User/globalStorage/kural.kural`.
 
 **Answer:** yes, today's updater can install 2.0 with one click. 2.0 must keep today's names and work in today's folders. No bridge release is needed, and none could be enforced: the updater always jumps to the newest version, so a 1.2 user goes straight to 2.0 (updates.js:45-53). So **2.0 does the move itself at its first start**. A few faults in 1.3's updater should be fixed before 1.3 ships (section 1c).
+## 0. What is built: the wizard (twelfth round, 28 Dec 2026)
+Code: `app/host/import/` (index.js the states and the run, old.js reads 1.x, write.js and convert.js), `app/ui/src/core/move.js` (when it is there, its words), `app/ui/src/views/Bring.vue`. It wins over sections 3 and 4 where they differ.
+- **At the start** the program looks for 1.x (`first()`). Something there and nothing decided yet: the wizard raises itself over any page, also with a project open. Nothing there: nothing is shown. Three steps: what was found, with ticks; the work, which can go on in the background; what came along and what still needs a hand, each with its button.
+- **What was decided counts, not what is left there.** `state.import` is `null | new | later | run | done | over`, and `page` alone says whether Settings, the K menu and Welcome have it. Once a run went through, `page` is false in the same moment and stays so. Only a full disk or chats that couldn't be brought at all leave it open.
+- **Why the page stayed on the Mac in alpha.5** (tried with Mac folders): it was shown while there was any sentence to read about the import, and there nearly always is one; and after a restart again as soon as 1.x had anything Kural 2 didn't have: an extension that can't be copied, a part they had taken off, a chat written in 1.3 since.
+- **Not now**: the entry stays in Settings, the K menu and Welcome; the wizard doesn't come by itself again. After "Done" the search box still has "Bring over from Kural 1.3...", for a chat written there since.
+- **Who imported with alpha.5** never sees the wizard. With every chat here (or none in 1.x) the page is gone too; with chats still to come it stays in Settings.
+- **A click that wasn't meant** (they typed as it came up, a double click, a held Return) presses nothing: the buttons wait a moment after each step.
+- **What stays behind is named**: a preference without a name or text, also out of a damaged settings.json (`old.moods`, `old.halfMoods`).
+- **Closed in the middle**: the next start goes on with it, at most three times.
+- **Never doubled**: `<data>/import.json` keeps what came (chats, versions of extensions, names of roles), and each chat says where it came from. Something deleted in Kural 2 doesn't come back.
+- **Preferences of 1.3** go to `ctx.areas.roles.fromMoods([{id, name, hint, instructions}])`, **shortcuts for messages** to `ctx.areas.shortcuts.fromOld(list)`. Who brought everything over with alpha.5 gets both at the first start after, with one line.
+- **Trying it**: `KURAL_TEST_OLD=<folder>` with `config/` and `dotkural/` stands for 1.x. A test copy without it finds nothing: it never reads the real data.
+
 ## 1. How the update works, and what 2.0 must look like
 Once a day (or Help > Check for Updates) Kural asks GitHub for the last 30 releases, takes the highest version, downloads one file, checks it, closes, installs, starts again (updates.js:181-366).
 ### 1a. What the 2.0 release must look like (1.1.0 and 1.2.0 have the same checks)

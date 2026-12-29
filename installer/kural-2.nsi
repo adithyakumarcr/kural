@@ -4,7 +4,7 @@
 ; The new program is unpacked beside the old one and looked at first; only then the two change places, and the old one goes
 ; last. A full disk or a power cut in between never leaves him without a Kural.
 ; Exit codes with /S: 0 done, 2 not Kural's folder, 3 Kural runs, 4 unpacking failed, 5 the folder couldn't be changed.
-; makensis -DVERSION=2.0.0-alpha.5 -DSRC=<folder with Kural.exe> -DICON=<icon.ico> -DOUT=<setup.exe> kural-2.nsi
+; makensis -DVERSION=2.0.0-alpha.6 -DSRC=<folder with Kural.exe> -DICON=<icon.ico> -DOUT=<setup.exe> kural-2.nsi
 
 Unicode true
 SetCompressor /SOLID lzma

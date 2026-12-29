@@ -1,13 +1,11 @@
-<script>const WAS = new Map();   // the place in each talk ({k: the block at the top, y: how far below its start}, null: at the end), also after another page was open. Beside the code it is a different one
-</script>
 <script setup>
 // The talk of one chat with its scrolling: it follows the last line only when he is at the end, else a "Latest" button.
 // Ctrl F finds words in it. Of a long talk only a part is drawn (span.js): what he comes near to is added, what is far away goes.
-import { ref, watch, nextTick, onMounted, onUnmounted } from "vue"; import { S } from "../../core/store.js"; import { Ic } from "../../parts/index.js"; import Items from "./Items.vue"; import { FAR } from "./span.js"; import Find from "./FindIn.vue";
-const p = defineProps({ c: Object, slim: Boolean, side: Boolean /* beside the code */, on: { type: Boolean, default: true } }), box = ref(null), col = ref(null), items = ref(null), far = ref(false), find = ref(false); const key_ = () => (p.side ? "s" : "") + p.c.id; let stick = true, low = false /* he went to the end himself: it stays there */, top = 0, tall = 0, hand = 0, ro;
+import { ref, watch, nextTick, onMounted, onUnmounted } from "vue"; import { S } from "../../core/store.js"; import { Ic } from "../../parts/index.js"; import Items from "./Items.vue"; import { FAR } from "./span.js"; import { placeOf, putPlace } from "../../core/places.js"; import Find from "./FindIn.vue";
+const p = defineProps({ c: Object, slim: Boolean, side: Boolean /* beside the code */, on: { type: Boolean, default: true } }), box = ref(null), col = ref(null), items = ref(null), far = ref(false), find = ref(false); let stick = true, low = false /* he went to the end himself: it stays there */, top = 0, tall = 0, hand = 0, still = null /* the place he came back to, for its first two seconds */, ro;
 async function down(smooth) { let b = box.value; if (!b) return; if (!part().end()) { await jump(() => part().tail()); b = box.value; if (!b) return; if (smooth) b.scrollTop = b.scrollHeight - 3 * b.clientHeight; } b.scrollTo({ top: b.scrollHeight, behavior: smooth ? "smooth" : "instant" }); stick = true; low = !!smooth; far.value = false; }
 // Only his own hand lets go of the end. When a row folds away and another comes, the list moves up by itself: not him.
-const touch = (e) => (hand = e.type === "pointerdown" ? Infinity : performance.now() + 600), lift = () => { if (hand === Infinity) hand = performance.now() + 600; }; addEventListener("pointerup", lift); onUnmounted(() => removeEventListener("pointerup", lift));
+const touch = (e) => { still = null; if ((e.type === "pointerdown" || /^(Enter| )$/.test(e.key)) && e.target?.closest?.("button")) return; /* a button (Run) doesn't scroll: what folds away after it isn't him */ hand = e.type === "pointerdown" ? Infinity : performance.now() + 600; }, lift = () => { if (hand === Infinity) hand = performance.now() + 600; }; addEventListener("pointerup", lift); onUnmounted(() => removeEventListener("pointerup", lift));
 // while Kural writes a long answer, its first line stays in sight: he reads from the top, not after the last word
 function follow() {
   const b = box.value; if (!b || !col.value) return; const a = !low && p.c.items.at(-1)?.k === "ans" ? [...col.value.querySelectorAll(".rich")].at(-1) : null, end = b.scrollHeight - b.clientHeight; let to = end;
@@ -34,10 +32,12 @@ function fill() {
 /** All of it, piece by piece, so that nothing stands still: for Ctrl F, which looks after each piece. Closed, or another chat: it ends, and says so with false. */
 async function whole(each) { const id = p.c.id, on = () => !!(items.value && find.value && p.c.id === id); for (let k = 120; on() && !part().whole(); ) { if (!mark) { each(); const n = Math.min(600, (k *= 1.5)) | 0; change(() => { part().up(n); part().down(n); }); } await new Promise((r) => requestAnimationFrame(r)); } await nextTick(); return on(); }
 /** The search went to a place: the end lets go of him. A place at the very end: he stays there, not at the first line of the answer. */
-const went = () => { stick = low = false; scrolled(); low = stick; };
-function scrolled() { const b = box.value; if (!b) return; const t = b.scrollTop, gap = b.scrollHeight - t - b.clientHeight; if (gap < 48 && part().end()) { stick = true; far.value = false; if (t > top + 1 && performance.now() < hand) low = true; } else { if (t < top - 1 && (b.scrollHeight === tall || performance.now() < hand)) stick = low = false; far.value = gap > 48 || !part().end(); } top = t; tall = b.scrollHeight; const e = !stick && keyed(childAt(t)); WAS.set(key_(), e ? { k: e.dataset.b, y: t - e.offsetTop } : null); fill(); }
-const start = () => WAS.get(key_())?.k;   // Items asks for it before it draws a chat
-const restore = () => { const w = WAS.get(key_()), e = w && [...drawn()].find((x) => x.dataset.b === w.k); part().hold(); mark = null; if (!e) { stick = true; down(); fill(); } else { stick = false; box.value.scrollTop = e.offsetTop + w.y; scrolled(); } };
+const went = () => { still = null; stick = low = false; scrolled(); low = stick; };
+function scrolled() { const b = box.value; if (!b) return; const t = b.scrollTop, gap = b.scrollHeight - t - b.clientHeight; if (gap < 48 && part().end()) { stick = true; far.value = false; if (t > top + 1 && performance.now() < hand) low = true; } else { if (t < top - 1 && (b.scrollHeight === tall || performance.now() < hand)) stick = low = false; far.value = gap > 48 || !part().end(); } top = t; tall = b.scrollHeight; const e = !stick && keyed(childAt(t)); putPlace(p.c.id, p.side, e ? { k: e.dataset.b, y: Math.round(t - e.offsetTop) } : null); fill(); }
+const start = () => placeOf(p.c.id, p.side)?.k;   // Items asks for it before it draws a chat
+const restore = () => { const w = placeOf(p.c.id, p.side), e = w && [...drawn()].find((x) => x.dataset.b === w.k); part().hold(); mark = still = null; if (!e) { stick = true; down(); fill(); } else { stick = false; still = { ...w, till: performance.now() + 2000 }; stay(); } };
+/** Right after a start the letters come a moment later than the words and make the lines above longer or shorter: he stays at the line he was reading, else he is a line further with each start. */
+function stay() { const w = still, e = w && !stick && performance.now() < w.till && [...drawn()].find((x) => x.dataset.b === w.k); if (!e) return (still = null); box.value.scrollTop = e.offsetTop + w.y; scrolled(); return true; }
 // a chat opened from the search over all chats: the place that was found is in sight, and Find goes on from it
 const word = ref(""), seek = () => { const s = S.seek; if (!s || s.id !== p.c.id || p.on === false) return; S.seek = null; word.value = ""; nextTick(() => { word.value = s.q; find.value = (find.value || 0) + 1; }); };
 watch(() => [S.seek, p.c.id, p.on], () => nextTick(seek)); onMounted(seek);
@@ -56,7 +56,7 @@ async function press(e) {
   stick = low = false; if (s.from()) await jump(() => s.at(0)); box.value.scrollTop = 0; scrolled();
 }
 const key = (e) => { if (S.page === "settings") return; if ((S.os === "mac" ? e.metaKey && !e.ctrlKey : e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && !S.dialog && !S.quick && ((S.page === "chat" && p.on) || box.value?.parentElement.contains(document.activeElement))) { e.preventDefault(); e.stopPropagation(); find.value = find.value ? find.value + 1 : 1; } };
-onMounted(() => { ro = new ResizeObserver(() => { if (mark) settle(); if (stick) { follow(); fill(); } else scrolled(); }); ro.observe(col.value); ro.observe(box.value); restore(); addEventListener("keydown", key, true); }); onUnmounted(() => { ro.disconnect(); removeEventListener("keydown", key, true); });
+onMounted(() => { ro = new ResizeObserver(() => { if (mark) settle(); if (stick) { follow(); fill(); } else if (!stay()) scrolled(); }); ro.observe(col.value); ro.observe(box.value); restore(); addEventListener("keydown", key, true); }); onUnmounted(() => { ro.disconnect(); removeEventListener("keydown", key, true); });
 // a double click on a button: the second click hits nothing that took its place, and marks no text
 let last = 0; const twice = (e) => { if (e.detail > 1 && Date.now() - last < 1500) e.preventDefault(); }, second = (e) => { const b = e.target.closest("button"); if (e.detail > 1 && b && !b.hasAttribute("aria-expanded") && Date.now() - last < 1500) { e.stopPropagation(); e.preventDefault(); return true; } if (b) last = Date.now(); };
 // he unfolds something: the page stays where it is
@@ -69,6 +69,6 @@ defineExpose({ down });
     <button v-if="far" class="lt" @click="down(true)">Latest<Ic n="chevron" :s="12" /></button></div>
 </template>
 <style scoped>
-.stream{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;position:relative;overflow:clip;container:talk/size}@container talk (max-height:90px){.lt{display:none}}.sbox{flex:1;min-height:0;padding:24px 0 8px;overflow-x:hidden;scrollbar-gutter:stable both-edges}   /* the text stays in line with the box, with a scroll bar or without */.sbox:focus{outline:none}.scol{width:min(100% - 16px,760px);margin:0 auto}
+.stream{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;position:relative;overflow:clip;container:talk/size}@container talk (max-height:90px){.lt{display:none}}.sbox{flex:1;min-height:0;padding:24px 0 8px;overflow-x:hidden;scrollbar-gutter:stable both-edges}   /* the text stays in line with the box, with a scroll bar or without */.sbox:focus{outline:none}.scol{width:min(100% - 16px,760px);margin:0 auto}.scol :deep(:is(.btn,.ib,.ci,.acts,.mact,figcaption)){user-select:none}   /* what he marks over several messages is their text, without the buttons between */
 .lt{position:absolute;right:max(16px,calc((100% - 760px)/2));bottom:8px;height:28px;padding:0 10px 0 12px;border-radius:6px;background:var(--up);color:var(--t1);font-weight:500;display:flex;align-items:center;gap:6px;border:1px solid var(--line2)}.lt:hover{background:color-mix(in srgb,var(--text-primary) 10%,var(--up))}
 </style>

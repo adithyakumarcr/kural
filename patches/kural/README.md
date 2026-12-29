@@ -24,6 +24,8 @@ Kural 2.0 (the 1.x ones, 0100-0102 and 0200-0203, went with the Projects bar in 
 - `0125-look`: the text size of VS Code's interface counts at once and everywhere.
 - `0127-branch`: status bar and Source Control show the repository of the open file. Every repository stands under
   the other in Changes, open with changes, folded without, until he folds one himself.
+- `0128-tip`: a folder in the Explorer says in its tooltip what Kural may do there ("Can edit, has changes") also when files in it
+  changed; VS Code said "Contains emphasized items" instead.
 - `0130-less`: `gone.ts` lists the commands and settings Kural doesn't offer (second windows, closing a workbench, the chat); an
   editor that wants a window of its own opens in a tab; Help > About names Kural first; Run and Debug, Debug Console, Output and Ports show their tab only while they are open; no adding and removing
   of folders in the editor (that is the project's page), no commands for the makers of VS Code.

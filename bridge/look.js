@@ -5,6 +5,8 @@ const vscode = require("vscode");
 
 const KEY = "look";
 const THEME = ["workbench.colorTheme", "workbench.preferredDarkColorTheme", "workbench.preferredLightColorTheme"];      // compared with what stands there, not with what Kural wrote last
+// Tamil on Linux: another font (Noto Sans Grantha) says that it has these letters and draws boxes, so the right one stands by name (as in app/ui/src/fonts.css)
+const TAMIL = process.platform === "linux" ? "'Noto Sans Tamil', 'Lohit Tamil', " : "";
 module.exports = (context) => {
   async function look({ mode, colors = {}, ui, code, size }) {
     const was = { ...context.globalState.get(KEY, {}) }, now = {};
@@ -14,10 +16,10 @@ module.exports = (context) => {
     now["workbench.preferredDarkColorTheme"] = now["workbench.preferredLightColorTheme"] = undefined;
     const blocks = { "[Kural Dark]": colors.dark, "[Kural Light]": colors.light };
     now["workbench.colorCustomizations"] = blocks;
-    if (code) now["editor.fontFamily"] = now["terminal.integrated.fontFamily"] = `'${String(code).replace(/['"]/g, "")}', monospace`;
+    if (code) now["editor.fontFamily"] = now["terminal.integrated.fontFamily"] = `'${String(code).replace(/['"]/g, "")}', ${TAMIL}monospace`;
     if (size) now["editor.fontSize"] = now["terminal.integrated.fontSize"] = now["workbench.experimental.fontSize"] = size;
     // the Explorer, the tabs and the status bar follow the app's own font and size too
-    if (ui) now["workbench.experimental.fontFamily"] = `'${String(ui).replace(/['"]/g, "")}', system-ui, sans-serif`;
+    if (ui) now["workbench.experimental.fontFamily"] = `'${String(ui).replace(/['"]/g, "")}', ${TAMIL}system-ui, sans-serif`;
     const config = vscode.workspace.getConfiguration();
     for (const [k, value] of Object.entries(now)) {
       if (!THEME.includes(k) && JSON.stringify(was[k]) === JSON.stringify(value)) continue;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes what people download for the Mac from a finished, signed app (scripts/app/build.sh on a Mac). The app is only read.
 #   scripts/app/make-mac.sh [Kural.app]      default: build/kural-2/darwin-arm64/Kural.app
-# -> build/packages/Kural-2.0.0-alpha.5-macos-arm64.zip (the one 1.x's and Kural 2's updater take), the .dmg, and the list of parts.
+# -> build/packages/Kural-2.0.0-alpha.6-macos-arm64.zip (the one 1.x's and Kural 2's updater take), the .dmg, and the list of parts.
 # The names are 1.x's: Kural 2 takes the place of Kural 1.3 in Applications. Its data is its own.
 # KURAL_PACKAGES: another folder for the result.
 set -euo pipefail

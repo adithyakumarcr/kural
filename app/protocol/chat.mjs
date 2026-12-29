@@ -3,6 +3,7 @@
 //
 // Events:  {k: "add", item}                 a new item at the end
 //          {k: "set", id, set}              fields of one item
+//          {k: "rows", id, set: [[chat, fields]]} some lines of an "agents" item: only what changed, null takes a field away
 //          {k: "text", id, add}             more text of an answer ("ans") that is being written
 //          {k: "out", id, add: [lines]}     more output of a command ("term"), the last LINES are kept
 //          {k: "cut", id}                   this item and everything behind it goes away
@@ -10,8 +11,8 @@
 //          {k: "chat", set}                 fields of the chat itself (META and MORE). draft without chips: the chips stay as they are, or every key would carry his pictures. dn: counts the drafts the host wrote itself (Go back to here)
 //
 // Items (the kinds of the demo). Every item has {k, id, at: ms}.
-//   me     {t, chips (one may be {k: "open", path, t, from?, to?}: the file he had open), wait?, joined?, spent?, agents?, by?}       his message. agents: sent with Split. by "lead": in an agent's chat, what the chat that leads it said. wait: in the queue. joined: went into the running answer. spent: ms its answer worked, without the time a card waited
-//   ans    {t, live?}                       what Kural says (Markdown)
+//   me     {t, chips (one may be {k: "open", path, t, from?, to?}: the file he had open), wait?, joined?, spent?, by?}       his message. by "lead": in an agent's chat, what the chat that leads it said. wait: in the queue. joined: went into the running answer. spent: ms its answer worked, without the time a card waited
+//   ans    {t, live?, as?: {name, sign, color}}  what Kural says (Markdown). as: the role that said it
 //   think  {t}                              what it thought (a summary), between the steps; at most about 8000 letters an answer
 //   step   {t, now, f?, w?, cmds?, tool?, s?}   a thing it did: t "Read 3 files", now "Reading a.py". f: files it read. w: files it changed that no "files" item names. cmds: [{cmd, repo}] behind "Ran 1 command"
 //   files  {f: [[path, add, rem]], turn}    files of one answer. undone: true after Undo. done: {path: commit} for what is committed. f holds only the files that are left. none: nothing is left and nothing to redo. can: false when Undo would do nothing. part: undone except for lines changed since, also with files that are left
@@ -20,13 +21,16 @@
 //   plan   {t, steps: [{repo, t}], text, state, spent?}   state: open | built | old
 //   stop   {why, t?, over?, spent?}                 why: user | cut | error | limit | login. over: he went on. spent: the seconds of the stopped part, Continue counts from 0
 //   ai     {ai: codex | agy, kind: picture | answer, q: the task, state, text?, pics?: [paths], t?: why not, ms?}   another AI helped. state: set (he adds it) | run | ok | err | stopped
-//   agents {state, t0, ms, list: [{chat, t, model, state, now, t0, ms, why?, files?}]}   the agents of one call. state: run (one waits, works or asks) | stopped (one was stopped: agents.go goes on) | done. Of an agent: wait | run | ask | ok | err | stopped.
-//          chat: its chat (parent = this one; "" in a fork). now: what it does. Time worked: ms + (t0 ? now - t0 : 0). why: one sentence. files: how many it changed
+//   page   {t, site, url, state, steps: [t], n, pics: [path], why?, ms}   the AI used a page in Kural's browser: one for each piece of work. state: works | waits (for his answer) | yours (he has the page) | done | stopped | failed. n: how many steps, steps: the last 60 in words, never what was typed
+//   agents {state, t0, ms, low?, list: [{chat, t, model, role?, state, now, t0, ms, why?, files?, tok?}]}   the agents of one call. state: run (one waits, works or asks) | stopped (one was stopped: agents.go goes on) | done. Of an agent: wait | run | ask | ok | err | stopped.
+//          chat: its chat (parent = this one; "" in a fork). now: what it does. Time worked: ms + (t0 ? now - t0 : 0). why: one sentence. files: how many it changed. role: {t, id?, sign?, color?}, without id it was made up for this. tok: tokens it took, without what was only read again.
+//          low: those that wait do so because the computer has no memory left
 //          An "ask" of an agent stands here too, with the same id and agent: {chat, t}; the answer in either chat settles both. Its own "files" item has own: true and no turn: only to look at
 //   line   {t, tone?}                       one grey line
 //   prs    {branch, what, list: [{repo, state, text, why?, n?, url?, id?, msg?, out?: last lines of a hook or server, note?, can?: push | pr, what commit.again can do with it}]}  state: wait | busy | committed | pushed | review | refused | failed
 //          code: [{p: path, l: [["+" | "-", text]]}], the lines Kural wants to change
-//   Later: split, robot.
+//   rule   {t, done?: yes | no}             "Keep this as a rule?", once in a chat. rules on a "me" item: the names of those its answer got, the first 60; rulesN: how many there were, when more
+//   Later: robot.
 
 export const LINES = 400;
 
@@ -42,12 +46,13 @@ export const META = () => ({
   behind: 0,            // commands of this chat that run on in the background
   parent: "",           // an agent: the id of the chat that leads it. Never in a list of chats, on the Board or in the search
   device: "",           // another computer this chat may work on (state.devices), as long as its chip is there
+  role: null,           // {id, name, sign, color, mode?}: who answers here (host/roles). null: Kural as always. mode: this chat is never freer than that. id "": made up for this agent
   from: "",             // "1.x": brought over from Kural 1.x
-  closed: false,        // he put it in Done on the Board himself. A new message or change opens it again
+  closed: false,        // he put it aside (in Done, on the Board). A new message or change opens it again
   wrote: false,         // something stands in its chat box that he has not sent ("Draft")
 });
 /** Only in the open chat. */
-export const MORE = () => ({ draft: { text: "", chips: [] }, notes: [], t0: 0, spent: 0, context: null, items: [], writing: "" /* the file it writes right now, with the lines so far */ });
+export const MORE = () => ({ draft: { text: "", chips: [] }, notes: [], t0: 0, spent: 0, context: null, items: [], writing: "" /* the file it writes right now, with the lines so far */, tail: "" /* the last lines of it, until something newer is there to read */ });
 export const newChat = (o = {}) => ({ ...META(), ...MORE(), ...o });
 
 const at = (c, id) => { for (let i = c.items.length - 1; i >= 0; i--) if (c.items[i].id === id) return i; return -1; };
@@ -57,6 +62,7 @@ export function apply(c, e) {
   if (e.k === "chat") { const d = c.draft; Object.assign(c, e.set); if (e.set.draft && !e.set.draft.chips) c.draft = { text: e.set.draft.text ?? "", chips: d?.chips || [] }; return c; }
   const i = at(c, e.id); if (i < 0) return c; const it = c.items[i];
   if (e.k === "set") Object.assign(it, e.set);
+  else if (e.k === "rows") { const by = new Map(e.set), l = it.list || []; for (let n = 0; n < l.length; n++) { const d = by.get(l[n].chat); if (d) l[n] = Object.fromEntries(Object.entries({ ...l[n], ...d }).filter(([, v]) => v !== null)); } }
   else if (e.k === "text") it.t = (it.t || "") + e.add;
   else if (e.k === "out") { const l = (it.out || []).concat(e.add); it.out = l.length > LINES ? l.slice(-LINES) : l; }
   else if (e.k === "cut") c.items.splice(i);

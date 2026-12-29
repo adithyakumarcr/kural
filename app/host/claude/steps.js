@@ -1,5 +1,5 @@
 // What a tool does, in plain words, and the cards that ask for it.
-const path = require("path"), os = require("os"), { expand } = require("./policy/paths"), { inside } = require("../projects/paths"), { TOOL: THERE } = require("./policy/computer"), { teamTool } = require("./policy/agents");
+const path = require("path"), os = require("os"), { expand } = require("./policy/paths"), { inside } = require("../projects/paths"), { TOOL: THERE } = require("./policy/computer"), { teamTool } = require("./policy/agents"), { browserTool } = require("./policy/browser");
 const FILES = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]), LOOKS = new Set(["Grep", "Glob", "LS"]);
 const base = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || "", site = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "a page"; } }, short = (t, n = 60) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const server = (tool) => { const m = /^mcp__(.+?)__(.+)$/.exec(tool); return m ? { who: m[1].replace(/^claude_ai_/, "").replace(/[_-]+/g, " "), what: m[2] } : null; };
@@ -8,7 +8,8 @@ const fileOf = (i) => i.file_path || i.notebook_path || "", times = (n, one, man
 /** What it does now: "Reading a.py" */
 function now(tool, i = {}) {
   if (tool === "Read") return `Reading ${base(i.file_path)}`; if (LOOKS.has(tool)) return i.pattern ? `Searching for ${short(i.pattern, 40)}` : "Searching"; if (tool === "Write") return `Writing ${base(i.file_path)}`; if (FILES.has(tool)) return `Changing ${base(fileOf(i))}`;
-  { const t = teamTool(tool); if (t) return { start_agents: "Starting agents", wait_for_agents: "Waiting for the agents", tell_agent: `Telling ${short(i.name, 40)}`, stop_agent: `Stopping ${short(i.name, 40)}` }[t]; }
+  { const t = teamTool(tool); if (t) return { start_agents: "Starting agents", wait_for_agents: "Waiting for the agents", tell_agent: `Telling ${short(i.name, 40)}`, stop_agent: `Stopping ${short(i.name, 40)}`, read_report: `Reading the report of ${short(i.name, 40)}` }[t]; }
+  { const t = browserTool(tool); if (t) return { browser_open: i.go === "close" ? "Closes the page" : i.url ? `Opens ${short(i.url, 60)}` : "Opens a page", browser_look: "Reads the page", browser_act: "Works in the page" }[t]; }
   if (THERE.test(tool)) return { run_command: `Running ${short(i.command, 40)}`, read_file: `Reading ${base(i.path)}`, write_file: `Writing ${base(i.path)}`, list_dir: "Looking at a folder" }[THERE.exec(tool)[1]];
   if (tool === "Bash") return i.description ? short(i.description) : `Running ${short(i.command, 40)}`; if (tool === "WebSearch") return "Searching the web"; if (tool === "WebFetch") return `Reading ${site(i.url)}`; if (tool === "Skill") return `Using ${short(i.skill || i.command || "a skill", 40)}`; const m = server(tool); return m ? `Using ${m.who}` : "Working";
 }
@@ -60,8 +61,8 @@ function there(what, i, v) {
   if (what === "run_command" || what === "write_file") return { t: what === "write_file" ? `Write \`${p}\` on ${n}?` : `Run this on ${n}?`, s: why, ...code, buttons: [[what === "write_file" ? "Write" : "Run", "yes"], ["Skip", "no"]] };
   return { t: v.once ? `Read files on ${n}?` : what === "list_dir" ? `Look at \`${p}\` on ${n}?` : `Read \`${p}\` on ${n}?`, s: v.once ? `It begins with ${p}. Your yes counts for reading in this chat.` : why, buttons: [v.once ? ["Allow in this chat", "always"] : ["Read", "yes"], ["Skip", "no"]] };
 }
-/** The card for a call that must be asked for. v: the policy's verdict. where: "repo/path", or the short absolute one. repo: where a command runs. always: may "Always in this chat" be offered. auto: in Auto he is asked once in a chat. later: the file makes the computer run something later. beside: it lies in the project's folder, next to its repositories */
-function card(tool, i, v, { where, repo, always, auto, later, beside, out }) {
+/** The card for a call that must be asked for. v: the policy's verdict. where: "repo/path", or the short absolute one. repo: where a command runs. always: may "Always in this chat" be offered. auto: in Auto he is asked once in a chat. later: the file makes the computer run something later. env: a file with settings like .env ("secret": as a rule with passwords). beside: it lies in the project's folder, next to its repositories */
+function card(tool, i, v, { where, repo, always, auto, later, env, beside, out }) {
   if (v.computer) return there(THERE.exec(tool)[1], i, v);
   const more = (yes) => [[yes, "yes"], ...(always ? [[every(tool), "always"]] : []), ["Skip", "no"]], why = v.risky?.why || "", code = FILES.has(tool) ? { code: lines(tool, i, where) } : {};
   if (v.remote) {
@@ -74,9 +75,9 @@ function card(tool, i, v, { where, repo, always, auto, later, beside, out }) {
   const whole = tool === "Bash" ? { code: String(i.command || "").trim() } : code;       // all of it: nothing may hide behind a "…"
   if (v.access === "context") return { t: `This needs a change in ${and(v.repos)}. ${v.repos.length > 1 ? "They are" : "It is"} context only.`, s: "", ...whole, buttons: [["Allow in this chat", "allow"], ["Skip", "no"]] };
   if (v.access === "ask") return { t: `May I change ${and(v.repos)}?`, s: "You want to be asked first. Your yes counts for this answer.", ...whole, buttons: [["Change it", "yes"], ["Skip", "no"]] };
-  if (tool === "Bash") { const c = String(i.command || "").trim(), long = c.length > 80 || /[\n`]/.test(c); return { t: long ? `Run this in ${repo}?` : `Run \`${c}\` in ${repo}?`, s: [i.description, why].filter(Boolean).map((x) => x.replace(/\.$/, "")).join(". ") + (i.description || why ? "." : ""), ...(long ? { code: c } : {}), buttons: more("Run") }; }
-  if (tool === "Read") return { t: `Read ${where}?`, s: why || "It is outside this project.", buttons: more("Read") }; if (LOOKS.has(tool)) return { t: `Search in ${where || repo}?`, s: why || "It is outside this project.", buttons: more("Search") };
-  if (FILES.has(tool)) return { t: `Change ${where}?`, s: why || out || (!later && beside ? "It is in the project’s folder, but in none of its repositories." : !later && (path.isAbsolute(where) || where.startsWith("~")) ? "It is outside this project." : "This file can make the computer run something later."), ...code, buttons: more("Change it") };
+  if (tool === "Bash") { const c = String(i.command || "").trim(), long = c.length > 80 || /[\n`]/.test(c); return { t: long ? `Run this in ${repo}?` : `Run \`${c}\` in ${repo}?`, s: [i.description, why, v.reads].filter(Boolean).map((x) => x.replace(/\.$/, "")).join(". ") + (i.description || why || v.reads ? "." : ""), ...(long ? { code: c } : {}), buttons: more("Run") }; }
+  if (tool === "Read") return { t: `Read ${where}?`, s: why || out || "It is outside this project.", buttons: more("Read") }; if (LOOKS.has(tool)) return { t: `Search in ${where || repo}?`, s: why || out || "It is outside this project.", buttons: more("Search") };
+  if (FILES.has(tool)) return { t: `Change ${where}?`, s: why || out || (!later && beside ? "It is in the project’s folder, but in none of its repositories." : !later && (path.isAbsolute(where) || where.startsWith("~")) ? "It is outside this project." : env ? `The project’s programs read their settings here${env === "secret" ? ", often passwords and keys too" : ""}.` : "This file can make the computer run something later."), ...code, buttons: more("Change it") };
   if (tool === "WebFetch") return { t: `Read ${site(i.url)}?`, s: short(i.url, 200), buttons: more("Allow") }; if (tool === "WebSearch") return { t: `Search the web for “${short(i.query, 120)}”?`, s: "", buttons: more("Allow") };
   const m = server(tool); return { t: m ? `Use ${m.who}: ${m.what.replace(/[_-]+/g, " ")}?` : `Use ${tool}?`, s: why, code: JSON.stringify(i, null, 1), buttons: auto && !v.main ? [["Allow in this chat", "always"], ["Skip", "no"]] : more("Allow") };
 }

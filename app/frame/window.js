@@ -72,13 +72,15 @@ class FrameWindow extends EE {
   /** Puts the views into their order. Adding a view that is there already only moves it. */
   _raise(top) { const l = [...this.views].filter(([, s]) => s.shown).sort((a, b) => a[1].level - b[1].level || (a[0] === top) - (b[0] === top)).map(([v]) => v); if (this.lifted) l.push(this.page); for (const v of l) this.win.contentView.addChildView(v); }
 
-  /** back: Esc closed what a press had opened, and that press took the keyboard out of the editor (native.js of the page): it goes back there. */
-  lift(on, back) {
+  /** back: Esc closed what a press had opened, and that press took the keyboard out of the editor (native.js of the page): it goes back there. at: he closed it with a click on
+      the view that stands there (its place as the page gave it): it gets the keyboard, whoever had it before. */
+  lift(on, back, at) {
     if (on === this.lifted) return; this.lifted = on;
     if (on) { this.before = this._usable(this.focused); if (this.before !== this.page) this.from = null; this._raise(); this.focused = this.page; if (this.win.isFocused()) this.wc.focus(); }
-    else { this._raise(); this.win.contentView.addChildView(this.page, 0); const v = (back && this._usable(this.from)) || this._usable(this.before) || this.page; this.before = this.from = null; this.focused = v; if (this.win.isFocused()) v.webContents.focus(); }
+    else { this._raise(); this.win.contentView.addChildView(this.page, 0); const v = this._under(at) || (back && this._usable(this.from)) || this._usable(this.before) || this.page; this.before = this.from = null; this.focused = v; if (this.win.isFocused()) v.webContents.focus(); }
     this.emit("lift", on);
   }
+  _under(at) { if (!at) return null; const x = at.x + at.w / 2, y = at.y + at.h / 2; return [...this.views].filter(([v, { css: c }]) => c && this._usable(v) && x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h).sort((a, b) => b[1].level - a[1].level)[0]?.[0] || null; }
   /** The keyboard to a view (the page without one). It stays there when a list that is open now closes. */
   keyboard(view = this.page) { if (!this._usable(view)) return; this.from = null; if (this.lifted) this.before = view; else this.focused = view; if (!this.win.isFocused()) return; if (!this.lifted || view === this.page) view.webContents.focus(); }
   front() { const w = this.win; if (w.isMinimized()) w.restore(); if (!w.isVisible()) w.show(); w.focus(); w.moveTop(); }

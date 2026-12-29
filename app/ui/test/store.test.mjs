@@ -93,6 +93,7 @@ test("the preview offers the app of a repo the chat changed, then a web page", a
   assert.equal(appOf(list, { items: [{ k: "files", f: [["api/a.js", 1, 0]] }] }).id, "api");
   assert.equal(appOf(list, { items: [{ k: "files", undone: true, f: [["api/a.js", 1, 0]] }] }).id, "panel");
   assert.equal(appOf(list, null, "api").id, "api");
+  const shop = ["shop/api", "shop/web"].map((id) => ({ id, url: "" })), did = (p) => ({ items: [{ k: "files", f: [[p, 1, 0]] }] }); assert.equal(appOf(shop, did("shop/web/a.vue")).id, "shop/web", "a folder of a repo"); assert.equal(appOf(shop, did("shop/webby/a.vue")).id, "shop/api");
 });
 test("one answer, one notification: the host's tell, never a second one made from the chat's state", async () => {
   const { onEvent } = await import("../src/core/actions.js");
@@ -149,4 +150,10 @@ test("a question of the editor goes away when nobody waits for its answer any mo
   const pid = S.projectId, of = (a) => S.asks.some((q) => q.id === `bridge ${pid} ${a}`), ask = (a, calm) => A.onEvent("bridge.ui", { project: pid, a, kind: "ask", t: "Which one?", items: ["Mine"], ...(calm ? { calm } : {}) });
   ask(901); ask(902); assert.ok(of(901) && of(902)); A.onEvent("bridge.ui.end", { project: pid, a: 901 }); assert.ok(!of(901) && of(902)); A.onEvent("bridge.ui.end", { project: pid, a: 902 });
   ask(903, true); ask(904, true); A.onEvent("bridge.ui.end", { project: pid, a: 903 }); await until(() => of(904)); assert.equal(of(903), false); A.onEvent("bridge.ui.end", { project: pid, a: 904 }); assert.equal(S.asks.length, 0);
+});
+
+test("a clone he hid doesn't take him away from the chat he writes in: a tab and a line with Open; with its box still there it opens at once", async () => {
+  A.call.use(standin({ speed: 200 })); await until(() => S.linked && S.ready && S.projects.length >= 2); A.go("chat"); const here = S.projectId, name = () => S.projects.find((p) => p.id === S.projectId).name;
+  assert.equal(await A.clone("https://git.example/gripper.git", "/w", () => true), ""); await until(() => S.projects.some((p) => p.name === "gripper")); assert.equal(S.projectId, here); assert.equal(S.toast.text, "gripper is cloned"); assert.equal(S.toast.does, "Open");
+  await S.toast.undo(); assert.equal(name(), "gripper"); assert.equal(await A.clone("https://git.example/feeder.git", "/w", () => false), ""); assert.equal(name(), "feeder"); await A.openProject(here);
 });

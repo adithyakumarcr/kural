@@ -13,3 +13,8 @@ test("the buttons at a marking come for a whole line, not for a word", () => {
   assert.equal(wholeLine(doc, sel(0, 6, 2, 3)), true);
   assert.equal(wholeLine(doc, sel(1, 0, 1, 0)), false);
 });
+
+test("Add to Chat is in the Explorer's right click for a file and a folder, like Ctrl+L there; not for a whole project folder", () => {
+  const item = require("../package.json").contributes.menus["explorer/context"].find((m) => m.command === "kuralBridge.addToChat");
+  assert.match(item.when, /!explorerResourceIsRoot/); assert.doesNotMatch(item.when, /explorerResourceIsFolder/);
+});

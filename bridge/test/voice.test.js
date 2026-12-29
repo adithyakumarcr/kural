@@ -45,3 +45,20 @@ test("what the host asks for itself: the editor in two, a folder in the Explorer
 test("no language extension answers for the project: the names are read from its files", async () => {
   Object.assign(stub.workspace, { findFiles: async () => [uri("v.py"), uri("w.py")], fs: { readFile: async (u) => Buffer.from(/v\.py/.test(u.fsPath) ? "x = 1\ndef preflow_seconds(s):\n" : "def other():\n") } }); assert.deepEqual((await ask("names", { q: "preflow seconds" })).v.list, [{ t: "preflow_seconds", line: 2, kind: "function", path: "r/v.py" }]);
 });
+test("next change: Kural's own, else Git's; where there is none it is said, and keep and undo without one too", async () => {
+  for (const what of ["nextChange", "keep", "undo", "definition", "references"]) assert.equal((await ask("nav", { what })).v.t, "No file is open."); const e = (stub.window.activeTextEditor = editor("a.py", ["a", "b", "c"]));
+  assert.equal((await ask("nav", { what: "nextChange" })).ok, true, "Kural's own"); assert.equal(ran.length, 1); assert.equal((await ask("nav", { what: "undo" })).ok, true);
+  for (const x of ["next", "keep", "undo"]) stub.answers[`kuralBridge.place.${x}`] = false; assert.match((await ask("nav", { what: "nextChange" })).v.t, /no other change/); for (const what of ["keep", "undo"]) assert.match((await ask("nav", { what })).v.t, /isn’t in one of Kural’s changes/);
+  stub.answers["workbench.action.editor.nextChange"] = () => { e.selection = new Selection(2, 0, 2, 0); }; assert.equal((await ask("nav", { what: "nextChange" })).ok, true);
+});
+test("definition and references from the beginning of a line: the name it calls or defines; without a language extension from the text", async () => {
+  const lines = ["import x", "", "def seconds(s):", "    return s", "", "gas = seconds(settings)", "", "other(1)"], open = (at, c = 0) => { const e = (stub.window.activeTextEditor = editor("a.py", lines, at)); e.selection = new Selection(at, c, at, c); Object.assign(e.document, { lineAt: (l) => ({ text: lines[l] }), getWordRangeAtPosition: () => undefined }); return e; };
+  let e = open(5), at; stub.answers["vscode.executeDefinitionProvider"] = (u, p) => { at = p; return [{}]; }; assert.equal((await ask("nav", { what: "definition" })).ok, true); assert.deepEqual([at.line, at.character], [5, 6]); assert.equal(ran.at(-1)[0], "editor.action.revealDefinition");
+  stub.answers = {}; e = open(5); await ask("nav", { what: "definition" }); assert.equal(e.selection.active.line, 2); e = open(2); await ask("nav", { what: "references" }); assert.deepEqual(ran.at(-1), ["workbench.action.findInFiles", { query: "seconds", triggerSearch: true }]);
+  stub.workspace.findFiles = async () => []; open(7); assert.equal((await ask("nav", { what: "definition" })).v.t, "I can’t find where other is defined."); open(1); assert.equal((await ask("nav", { what: "definition" })).v.t, "The cursor isn’t on a name.");
+});
+test("the Explorer and Source Control come when he says so, and a heading with signs in it is a name as any other", async () => {
+  await ask("nav", { what: "explorer" }); assert.deepEqual(ran.at(-1), ["workbench.view.explorer"]); await ask("nav", { what: "scm" }); assert.deepEqual(ran.at(-1), ["workbench.view.scm"]);
+  const e = (stub.window.activeTextEditor = editor("a.md", ["# C++ [new]"], 0)); e.selection = new Selection(0, 0, 0, 0); Object.assign(e.document, { lineAt: () => ({ text: "# C++ [new]" }) }); stub.answers = {}; stub.workspace.findFiles = async () => [];
+  const r = await ask("nav", { what: "definition" }); assert.doesNotMatch(r.v.t, /didn’t work/);
+});

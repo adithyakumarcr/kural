@@ -25,7 +25,7 @@ function makeHide() {
   const { secrets } = require("./policy/scripts"), seen = new Map(), names = new Map(); let re = null, long = 0;
   function add(list) {
     let n = 0; for (const [v, name] of list) if (v && !names.has(v) && !COMMON.test(v) && names.size < 3000) { names.set(v, name); n++; } if (!n) return;
-    const l = [...names.keys()].sort((a, b) => b.length - a.length); long = Math.min(300, l[0].length); re = new RegExp(`(?<![A-Za-z0-9])(?:${l.map(esc).join("|")})(?![A-Za-z0-9])`, "g");
+    const l = [...names.keys()].sort((a, b) => b.length - a.length); long = Math.min(4096 /* a key in one line, a token */, l[0].length); re = new RegExp(`(?<![A-Za-z0-9])(?:${l.map(esc).join("|")})(?![A-Za-z0-9])`, "g");
   }
   /** One secret file, as it is now. What stood in it before stays hidden. */
   function learn(f) {

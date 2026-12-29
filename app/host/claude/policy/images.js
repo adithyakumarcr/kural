@@ -1,7 +1,7 @@
 // Containers that need one yes in a chat, not one at every start: databases, caches and a web server from their plain image, and nothing of his own in them that
 // could send something (7D1). Everything here must be understood: one word that this file doesn't know, and the container asks each time. Not eclipse-mosquitto: it
 // talks to machines.
-const fs = require("fs"), path = require("path"), F = require("./scripts"), { expand } = require("./paths"), { where, urls, ips } = require("./hosts");
+const fs = require("fs"), path = require("path"), F = require("./scripts"), { expand, follow } = require("./paths"), { where, urls, ips } = require("./hosts");
 const IMAGE = /^(?:docker\.io\/)?(?:library\/)?(?:postgres|mysql|mariadb|mongo|redis|memcached|rabbitmq|nginx)(?::[\w.-]+)?(?:@sha256:[\da-f]+)?$/, DATA = /^\/(?:var\/lib\/(?:postgresql|mysql|rabbitmq|mongodb)(?:\/[\w./-]*)?|data(?:\/db|\/configdb)?|usr\/share\/nginx\/html)\/?$/;
 const KEYS = /^(image|container_name|hostname|restart|ports|expose|environment|volumes|depends_on|networks|profiles|healthcheck|user|platform|init|tty|stdin_open|read_only|tmpfs|shm_size|mem_limit|cpus|stop_grace_period|labels|cap_drop)$/;
 const HOSTS = /(?:^|[_\W])(?:host(?:name)?|ip|addr(?:ess)?|ur[li]|endpoint|server|broker|target|robot|plc|controller|upstream|\w+_pass|mirror|peer|node)s?\d*["']?\s*[:=\s]\s*["']?([a-z][\w-]*(?:\.[\w-]+)*)(?=[:\s;,"'/]|$)/gim;
@@ -13,7 +13,7 @@ const named = (t, next) => [...t.matchAll(HOSTS)].every((m) => /^(true|false|on|
 const env = (k, v, next) => /^\w+$/.test(k) && typeof v === "string" && !/[$`]/.test(v) && mute(v, next) && named(`${k}=${v}`, next) && !CALLS.test(k) && !/^(LD_|.*(ARGS|OPTS|OPTIONS)$)/.test(k);
 /** What is mounted: a volume of docker, a folder with data, a config or .sql file in which nothing calls anybody. */
 function mount(src, dst, at, next) {
-  if (!dst || !/^\//.test(dst) || /[$`*]/.test(src + dst)) return false; if (!src || /^[\w][\w.-]*$/.test(src)) return true; if (!/^[.~/]/.test(src)) return false; const f = path.resolve(at, expand(src)); let s = null; try { s = fs.statSync(f); } catch { return DATA.test(dst) && !/\.sock$/.test(f); /* (Docker on a Mac gives its own, also where the Mac shows none) */ }
+  if (!dst || !/^\//.test(dst) || /[$`*]/.test(src + dst)) return false; if (!src || /^[\w][\w.-]*$/.test(src)) return true; if (!/^[.~/]/.test(src)) return false; const f = follow(at, expand(src)); let s = null; try { s = fs.statSync(f); } catch { return DATA.test(dst) && !/\.sock$/.test(f); /* (Docker on a Mac gives its own, also where the Mac shows none) */ }
   if (s.isDirectory()) return DATA.test(dst); if (!s.isFile() || !/\.(sql|conf|cnf|ini)$/.test(f) || !/\.(sql|conf|cnf|ini)$/.test(dst) || s.size > 1 << 20) return false; const t = F.text(f); return typeof t === "string" && (t !== "" || !s.size) && !CALLS.test(t) && mute(t, next) && named(t.replace(/^\s*(#|--|;).*$/gm, "").replace(/\blisten\s+[^;]*;|\bserver_name\s+[^;]*;/g, ""), next);
 }
 /** docker run. opts: its options, image: the last word. */

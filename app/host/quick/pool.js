@@ -3,6 +3,8 @@
 const fs = require("fs");
 const { Claude } = require("../claude/process");
 
+// Claude Code gives a session a name for the terminal's title: two more requests to the model, sent just before the question itself, and once more after every /clear
+const ALONE = { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: "1" };
 const LOGIN = /not logged in|please run \/login|invalid api key|authentication/i;
 
 class Pool {
@@ -12,7 +14,7 @@ class Pool {
   start() {
     const o = this.o, bin = o.bin(); if (!bin) return o.log("quick: claude is not on this computer"), null;
     const slot = { expect: [], count: 0 }, tmp = `${o.tmp}-${this.n++}`;
-    slot.cp = new Claude({ bin, cwd: o.cwd, tmp, model: o.model, system: o.system, env: o.env, tools: [], safe: true, persist: false }, {
+    slot.cp = new Claude({ bin, cwd: o.cwd, tmp, model: o.model, system: o.system, effort: o.effort, env: { ...o.env, ...ALONE }, tools: [], safe: true, persist: false }, {
       message: (m) => this.got(slot, m), log: o.log,
       exit: (x) => {
         // ended by itself, not by us: host.log says why
@@ -28,13 +30,15 @@ class Pool {
     if (m.type === "rate_limit_event") return void this.o.event?.(m);
     const head = slot.expect[0]; if (!head) return;
     if (m.type === "stream_event") {
+      if (head.done && head.o) { if (m.event?.delta?.type === "text_delta") { head.any = true; head.o.more?.(m.event.delta.text); } else if (m.event?.type === "content_block_start" && /thinking/.test(m.event.content_block?.type || "")) head.o.thinks?.(); }
       // Tab: show it as soon as it is written, not when the turn has ended
       if (head.done && this.o.earlyStop && m.event?.delta?.type === "text_delta") { head.text += m.event.delta.text; if (head.text.includes(this.o.earlyStop)) head.done({ text: head.text }); }
       return;
     }
+    if (m.type === "system" && m.subtype === "api_retry" && head.done) { const error = head.o?.retry?.(m); if (error) { head.done({ error }); this.retire(slot); this.fill(); } return; }
     if (m.type !== "result") return;
     slot.expect.shift();
-    if (head.done) { const text = String(m.result || ""); head.done(m.is_error ? { error: LOGIN.test(text) ? "login" : "claude" } : { text }); }
+    if (head.done) { const text = String(m.result || ""); if (head.o?.more && !head.any && !m.is_error && text) head.o.more(text); head.done(m.is_error ? { error: LOGIN.test(text) ? "login" : "claude", raw: text.slice(0, 600) } : { text }); }
     if (head.clear) { if (!slot.expect.length) this.wake(); return; }
     if (slot.count >= this.o.restartAfter) { this.retire(slot); this.fill(); return; }
     slot.expect.push({ clear: true }); slot.cp.send("/clear");        // the next question starts fresh (no request to the model)
@@ -50,8 +54,8 @@ class Pool {
   warm() { this.touch(); this.fill(); }
   stop() { clearTimeout(this.idle); for (const s of [...this.slots]) this.retire(s); this.wake(); }
 
-  /** -> {text} | {error: missing|login|stopped|slow|claude} | {cancelled: true} */
-  async ask(prompt, signal) {
+  /** o: {more(text): what it writes, as it comes, thinks(): it thinks first, retry(m): it could not reach Claude and tries again; what this returns ends it as an error}. -> {text} | {error: missing|login|stopped|slow|claude} | {cancelled: true} */
+  async ask(prompt, signal, o = null) {
     this.touch(); this.fill();
     let slot;
     for (;;) {
@@ -63,7 +67,7 @@ class Pool {
     }
     slot.count++;
     return new Promise((resolve) => {
-      const entry = { text: "", done: null };
+      const entry = { text: "", done: null, o };
       const timer = setTimeout(() => { entry.done?.({ error: "slow" }); this.retire(slot); }, this.o.timeoutMs);
       const stop = () => { entry.done?.({ cancelled: true }); slot.cp.interrupt(); };
       entry.done = (v) => { entry.done = null; clearTimeout(timer); signal.removeEventListener("abort", stop); resolve(v); };
@@ -72,4 +76,6 @@ class Pool {
     });
   }
 }
-module.exports = { Pool };
+/** Claude Code tries again ten times, for minutes and in silence. Whoever waits in front of a small box is told after some seconds. m: its api_retry */
+const given = (m) => (m.error_status == null ? m.attempt > 2 && "offline" : m.attempt > 4 && "busy");
+module.exports = { Pool, given };

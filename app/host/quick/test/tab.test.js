@@ -27,6 +27,69 @@ test("what the model on this computer wrote: only what belongs at the cursor", (
   assert.equal(fim.spot("a.py", "x = 1", "").block, false); assert.equal(fim.spot("a.py", "if x:", "").block, true); assert.equal(fim.spot("a.js", "f(", ")").block, false);
 });
 
+test("in a comment: words on this line, after a complete one the code; no formula and no code where words belong", () => {
+  const t = (raw, before, after = "", file = "a.py") => fim.tidy(raw, { path: file, before, after }), py = "x = 1\n\n";
+  assert.equal(t(" area of a rectangle\ndef area(w, h):", `${py}#`), " area of a rectangle"); assert.equal(t("area\nb", `${py}# `), "area"); assert.equal(t("gest side", `${py}# the lon`), "gest side");
+  assert.equal(t("\ndef area(w, h):\n    return w * h\n\nx", `${py}# area of a rectangle`), "\ndef area(w, h):\n    return w * h", "a complete one: the code below it");
+  assert.equal(t("area of it", `${py}#`), " area of it", "with the space he left out"); assert.equal(t("# area of it", `${py}#`), " area of it", "not a second sign");
+  for (const bad of ["return w * h", "import os", "a.b = 3", "api:", "Copyright 2020 Somebody", "-*- coding: utf-8 -*-", "geo.py", "!/bin/bash"]) assert.equal(t(bad, `${py}#`), "", bad);
+  assert.equal(t("gitude = 11.2", `${py}# lon`), ""); assert.equal(t("\n# b = 2", `${py}# the first of it`), ""); assert.equal(t("\n# b = 2", `${py}# a = 1`), "\n# b = 2"); assert.equal(t("\n# and the second", `${py}# the first`), "", "after a finished comment comes code"); assert.equal(t(" to the origin", `${py}# move `), "to the origin"); assert.equal(t("\n# and the third", `${py}# the first\n# the second`), "\n# and the third", "several lines of comment go on");
+  assert.equal(t("return the width of it", `${py}# `), "return the width of it", "these are words");
+  assert.equal(t("!/bin/bash", "#", "", "run.sh"), "!/bin/bash"); assert.equal(t("!/bin/bash", "#", "", "a.yaml"), ""); assert.equal(t("!/bin/bash", "#", "", "a.md"), ""); assert.equal(t("Kural", "#", "", "a.md"), " Kural"); assert.equal(t("# Use", "# Kural\n\n#", "", "a.md"), "# Use");
+  for (const [file, sign] of [["a.js", "//"], ["a.sql", "--"], ["a.yaml", "#"], ["Dockerfile", "#"], [".gitignore", "#"], ["requirements.txt", "#"], ["a.html", "<!--"], ["a.css", "/*"], ["a.lisp", ";;"], ["a.tex", "%"]]) assert.equal(t("what it does\nx", `a\n${sign}`, "", file), " what it does", file);
+  assert.equal(t("what it does */", "a;\n/*", " */\nb", "a.js"), " what it does"); assert.equal(t("include <vector>", "#", "", "a.cpp"), "include <vector>");
+  assert.equal(fim.spot("run", "#!/bin/sh\n#", "").note, true, "a script without an ending"); assert.equal(fim.spot("a.js", "a\n  *b", "").note, false);
+  // a docstring that was just opened
+  const d = 'def f(a):\n    """'; assert.equal(t("\n    Adds one.\n    ", d, '"""\n    return a'), "Adds one."); assert.equal(t("\n    Adds one.\n", d, "\n    return a"), 'Adds one."""'); assert.equal(t("x = 1", `${d}Adds one."""`, ""), "x = 1");
+  assert.match(fim.prompt({ path: "a.py", before: "x\n#", after: "" }), /x\n# <\|fim_suffix/); assert.match(fim.prompt({ path: "a.sh", before: "#", after: "" }), /<\|fim_prefix\|>#<\|fim_suffix/);
+});
+
+test("an answer that Kural ends itself is an answer; without words for a comment it asks once more; taken back is taken back", async (t) => {
+  let say = () => "";
+  const o = await ollama.start({ token: 1, say: (b) => say(b) }), local = require("../local")({ url: o.url }), model = "qwen2.5-coder:1.5b-base"; t.after(() => o.close());
+  const ask = (before, more) => local.complete(model, { path: "a.py", before, after: "", calm: true, ...more }, new AbortController().signal), long = Array.from({ length: 40 }, (_, i) => `line${i} = 1`).join("\n");
+  say = () => ` area of it\n${long}`; assert.deepEqual(await ask("x = 1\n#"), { text: " area of it" });
+  say = () => `\ndef f():\n    return 1\n\n\ndef g():\n${long}`; assert.deepEqual(await ask("x = 1\n# area of it"), { text: "\ndef f():\n    return 1" });
+  say = () => `def f():\n    return 1\n\ny = 2\n${long}`; assert.deepEqual(await ask("x = 1\n\n"), { text: "def f():\n    return 1" }); assert.equal(o.seen.filter((x) => x.url === "/api/generate").length, 3);
+  say = (b) => (b.endsWith("# The ") ? "width of it" : "import os"); assert.deepEqual(await ask("x = 1\n#"), { text: " The width of it" }); assert.equal(o.seen.filter((x) => x.url === "/api/generate").length, 5);
+  // a finished comment: the model ends the line, or goes on with one more comment; asked once more from the next line on, the code comes
+  for (const first of ["\n", "", "\n# and then the height"]) { say = (b) => (b.endsWith("# area of it\n") ? "def area(w, h):\n    return w * h\n\nx = 1" : first); assert.deepEqual(await ask("x = 1\n# area of it"), { text: "\ndef area(w, h):\n    return w * h" }, JSON.stringify(first)); }
+  const asks = () => o.seen.filter((x) => x.url === "/api/generate").length, n = asks(); assert.deepEqual(await ask("x = 1\n# area of it", { after: "\nw * h" }), { text: "" }, "its code stands there already"); assert.equal(asks(), n + 1);
+  say = () => "\n# second line"; assert.deepEqual(await ask("# first line\n# and more"), { text: "\n# second line" }, "several lines of comment go on");
+  say = () => "\u8fd4\u56de\u9762\u79ef"; assert.deepEqual(await ask("x = 1\n# "), { text: "\u8fd4\u56de\u9762\u79ef" }, "words in other scripts");
+  assert.equal(fim.enough("wide wid", { path: "a.py", before: "x = 1\n#", after: "", start: fim.START }, true), false, "no half words");
+  const stop = new AbortController(), p = local.complete(model, { path: "a.py", before: "SLOWLY\n#", after: "" }, stop.signal); await until(() => /SLOWLY/.test(o.seen.at(-1).body.prompt)); stop.abort(); assert.deepEqual(await p, { cancelled: true }); await until(() => o.seen.at(-1).url === "cancelled");
+});
+
+test("a comment gets words, not the first line of a script once more and not a step of a workflow", () => {
+  const w = (path, before, l) => fim.words(l, { path, before, after: "\nset -e\n" });
+  assert.equal(w("run.sh", "#!/bin/sh\n# ", "!/bin/sh"), ""); assert.equal(w("run.sh", "#", "!/bin/sh"), "!/bin/sh"); assert.equal(w("run.sh", "#!/bin/sh\n# ", "Runs the tests"), "Runs the tests");
+  assert.equal(w("ci.yaml", "steps:\n  # ", "- uses: actions/setup-python@v4"), ""); assert.equal(w("ci.yaml", "steps:\n  # ", "- name: Set up Python"), ""); assert.equal(w("ci.yaml", "steps:\n  # ", "The tests"), "The tests");
+});
+test("Markdown: a title's signs once, something for an empty line, never only signs; a block of code counts as its language", async (t) => {
+  const m = (raw, before, after = "") => fim.tidy(raw, { path: "a.md", before, after }), doc = "# Kural\n\n## Use\n\nStart it.\n\n";
+  for (const [raw, line, want] of [["#", "##", ""], ["## Install", "##", " Install"], [" Install\nx", "##", " Install"], ["## Install", "## ", "Install"], ["Install", "#", "# Install"], ["# Use", "#", ""], ["Copyright (c) 2019", "## ", ""], ["-", "- ", ""], ["- a thing", "- ", "a thing"], ["a thing", "- ", "a thing"], ["`", "```bash", ""], ["|---|", "", "|---|"]]) assert.equal(m(raw, doc + line), want, `${line} + ${raw}`);
+  assert.equal(m("# Other", "# Kural\n"), "", "no second title for the whole file"); assert.equal(m("\nIt does this.", "# Kural\n", "\nMore."), "\nIt does this.\n", "what stands below stays a paragraph of its own");
+  assert.match(fim.prompt({ path: "a.md", before: `${doc}#`, after: "" }), /\n## <\|fim_suffix/); assert.match(fim.prompt({ path: "a.md", before: `${doc}##`, after: "" }), /\n## <\|fim_suffix/);
+  assert.equal(fim.spot("a.md", "```bash\n# copy", "").note, true); assert.equal(fim.spot("a.md", "```js\n// copy", "").note, true); assert.equal(fim.spot("a.md", "```bash\nls\n```\n# copy", "").note, false);
+  assert.equal(fim.words("## Install", { path: "a.md", before: `${doc}##`, after: "" }), " Install", "Claude's answers too");
+  // nothing for an empty line: asked once more, with a beginning
+  let say = () => ""; const o = await ollama.start({ token: 1, say: (b) => say(b) }), local = require("../local")({ url: o.url }); t.after(() => o.close());
+  const ask = (before, after = "") => local.complete("qwen2.5-coder:1.5b-base", { path: "a.md", before, after, calm: true }, new AbortController().signal);
+  say = (b) => (b.endsWith("## Use\n\nThis ") ? "starts it." : ""); assert.deepEqual(await ask("# Kural\n\n## Use\n", "\nStart it."), { text: "\nThis starts it.\n" });
+  say = (b) => (b.endsWith("Start it.\n\n## ") ? "Stop" : "\n"); assert.deepEqual(await ask("# Kural\n\nStart it.\n"), { text: "\n## Stop" });
+  const n = o.seen.length; say = () => ""; assert.deepEqual(await ask("# Kural\n\nOne.\n", "\nTwo."), { text: "" }); assert.equal(o.seen.length, n + 1, "between two paragraphs nothing is made up");
+});
+
+test("values in brackets: whole entries, the closing bracket stays, a closed string is not left", async (t) => {
+  const f = (raw, before, after = "", cut = false, file = "a.sql") => fim.tidy(raw, { path: file, before, after }, cut), into = "INSERT INTO parts (name, weight) VALUES (";
+  assert.equal(f("'bolt', 0.5), ('nut', 0.3), ('scr", into, "", true), "'bolt', 0.5), ('nut', 0.3)"); assert.equal(f("'bolt', 0.5);", into), "'bolt', 0.5);"); assert.equal(f("'bolt', 0.5);", into, ")"), "'bolt', 0.5");
+  const py = '    db.execute("INSERT INTO parts VALUES ('; assert.equal(f('?, ?)", (name, weight))', py, '")\n', false, "a.py"), "?, ?)"); assert.equal(f('?, ?)", (name, weight))', py, "", false, "a.py"), '?, ?)", (name, weight))');
+  assert.equal(f("a, b);", "  run(", "\n});\n", false, "a.js"), "a, b);", "what stands below may close more than is known here");
+  const o = await ollama.start({ token: 40, say: () => "'a', 1), ('b', 2), ('c', 3), ('d', 4), ('e', 5), ('f', 6), ('g', 7)" }), local = require("../local")({ url: o.url }); t.after(() => o.close());
+  const { text } = await local.complete("qwen2.5-coder:1.5b-base", { path: "a.sql", before: into, after: "" }, new AbortController().signal); assert.match(text, /^'a', 1\)(, \('\w', \d\))+$/, text);
+});
+
 test("on a Mac: Ollama is opened as the app it is, only at its usual address; Apple's chips have room for the larger model", () => {
   const { opener, apple } = require("../local"), at = (u) => new URL(u), app = "/Applications/Ollama.app/Contents/Resources/ollama", usual = at("http://127.0.0.1:11434");
   assert.deepEqual(opener(app, usual, "darwin"), ["/usr/bin/open", ["-g", "-j", "-a", "/Applications/Ollama.app"]]); assert.equal(opener("/opt/homebrew/bin/ollama", usual, "darwin"), null); assert.equal(opener(app, at("http://127.0.0.1:11500"), "darwin"), null); assert.equal(opener("/usr/bin/ollama", usual, "linux"), null);

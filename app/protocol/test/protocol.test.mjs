@@ -24,3 +24,6 @@ test("the stand-in answers, asks, and the page ends with the same chat", async (
   const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(f()); }; const c = mine[id].chat; await until(() => c.status === "ask"); await call("chat.answer", { id, item: c.items.findLast((i) => i.k === "ask").id, key: "yes" }); await until(() => c.status === "idle");
   assert.deepEqual(c, (await call("chat.open", { id })).chat); assert.deepEqual(c.items.map((i) => i.k), ["me", "step", "ask", "term", "files", "ans"]);
 });
+test("rows: only the lines that changed, null takes a field away, an unknown one does nothing", () => {
+  const c = newChat({ id: "c", items: [{ k: "agents", id: "a", list: [{ chat: "1", state: "run", now: "Reading" }, { chat: "2", state: "wait" }] }] }), two = c.items[0].list[1]; apply(c, { k: "rows", id: "a", set: [["1", { state: "ok", now: null, tok: 5 }], ["9", { state: "ok" }]] }); assert.deepEqual(c.items[0].list, [{ chat: "1", state: "ok", tok: 5 }, { chat: "2", state: "wait" }]); assert.equal(c.items[0].list[1], two); apply(c, { k: "rows", id: "zz", set: [] });
+});

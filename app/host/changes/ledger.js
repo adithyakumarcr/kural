@@ -1,17 +1,18 @@
 // Who changed what. The engine says before and after every tool; everything that happened outside of these moments is somebody
 // else's: the user's, another chat's. A chat's own change is then a list of steps (before -> after), and "without this chat" is
 // today's file with these steps taken back by a three-way merge, the newest first. In doubt a line is the user's.
-const fs = require("fs"), path = require("path"), crypto = require("crypto"), G = require("./git"), makeBook = require("./book"), { count, ops, fine, lines, words } = require("./merge"), { real, nfc, inside: under } = require("../projects/paths"), { junk, breath } = require("../core/files"), { writes } = require("./writes");
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), G = require("./git"), makeBook = require("./book"), { count, ops, fine, lines, words, tally, kept } = require("./merge"), { real, nfc, inside: under } = require("../projects/paths"), { junk, breath, look: glance, apart: itself } = require("../core/files"), { writes } = require("./writes");
 const HOLD = 3000, QUICK = 10000, SHORT = 3000, MANY = 3000, NOISE = new Set(["node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", "out", "target", ".next", ".cache"]);
 
 module.exports = (ctx, store) => {
-  const B = makeBook(ctx), busy = new Map(), tokens = new Map(), early = new Set() /* commands whose first picture is being taken */, fresh = new Map(), hooks = { first: async () => {}, settle: async () => {}, stays: async () => new Map(), recover: async () => {} }, P = () => ctx.areas.projects, wait = (ms) => new Promise((r) => setTimeout(r, ms)); const { snap, same, three } = store;
+  const B = makeBook(ctx), busy = new Map(), tokens = new Map(), early = new Set() /* commands whose first picture is being taken */, fresh = new Map(), hooks = { page: async () => {} /* a page he just opened comes first */, first: async () => {}, settle: async () => {}, stays: async () => new Map(), recover: async () => {} }, P = () => ctx.areas.projects, wait = (ms) => new Promise((r) => setTimeout(r, ms)); const { snap, same, three } = store;
   const idOf = (chat) => (typeof chat === "string" ? chat : chat.id), meta = (id) => ctx.S.chats[id], base = (p) => p.split("/").pop();
   const projectOf = (id) => ctx.S.projects.find((p) => p.id === meta(id)?.project);
   /** "repo/path" of a project -> {abs, dir, repo, sub}, or null when the repository is not in the project any more. No link is followed below the repository: a link is a file too. */
-  function place(project, p) { const i = p.indexOf("/"), repo = project?.repos.find((r) => r.id === p.slice(0, i)), sub = p.slice(i + 1); if (!repo || !sub || sub.split("/").includes("..")) return null; const dir = realOf(repo.dir); return { abs: path.join(dir, sub), dir, repo: repo.id, sub }; }
+  const joins = new Map();      // folder -> path in it -> both: one look asks a hundred times for each file
+  function place(project, p) { const i = p.indexOf("/"), repo = project?.repos.find((r) => r.id === p.slice(0, i)), sub = p.slice(i + 1); if (!repo || !sub || sub.split("/").includes("..")) return null; const dir = realOf(repo.dir); let m = joins.get(dir); if (!m || m.size > 20000) joins.set(dir, (m = new Map())); let abs = m.get(sub); if (!abs) m.set(sub, (abs = path.join(dir, sub))); return { abs, dir, repo: repo.id, sub }; }
   /** real(), asked once per folder and per breath of the host: after every wait it is asked again, so a link that is swapped or a folder that is moved is never seen late. */
-  const reals = breath(), realOf = (d) => reals(d, () => real(d));
+  const reals = breath({ look: true }), realOf = (d) => reals(d, () => real(d));
   /** What all books have of one place on the disk: [{k, recs, moves}], in the order of the chats. The same repository can be in two projects, under two names. */
   function tell(abs) {
     const out = []; for (const pr of ctx.S.projects) for (const r of pr.repos) {
@@ -23,7 +24,8 @@ module.exports = (ctx, store) => {
   const openAt = (abs) => tell(abs).flatMap(({ k, recs }) => recs.filter((r) => r.st === "open").map((r) => [k, r]));
   const at = (id, p) => place(projectOf(id), p);
   /** The repository of a file is not there now (moved, a drive that is off): then nothing can be said about its files, least of all that they were deleted. A disk that doesn't answer is asked by projects, and says missing. */
-  async function away(id, p) { const r = projectOf(id)?.repos.find((x) => x.id === p.slice(0, p.indexOf("/"))); return !!r && (r.missing || !(await fs.promises.stat(r.dir).catch(() => null))); }
+  async function away(id, p) { const r = projectOf(id)?.repos.find((x) => x.id === p.slice(0, p.indexOf("/"))); return !!r && (r.missing || !(await stood(r.dir, () => fs.promises.stat(r.dir).catch(() => null)))); }
+  const stood = breath({ look: true });
 
   // ---------- one after the other: tools on one file, and undo and commit in one project
   const chains = new Map(); function alone(key, f) { const was = chains.get(key) || Promise.resolve(), now = was.catch(() => {}).then(f); chains.set(key, now); now.catch(() => {}).finally(() => { if (chains.get(key) === now) chains.delete(key); }); return now; }
@@ -48,6 +50,25 @@ module.exports = (ctx, store) => {
   }
   /** He saved, made, deleted, renamed or discarded something in the editor. */
   ctx.on("bridge:saved", ({ project, path: p }) => { const x = place(ctx.S.projects.find((q) => q.id === project), p); if (x) fresh.delete(x.abs); if (!x || (!busy.has(x.abs) && !tokens.size && !early.size)) return; const now = snap(x.abs).catch(() => null); for (const t of [...tokens.values(), ...early]) { t.over.set(x.abs, now); t.his.add(x.abs); } now.then((s) => foreign(x.abs, s)); });
+
+  /** He saved, and VS Code tidied the text on its way to the disk (format on save, spaces at the ends of lines). was: his text before that. at: when the save began.
+   *  What it did to lines that a chat wrote belongs to that chat: else every save would make them his, and Undo would leave them. Only places where every line was
+   *  that one chat's, as it wrote it: beside a line of his, or one that stood there before, the place is his. */
+  async function tidied({ project, path: p, before: was, at: when }) {
+    const x = typeof was === "string" && place(ctx.S.projects.find((q) => q.id === project), p); if (!x || busy.has(x.abs) || tokens.size || early.size || !openAt(x.abs).length) return;
+    const now = await snap(x.abs).catch(() => null); if (!plain(now) || !now || busy.has(x.abs) || tokens.size || early.size || told(x.abs).some((q) => (q.r?.at || 0) >= when)) return;      // a chat wrote meanwhile: nobody can say any more
+    const from = store.make(Buffer.from(was, "utf8"), now.m); if (same(from, now) || !plain(from)) return; const open = new Map(openAt(x.abs).map(([k, r]) => [r, k])), { who } = tale(x.abs, from); if (!who) return;
+    const by = new Map(), T = textOf(from), signs = (t) => t.replace(/[^\p{L}\p{N}_]/gu, "");
+    // lines beside each other that only got other spaces and signs are looked at one by one
+    const each = (o) => (o.l.length === o.e - o.s && o.l.every((y, i) => signs(y) === signs(T[o.s + i])) ? o.l.map((y, i) => ({ s: o.s + i, e: o.s + i + 1, l: [y] })) : [o]);
+    for (const o of fine(ops(T, textOf(now))).flatMap(each)) { const l = o.s < o.e ? who.slice(o.s, o.e) : [who[o.s - 1], ...(o.s < who.length ? [who[o.s]] : [])], k = open.get(l[0]); if (k && l.every((r) => open.get(r) === k)) by.set(k, [...(by.get(k) || []), { ...o, rec: l.at(-1) }]); }
+    let done = [], b = from; for (const [k, l] of by) {
+      done = [...done, ...l].sort((q, r) => q.s - r.s || q.e - r.e); const a = put(from, done), rec = l.map((o) => o.rec).sort((q, r) => r.n - q.n)[0]; if (same(a, b)) continue;
+      B.line(k, { k: "r", n: B.next(), at: Date.now(), turn: rec.turn, tool: rec.tool, p: rec.p, b, a, u: "", hd: rec.hd, ...(rec.by ? { by: rec.by } : {}) }); b = a;
+    }
+    if (b !== from) for (const [k, l] of by) await touched(k.id, [l[0].rec.p], false);
+  }
+  ctx.on("bridge:saved", (x) => { if (x?.before !== undefined) tidied(x).catch((e) => ctx.log(`changes: ${x.path}: ${e.message}`)); });
 
   // ---------- before and after a file tool
   /** No copy, no tool: without what stood there before, nothing can be undone. The engine refuses the tool with this sentence. */
@@ -86,7 +107,7 @@ module.exports = (ctx, store) => {
   /** They are ended once it is there again. Then the answer gets its line about the files. */
   async function settle(id) {
     const hit = []; for (const rec of unseen(id)) { const x = at(id, rec.p); if (x && !(await away(id, rec.p))) try { if (rec.st === "wait" && await finish({ id, rec, abs: x.abs, let_go() {} }, "cut")) hit.push(rec); } catch (e) { ctx.log(`changes: ${rec.p}: ${e.message}`); } } if (!unseen(id).length) owing.delete(id); if (!hit.length) return;
-    setImmediate(async () => { try { await touched(id, hit.map((r) => r.p)); const c = ctx.chats.get(id), k = B.book(id); for (const r of hit) if (c && k.ended.has(String(r.turn)) && !c.items.some((i) => i.k === "files" && String(i.turn) === String(r.turn))) { const f = numbers(k, (y) => String(y.turn) === String(r.turn)); if (f.length) ctx.chats.add(c, { k: "files", f, turn: r.turn }); } } catch (e) { ctx.log(`changes ${id}: ${e.message}`); } });
+    itself(() => setImmediate(async () => { try { await touched(id, hit.map((r) => r.p)); const c = ctx.chats.get(id), k = B.book(id); for (const r of hit) if (c && k.ended.has(String(r.turn)) && !c.items.some((i) => i.k === "files" && String(i.turn) === String(r.turn))) { const f = numbers(k, (y) => String(y.turn) === String(r.turn)); if (f.length) ctx.chats.add(c, { k: "files", f, turn: r.turn }); } } catch (e) { ctx.log(`changes ${id}: ${e.message}`); } }));
   }
   ctx.on("state", (k) => { if (k === "projects") for (const id of owing) if (B.alive(id)) sift(id).catch((e) => ctx.log(`changes ${id}: ${e.message}`)); else owing.delete(id); });
 
@@ -198,7 +219,7 @@ module.exports = (ctx, store) => {
   }
   /** The name of a repository as the pages show it. */
   const nameOf = (id, repo) => projectOf(id)?.repos.find((r) => r.id === repo)?.name || repo;
-  const openRecs = (k, p) => k.recs.filter((r) => r.st === "open" && (!p || r.p === p));
+  const openRecs = (k, p) => (p ? B.recsOf(k, p) : k.recs).filter((r) => r.st === "open");
   /** path -> steps of everything open that has an effect. */
   function openOf(k, pick = () => true) { const m = new Map(); for (const r of openRecs(k)) if (pick(r) && !dropped(k.id, r)) { if (!m.has(r.p)) m.set(r.p, []); m.get(r.p).push(r); } for (const [p, l] of m) { const s = steps(l); s.length ? m.set(p, s) : m.delete(p); } return m; }
   /** Takes steps back, the newest first. */
@@ -257,10 +278,24 @@ module.exports = (ctx, store) => {
       const open = recs.filter((r) => r.st === "open"), l = sent && !(await stands(steps(recs), now))[1] ? open : recs, s = steps(l); if (s.length) out.push({ k: o.k, recs: l, steps: s });
     } return out;
   }
+  /**
+   * own() and view() of a file are worked out again only when something is different: the file, a line in any book, a chat that came or went, what Git threw away,
+   * the commit he is on or the one the chat's commit goes on. One look asks four times for each, and every save of his, and every edit of the chat, looks at all files of the chat.
+   */
+  let facts = 0; const hash = (s) => s && (s.h || s.sig) + (s.m & 0o100) + (s.l || "");
+  /** Everything the books and Git say about one place, as a text. Lines that came out of other files: what the books say of those counts too, so then every line in any book does. */
+  const story = (abs) => { const l = told(abs), far = l.some((q) => q.r?.cf || q.r?.cr); return JSON.stringify([far && [B.turn, turns], l.map((q) => [q.n, q.id, hash(q.b), hash(q.a), ...(q.r ? [q.r.r, q.r.st, q.r.hd, q.r.c, q.r.u, q.r.of, q.r.pl, q.r.cl, q.r.was, hash(q.r.hl)] : [q.re])]), past(abs).map((s) => s.recs[0].r), [...(shut.get(abs) || [])], [...(lost.get(abs) || [])], hash(inHead.get(abs))]); };
+  let turns = 0; const worked = kept(8000), bases = breath({ look: true }); ctx.on("state", (k) => { if (k === "projects") facts++; });
+  async function asOnce(what, id, p, mine, make) {
+    const x = at(id, p), g = x && await G.where(x.dir).catch(() => null), now = x && await snap(x.abs).catch(() => undefined); if (!x || now === undefined || now?.x) return make(); const on = g && await bases(`${id} ${x.dir}`, () => Promise.all([headOf(x.dir), hooks.base?.(id, x.dir)]).catch(() => "")); if (on === "") return make(); /* the chat was deleted meanwhile: whoever asked says so */ const from = () => [ctx.chats.gen, facts, story(x.abs)].join(), was = from();
+    const sig = JSON.stringify([was, x.abs, g && [g.gitDir, g.pre, ...on], now && [now.h, now.m, now.l], mine.map((s) => s.recs.map((r) => r.r))]), box = worked(`${what} ${id} ${p}`, () => ({ sig: "", v: null })); if (box.sig === sig) return { ...box.v };
+    const v = await make(); if (from() === was && same(v.now, now)) { box.sig = sig; box.v = v; } return { ...v };
+  }
   /** One file and one chat: now = what stands there, from and to = without and with the chat's lines, both without the open lines of other chats. mixed: these can't be told apart. */
   /** He put a text of his own where the chat's lines were: not one line of the change comes from a line of the chat, not even in a word (tester 5C13). */
-  function replaced(from, to, mine) { if (!plain(to) || (from && !plain(from))) return false; const l = ops(textOf(from), textOf(to)).filter((o) => [...textOf(from).slice(o.s, o.e), ...o.l].some((x) => x.trim())); if (!l.length) return false; const my = wrote(mine), said = new Set([...my].flatMap(words).filter((w) => /[A-Za-z_\u0080-\uffff]/.test(w))); return l.every((o) => o.l.some((x) => x.trim()) && o.l.every((x) => !x.trim() || (!my.has(x) && !words(x).some((w) => said.has(w))))); }
-  async function own(id, p, mine) { const o = await own1(id, p, mine); return !o.mixed && !same(o.from, o.to) && replaced(o.from, o.to, mine) ? { ...o, from: o.to, raw: o.to, fresh: undefined } : o; }
+  function replaced(from, to, mine) { if (!plain(to) || (from && !plain(from))) return false; const l = ops(textOf(from), textOf(to)).filter((o) => [...textOf(from).slice(o.s, o.e), ...o.l].some((x) => x.trim())); if (!l.length) return false; const my = wrote(mine); let said; return l.every((o) => o.l.some((x) => x.trim()) && o.l.every((x) => !x.trim() || (!my.has(x) && !words(x).some((w) => (said ??= new Set([...my].flatMap(words).filter((w) => /[A-Za-z_\u0080-\uffff]/.test(w)))).has(w))))); }
+  const own = (id, p, mine) => asOnce("own", id, p, mine, () => own0(id, p, mine)), view = (id, p, mine) => asOnce("view", id, p, mine, () => view0(id, p, mine));
+  async function own0(id, p, mine) { const o = await own1(id, p, mine); return !o.mixed && !same(o.from, o.to) && replaced(o.from, o.to, mine) ? { ...o, from: o.to, raw: o.to, fresh: undefined } : o; }
   async function own1(id, p, mine) { const { abs } = at(id, p); let err = ""; const now = await snap(abs).catch((e) => { err = e.code || e.message; return null; }), first = (s) => s.recs[0].n, sort = (l) => l.sort((a, b) => first(a) - first(b)), oth = (await around(id, p, now)).flatMap((o) => o.steps).filter((s) => !s.recs.every((r) => r.cl)), t = oth.length ? await without(sort([...oth]), now, "theirs") : { to: now, clash: 0 }, f = await without(sort([...oth, ...mine]), now, "theirs"); const n = !t.clash && brandNew(mine, t.to); if (n) return { abs, now, from: n.his, raw: n.his, to: t.to, fresh: n.fresh, mixed: false, err }; return { abs, now, from: theirs(id, abs, once(await sweep(abs, t.clash ? now : t.to, f.to), t.to, mine), t.to, mine), raw: theirs(id, abs, once(f.to, t.to, mine), t.to, mine), to: t.to, mixed: t.clash > 0, err }; }
   /**
    * A file this chat made: line by line, whose is it? What stood there after its tools is the chat's; a line he put in between is his, and one he only
@@ -286,19 +321,19 @@ module.exports = (ctx, store) => {
   }
   /** A line this chat took out, and that somebody put back in its place: without the chat it would stand there twice (from). It isn't taken out any more. */
   function once(from, to, l) {
-    if (![from, to].every(plain)) return from; const F = textOf(from), n = (t, x) => t.filter((y) => y === x).length, out = [];
-    for (const o of ops(F, textOf(to))) for (let i = o.s; i < o.e; i++) if (!o.l.length && (F[i - 1] === F[i] || F[i + 1] === F[i]) && l.every((s) => n(F, F[i]) > n(textOf(s.b), F[i])) && !out.some((q) => F[q.s] === F[i])) out.push({ s: i, e: i + 1, l: [] }); return out.length ? put(from, out) : from;
+    if (![from, to].every(plain)) return from; const F = textOf(from), out = [], had = new Set(); let n = null;
+    for (const o of ops(F, textOf(to))) for (let i = o.s; i < o.e && !o.l.length; i++) if ((F[i - 1] === F[i] || F[i + 1] === F[i]) && !had.has(F[i]) && (n ??= { F: tally(F), l: l.map((s) => tally(textOf(s.b))) }).l.every((t) => n.F.get(F[i]) > (t.get(F[i]) || 0))) { had.add(F[i]); out.push({ s: i, e: i + 1, l: [] }); } return out.length ? put(from, out) : from;
   }
   const onto = async (base, l, now, how) => { let cur = base, clash = 0; for (const x of l) { const r = x.a ? await three(x.b, cur, x.a, { hint: now?.x || now?.b ? null : now, ...how }) : { to: null, clash: 0 }; cur = r.to; clash += r.clash; } return { to: cur, clash }; };
   // a text never changes under its hash: its lines, and what one has more than another, are found once. The same few hundred are asked for again and again
-  const kept = (max) => { const m = new Map(); return (key, make) => { let v = m.get(key); if (v === undefined) v = make(); else m.delete(key); m.set(key, v); if (m.size > max) m.delete(m.keys().next().value); return v; }; }, texts = kept(200), diffs = kept(5000), ends = kept(5000);
+  const texts = kept(8000, 24e6), diffs = kept(5000), ends = kept(5000);
   const textOf = (s) => (s && !s.x && !s.b && !s.l ? (s.h ? texts(s.h, () => lines(store.text(s))) : lines(store.text(s))) : []), added = (a, b) => (a?.h && b?.h ? diffs(`${a.h} ${b.h} ${plain(a) ? 1 : 0}${plain(b) ? 1 : 0}`, () => ops(textOf(a), textOf(b)).flatMap((o) => o.l)) : ops(textOf(a), textOf(b)).flatMap((o) => o.l)), wrote = (l) => new Set(l.flatMap((s) => added(s.b, s.a)));
   /** The last check before a commit: does it add a line that another chat wrote and this one didn't? That chat, or null. Lines beside each other can't always be told apart, also when the other one is committed on its own branch. */
   function alien(id, p, mine, from, to) { const l = added(from, to).filter((x) => /\w\W*\w\W*\w\W*\w/.test(x)); if (!l.length) return null; const oth = others(id, at(id, p).abs, ["open", "done"]); if (!oth.length) return null; const my = wrote(mine); return oth.find((o) => { const w = wrote(o.steps); return l.some((x) => w.has(x) && !my.has(x)); }) || null; }
   /** A line this chat took out (o: own()) that a commit (from -> to) still has, because it stands there in another order beside the lines of another
       chat, so that a merge takes it for a new one: it goes out there too, when there is only one like it. Otherwise the review says so, and the commit doesn't. */
   function takeOut(o, from, to) {
-    if (![o.from, o.to, from, to].every(plain)) return to; const n = (l, x) => l.filter((q) => q === x).length, F = textOf(from), A = textOf(o.from), Z = textOf(o.to), T = textOf(to), out = new Set(added(o.to, o.from).filter((x) => x.trim() && n(Z, x) === 0 && n(A, x) === 1 && n(F, x) === 1 && n(T, x) === 1)); return out.size ? put(to, T.flatMap((x, i) => (out.has(x) ? [{ s: i, e: i + 1, l: [] }] : []))) : to;
+    if (![o.from, o.to, from, to].every(plain)) return to; const l = added(o.to, o.from).filter((x) => x.trim()); if (!l.length) return to; const T = textOf(to), [F, A, Z, T1] = [textOf(from), textOf(o.from), textOf(o.to), T].map(tally), out = new Set(l.filter((x) => !Z.has(x) && A.get(x) === 1 && F.get(x) === 1 && T1.get(x) === 1)); return out.size ? put(to, T.flatMap((x, i) => (out.has(x) ? [{ s: i, e: i + 1, l: [] }] : []))) : to;
   }
   /** Does anything of these steps still stand in the file? [the file without them, yes or no]. Beside the change of another chat a line can't always be
       told apart: then it stands as long as one line they wrote is there, and in doubt a file waits. */
@@ -316,7 +351,7 @@ module.exports = (ctx, store) => {
   const shut = new Map(), A = require("./alive")({ same, plain, textOf, added }), isShut = (abs, n) => !!shut.get(abs)?.has(n);
   async function close(abs, now, inC, head) {
     const l = told(abs), sig = JSON.stringify([l.map((x) => x.n), now && (now.h || now.sig), head]); if (shut.get(`${abs} sig`) === sig) return; const by = new Map(); for (const c of new Set([head, ...l.flatMap((x) => (x.r ? [x.r.hd, x.r.c] : []))].filter(Boolean).slice(-60))) by.set(c, await inC(c));
-    const out = A.closed(l, now, [...by.values()], (x) => by.get(x ? x.r?.hd : head)); shut.set(abs, new Set([...out].map((x) => x.n))); shut.set(`${abs} sig`, sig);
+    const out = A.closed(l, now, [...by.values()], (x) => by.get(x ? x.r?.hd : head)); { const was = [...(shut.get(abs) || [])].join(), l = new Set([...out].map((x) => x.n)); shut.set(abs, l); if ([...l].join() !== was) turns++; } shut.set(`${abs} sig`, sig);
   }
   function tale(abs, now) {
     const l = told(abs).filter((x) => !isShut(abs, x.n));
@@ -329,13 +364,13 @@ module.exports = (ctx, store) => {
         for (const x of o.l) { if (!r && cut.has(x)) back.add(cut.get(x).r); const by = r || wrote.get(x) || (undo || first.has(x) ? null : HIS); next.push(by); if (r) wrote.set(x, r); if (by === HIS) for (const q of was) if (q) fixed.add(q.r); }
       } who = [...next, ...who.slice(p)]; cur = to;
     };
-    for (const x of l) { go(textOf(x.b)); if (x.r) chat.set(x.r.r, x.id); go(textOf(x.a), x.r, !x.r); } go(textOf(now)); const here = new Set(who.filter(Boolean).map((x) => x.r));
+    for (const x of l) { go(textOf(x.b)); if (x.r) chat.set(x.r.r, x.id); go(textOf(x.a), x.r, !x.r); } go(textOf(now)); t.who = who; const here = new Set(who.filter(Boolean).map((x) => x.r));
     for (const { r } of [...l].reverse()) if (r?.st === "open" && !r.of && !r.pl && !here.has(r.r) && [...(over.get(r.r) || [])].every((q) => t.gone.has(q)) && !fixed.has(r.r) && (back.has(r.r) || added(r.b, r.a).length)) t.gone.add(r); return t;
   }
   /** Looks which open lines are nowhere any more (tale, and Git), before anybody asks for others() or openOf(). A record that still changes something in the file is never one of them. */
   const lost = new Map(); let looks = Promise.resolve();
-  /** One look after the other: an older one that ends later would put back what it saw. */
-  const sift = (ids, only) => { const p = looks.then(() => siftAll([ids].flat(), only)); looks = p.catch(() => {}); return p; };
+  /** One look after the other: an older one that ends later would put back what it saw. In portions: a chat with one file doesn't wait for the thousands of another. */
+  const line = (f) => { const p = looks.then(() => glance(f)); looks = p.catch(() => {}); return p; }, sift = async (ids, only) => { for (const all = [...await line(() => toSift([ids].flat(), only))]; all.length;) { const part = all.splice(0, 250); await line(() => siftPart(part)); } };
   /**
    * He renamed a file himself (the Explorer, mv, git mv): the old name is gone, no chat took it away, and one file nobody knows has the same text, or nearly.
    * Then its records go along (tester 5C5, 5C12). With two such files nobody can say which one it is: perhaps() names them.
@@ -363,26 +398,33 @@ module.exports = (ctx, store) => {
   }
   const perhaps = (abs) => (maybe.has(abs) ? ` Perhaps it is ${maybe.get(abs).join(" or ")} now.` : "");
   /** For several chats at once each file is looked at once: what is found is the same whoever asks. */
-  async function siftAll(ids, only) {
+  async function toSift(ids, only) {
     for (const id of ids) if (owing.has(id) && meta(id)) await settle(id);
     ids = ids.filter((id) => meta(id) && openRecs(B.book(id)).length); for (const id of new Map(ids.map((id) => [meta(id).project, id])).values()) await follow(id).catch((e) => ctx.log(`follow: ${e.message}`));
-    const files = new Map(); for (const id of ids) if (meta(id)) for (const r of openRecs(B.book(id))) { const x = (!only || only.has(r.p)) && at(id, r.p); if (x) files.set(x.abs, [id, r.p]); } await ahead([...files].map(([abs, [id, p]]) => ({ abs, ...at(id, p) }))); for (const [abs, [id, p]] of files) await siftFile(id, abs, p);
+    const files = new Map(); for (const id of ids) if (meta(id)) for (const r of openRecs(B.book(id))) { const x = (!only || only.has(r.p)) && at(id, r.p); if (x) files.set(x.abs, [id, r.p]); } 
+    return files;
+  }
+  /** Git is asked for these files at once, in the commit he is on and in those their records were made on or went into (close() compares with each); what it said is used up before the next portion pushes it out. */
+  async function siftPart(part) {
+    part = part.filter(([, [id]]) => meta(id)); const l = part.map(([abs, [id, p]]) => ({ abs, ...at(id, p) })), then = new Map(); await ahead(l);
+    for (const x of l) if (x.dir) for (const c of new Set(told(x.abs).flatMap((q) => (q.r ? [q.r.hd, q.r.c] : [])).filter(Boolean))) then.set(c, [...(then.get(c) || []), x]); for (const [c, m] of then) await ahead(m, c);
+    for (const [abs, [id, p]] of part) await siftFile(id, abs, p);
   }
   /** What the last look at a file went by. The same again: the same file on the disk, the same commit under him, the same records. Then there is nothing new to find. */
   const sifted = new Map();
   async function siftFile(id, abs, p) {
     { if (await away(id, p)) return; const now = await snap(abs).catch(() => undefined), set = new Set();
       // not by a chat or by an undo, it stood once as in the commit he was on, and that one had it so when the chat wrote: he threw everything away. (Did the commit get it since, it is committed: hooks.settle)
-      const x = at(id, p), g = await G.where(x.dir).catch(() => null), had = new Map(), inC = (c) => { if (!c || !g) return null; if (!had.has(c)) had.set(c, inGit(x.dir, c, g.pre + x.sub).catch(() => { sure = false; return null; })); return had.get(c); }, hd = g && await headOf(x.dir);
+      const x = at(id, p); if (!x) return; /* the chat, or the folder, went away meanwhile */ const g = await G.where(x.dir).catch(() => null), had = new Map(), inC = (c) => { if (!c || !g) return null; if (!had.has(c)) had.set(c, inGit(x.dir, c, g.pre + x.sub).catch(() => { sure = false; return null; })); return had.get(c); }, hd = g && await headOf(x.dir);
       let sure = !!g && now !== undefined; const sig = JSON.stringify([x.dir, g?.gitDir, g?.pre, hd, now && [now.h || now.sig, now.m, now.l], told(abs).map((q) => (q.r ? [q.n, q.r.r, q.r.st, q.r.hd, q.r.c, q.r.of, q.r.pl, q.b?.h, q.a?.h] : [q.n, q.re]))]); if (sure && sifted.get(abs) === sig) return; sifted.delete(abs);
       const there = g && await inC(hd); plain(there) ? inHead.set(abs, there) : inHead.delete(abs);
-      if (!now?.d) await close(abs, now, inC, hd); if (!now || now.d) { lost.delete(abs); if (sure) sifted.set(abs, sig); return; }
+      if (!now?.d) await close(abs, now, inC, hd); if (!now || now.d) { if (lost.delete(abs)) turns++; if (sure) sifted.set(abs, sig); return; }
       for (const q of tale(abs, now).from) { const was = q.hd ? await inC(q.hd) : there; if (was && same(q.s, was)) for (const [k, r] of openAt(abs)) if (r.n < q.n && !k.moves.some((m) => m.n >= q.n && m.re?.includes(r.r)) && r.hd && !same(r.a, was) && same(await inC(r.hd), was)) set.add(r.r); }
-      const inGitNow = new Set(textOf(there)), n = (l, y) => l.filter((q) => q === y).length, comeBack = (r, s) => added(r.a, r.b).some((y) => y.trim() && n(textOf(s), y) >= n(textOf(r.b), y)), all = tell(abs).flatMap(({ recs }) => recs.filter((r) => r.st !== "wait")), seen = new Map(), undone = (r, s) => { const key = `${r.r} ${s?.h}`; if (!seen.has(key)) seen.set(key, isUndone(r, s)); return seen.get(key); }, isUndone = (r, s) => { const N = textOf(s), b = textOf(r.b); return plain(s) && added(r.b, r.a).every((y) => !N.includes(y)) && added(r.a, r.b).every((y) => n(N, y) >= n(b, y) || (there && !inGitNow.has(y) && all.every((x) => x.n >= r.n || !added(x.b, x.a).includes(y) || undone(x, s)))); };      // none of its lines is there, and all it took out are back, or can't be: his own that were in no commit, and another chat's that are gone as well
+      const inGitNow = new Set(textOf(there)), counts = new Map(), n = (l, y) => { let m = counts.get(l); if (!m) counts.set(l, (m = tally(l))); return m.get(y) || 0; } /* once for each text: a file of 30,000 lines was read through for each of its lines */, comeBack = (r, s) => added(r.a, r.b).some((y) => y.trim() && n(textOf(s), y) >= n(textOf(r.b), y)), all = tell(abs).flatMap(({ recs }) => recs.filter((r) => r.st !== "wait")), seen = new Map(), undone = (r, s) => { const key = `${r.r} ${s?.h}`; if (!seen.has(key)) seen.set(key, isUndone(r, s)); return seen.get(key); }, isUndone = (r, s) => { const N = textOf(s), b = textOf(r.b); return plain(s) && added(r.b, r.a).every((y) => !n(N, y)) && added(r.a, r.b).every((y) => n(N, y) >= n(b, y) || (there && !inGitNow.has(y) && all.every((x) => x.n >= r.n || !added(x.b, x.a).includes(y) || undone(x, s)))); };      // none of its lines is there, and all it took out are back, or can't be: his own that were in no commit, and another chat's that are gone as well
       const t = tale(abs, now); for (const q of t.from) if (plain(q.was)) for (const [k, r] of openAt(abs)) if (r.n < q.n && !r.of && !r.pl && (!t.fixed.has(r.r) || comeBack(r, q.s)) && !k.moves.some((m) => m.n >= q.n && m.re?.includes(r.r)) && undone(r, q.s) && !undone(r, q.was)) set.add(r.r);      // so it was once, also when a chat wrote there again since
       // it made this file where Git had none, and now one of Git stands there with none of its lines: thrown away with git clean, or left on another branch (tester 5C11)
       if (plain(there)) for (const [, r] of openAt(abs)) if (!r.b && plain(r.a) && added(null, r.a).some((y) => y.trim()) && undone(r, now) && !(await inC(r.hd)) && !all.some((q) => q.n > r.n && !q.b)) set.add(r.r);
-      for (const r of t.gone) if (undone(r, now) || same((await without([{ b: r.b, a: r.a, recs: [r] }], now, "ours")).to, now)) set.add(r.r); set.size ? lost.set(abs, set) : lost.delete(abs); if (sure) { sifted.set(abs, sig); if (sifted.size > 5000) sifted.delete(sifted.keys().next().value); } }
+      for (const r of t.gone) if (undone(r, now) || same((await without([{ b: r.b, a: r.a, recs: [r] }], now, "ours")).to, now)) set.add(r.r); if ([...(lost.get(abs) || [])].join() !== [...set].join()) turns++; set.size ? lost.set(abs, set) : lost.delete(abs); if (sure) { sifted.set(abs, sig); if (sifted.size > 5000) sifted.delete(sifted.keys().next().value); } }
   }
   const gone1 = (id, r) => { const abs = at(id, r.p)?.abs; return isShut(abs, r.n) || (r.st === "open" && !!lost.get(abs)?.has(r.r)); };
   /** An undone place goes with the change it was in: alone it would be a change that nobody made, and Undo of it would bring the undone lines back. */
@@ -410,7 +452,7 @@ module.exports = (ctx, store) => {
    * own()). They hold the open lines of other chats too, so that the numbers fit to the file, unless these can't be told apart cleanly.
    * his: he changed or took out a line of Kural since, and it goes in as he left it.
    */
-  async function view(id, p, mine) {
+  async function view0(id, p, mine) {
     const v = await view1(id, p, mine);
     if (!v.now && !v.after && plain(v.before) && v.before) {      // the file is gone: the review shows what the commit takes out, and says it when lines of his went with it (tester 6C11)
       const x = at(id, p), g = await G.where(x.dir).catch(() => null), git = g && await inGit(x.dir, await hooks.base(id, x.dir), g.pre + x.sub).catch(() => null); return git && plain(git) && !same(git, v.before) && hooks.strange(x.abs, git, v.before, git) ? { ...v, before: git, went: true } : v;
@@ -427,14 +469,14 @@ module.exports = (ctx, store) => {
       for (const c of new Set(on)) { const git = c && await inGit(x.dir, c, g.pre + x.sub), r = git ? await folded(id, p, mine, o.now, git) : { clash: 1 }; if (!r.clash && !same(git, r.to)) return { now: o.now, before: git, after: r.to, his: false }; }
       return { now: o.now, before: (await stands(mine, o.now))[0], after: o.now, his: false };      // it builds on another chat: its lines as they stand there
     }
-    const hunks = (a, b) => (plain(a) || !a) && (plain(b) || !b) ? JSON.stringify(ops(lines(store.text(a)), lines(store.text(b))).map((x) => [lines(store.text(a)).slice(x.s, x.e), x.l])) : "";
+    const hunks = (a, b) => (plain(a) || !a) && (plain(b) || !b) ? JSON.stringify(ops(textOf(a), textOf(b)).map((x) => [textOf(a).slice(x.s, x.e), x.l])) : "";
     const was = once((await without(mine, o.now, "theirs")).to, o.now, mine); let before = swept ? await sweep(o.abs, o.now, was) : was, after = o.now; if (hunks(before, after) !== hunks(o.from, o.to)) { before = o.from; after = o.to; }
     before = hooks.there(o.abs, id, before, after);
     if (same(o.from, o.to)) { const was = await over(id, p, mine, o.now); if (was) return { now: o.now, before: was, after: o.now, his: false }; }
     let his = false; if (end && plain(o.now) && plain(end) && (!o.from || plain(o.from)) && plain(o.to) && !same(o.to, end) && !others(id, o.abs, ["done"]).some((x) => x.recs.at(-1).n > mine[0].recs[0].n)) { const r = await onto(o.from || (mine[0].b ? null : store.ofText("", o.now.m)), mine, o.now); his = r.clash > 0 || !r.to || store.text(r.to) !== store.text(o.to); }      // without the lines of other chats: what they changed is not his
     return { now: o.now, before, after, his };
   }
-  const diffOf = (a, b) => (a?.x || b?.x || a?.b || b?.b ? [0, 0] : count(store.text(a), store.text(b)));
+  const diffOf = (a, b) => (a?.x || b?.x || a?.b || b?.b ? [0, 0] : [a, b].every((s) => !s || (plain(s) && s.h)) ? ops(textOf(a), textOf(b)).reduce((n, o) => [n[0] + o.l.length, n[1] + o.e - o.s], [0, 0]) : count(store.text(a), store.text(b)));
   function numbers(k, pick) { return [...openOf(k, pick)].map(([p, l]) => { const n = [0, 0]; for (const s of l) { const [a, r] = diffOf(s.b, s.a); n[0] += a; n[1] += r; } return [p, ...n]; }).sort((a, b) => (a[0] < b[0] ? -1 : 1)); }
 
   // ---------- what the page sees of it
@@ -486,9 +528,9 @@ module.exports = (ctx, store) => {
   function marks(project) {
     if (!project || later.has(project)) return; later.set(project, setTimeout(async () => {
       later.delete(project); if (await calm()) return marks(project); try {
-        const p = ctx.S.projects.find((x) => x.id === project), files = {}, by = new Map(); if (!p || !P().bridge) return; await sift(B.all().filter((k) => meta(k.id)?.project === project && openRecs(k).length).map((k) => k.id));      // he may have renamed or thrown away something since (tester 6C8)
+        const p = ctx.S.projects.find((x) => x.id === project), files = {}, by = new Map(); if (!p || !P().bridge?.connected(project)) return; /* no editor of it is open: it asks when it comes (projects/index.js) */ await hooks.page(); await sift(B.all().filter((k) => meta(k.id)?.project === project && openRecs(k).length).map((k) => k.id));      // he may have renamed or thrown away something since (tester 6C8)
         for (const k of B.all()) if (meta(k.id)?.project === project) for (const r of openRecs(k)) { if (dropped(k.id, r)) continue; if (!by.has(r.p)) by.set(r.p, []); by.get(r.p).push(r); }
-        for (const [q, recs] of by) { if (await calm()) return marks(project); const x = place(p, q), now = x && await snap(x.abs).catch(() => null); if (!now || now.x || now.b || now.l || (inHead.has(x.abs) && same(inHead.get(x.abs), now))) continue; const was = await sweep(x.abs, now, (await without(steps(recs), now, "theirs")).to); if (was?.x || was?.b) continue; const f = { add: [], rem: [] }; let d = 0; for (const o of ops(lines(store.text(was)), lines(store.text(now)))) { const from = o.s + d + 1; if (o.l.length) f.add.push([from, from + o.l.length - 1]); if (o.e > o.s) f.rem.push(from); d += o.l.length - (o.e - o.s); } if (f.add.length || f.rem.length) files[q] = { ...f, places: await hooks.places(project, q, now) }; }
+        for (const [q, recs] of by) { await hooks.page(); if (await calm()) return marks(project); const x = place(p, q), now = x && await snap(x.abs).catch(() => null); if (!now || now.x || now.b || now.l || (inHead.has(x.abs) && same(inHead.get(x.abs), now))) continue; const was = await sweep(x.abs, now, (await without(steps(recs), now, "theirs")).to); if (was?.x || was?.b) continue; const f = { add: [], rem: [] }; let d = 0; for (const o of ops(lines(store.text(was)), lines(store.text(now)))) { const from = o.s + d + 1; if (o.l.length) f.add.push([from, from + o.l.length - 1]); if (o.e > o.s) f.rem.push(from); d += o.l.length - (o.e - o.s); } if (f.add.length || f.rem.length) files[q] = { ...f, places: await hooks.places(project, q, now) }; }
         P().bridge.send(project, "marks", { files });
       } catch (e) { ctx.log(`marks: ${e.message}`); }
     }, 250).unref()); }
@@ -534,5 +576,5 @@ module.exports = (ctx, store) => {
   async function goOn(id, files, from, to) { const ok = []; for (const f of files) { const x = at(id, f.p); if (!x) continue; const now = await snap(x.abs).catch(() => undefined); if (same(now, f[to]) || (now !== undefined && same(now, f[from]) && await store.write(x.abs, f[from], f[to], path.join(x.dir, ".git")).catch(() => false))) ok.push(f.p); } return ok; }
   function used() { const u = new Set(); for (const top of ["chats", "deleted"]) { let l = []; try { l = fs.readdirSync(path.join(ctx.data, top)); } catch { continue; } for (const d of l) for (const f of fs.readdirSync(path.join(ctx.data, top, d))) if (/^(changes\.jsonl|command-\d+\.json)$/.test(f)) for (const h of fs.readFileSync(path.join(ctx.data, top, d, f), "utf8").match(/\b[0-9a-f]{64}\b/g) || []) u.add(h); } return u; }
 
-  return { B, nameOf, unseen, hooks, first, calm, writing, place, realOf, tell, away, at, meta, projectOf, alone, hold, free, foreign, before, after, bashBefore, bashAfter, turnEnd, agentFiles, recover, steps, openOf, openRecs, without, past, sweep, put, lineOf, apart, beneath, buried, sift, below, others, own, folded, stands, over, dropped, tale, told, plain, added, textOf, alien, takeOut, isShut, asGit: (abs, now) => inHead.has(abs) && same(inHead.get(abs), now), view, perhaps, diffOf, numbers, did, lastUndo, took, items, marks, touched, inGit, base, look, rested: () => rest, stop() { over_ = true; for (const t of later.values()) clearTimeout(t); later.clear(); } };
+  return { B, nameOf, unseen, hooks, first, calm, writing, place, realOf, tell, away, at, meta, projectOf, alone, hold, free, foreign, before, after, bashBefore, bashAfter, turnEnd, agentFiles, recover, steps, openOf, openRecs, without, past, ahead, sweep, put, lineOf, apart, beneath, buried, sift, below, others, own, folded, stands, over, dropped, tale, told, plain, added, textOf, alien, takeOut, isShut, asGit: (abs, now) => inHead.has(abs) && same(inHead.get(abs), now), view, perhaps, diffOf, numbers, did, lastUndo, took, items, marks, touched, inGit, base, look, rested: () => rest, stop() { over_ = true; for (const t of later.values()) clearTimeout(t); later.clear(); } };
 };

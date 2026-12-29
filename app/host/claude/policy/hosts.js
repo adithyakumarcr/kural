@@ -12,8 +12,11 @@ function where(host, box) {
   let h = String(host || "").toLowerCase().replace(/\.$/, ""); try { h = new URL(`http://${h.includes(":") && !h.startsWith("[") ? `[${h}]` : h}/`).hostname; } catch { return "near"; }        // (also turns 0x0a000005 and 10.5 into an address)
   h = h.replace(/^\[|\]$/g, ""); if (h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "::" || h === "0.0.0.0" || h === "host.docker.internal" || /^127\./.test(h) || (box && /^[a-z][\w-]*$/.test(h))) return "here"; const map = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(h);
   if (map) { const n = (parseInt(map[1], 16) << 16 | parseInt(map[2], 16)) >>> 0; return where([n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255].join(".")); }
+  // an IPv4 address inside an IPv6 one (NAT64, 6to4, the old way), and ranges that never are a website of the internet
+  const in6 = /^(?:64:ff9b::|2002:|::)([\da-f]{1,4}):([\da-f]{1,4})(?:$|:)/.exec(h) || /^64:ff9b:1:/.exec(h); if (in6) { if (!in6[1]) return "near"; const a = parseInt(in6[1], 16), b = parseInt(in6[2], 16), w = where([a >> 8, a & 255, b >> 8, b & 255].join(".")); if (w !== "far") return w; }
+  if (/^(0\.|192\.0\.0\.|198\.1[89]\.|2(2[4-9]|[345]\d)\.)/.test(h) || /^ff[\da-f]{2}:|^fec\d:/.test(h)) return "near";
   if (/^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h) || /^f[cd][\da-f]{2}:|^fe[89ab][\da-f]:/.test(h)) return "near"; if (h.includes(":")) return "far";
-  return !h.includes(".") || /\.(local|lan|home|internal|intranet|corp|private|box|arpa|test|invalid)$/.test(h) ? "near" : "far";
+  return !h.includes(".") || /\.(local|localdomain|lan|home|internal|intranet|corp|private|box|arpa|test|invalid)$/.test(h) ? "near" : "far";
 }
 /** Hosts in a text: from addresses with "://", private addresses anywhere. (Every pattern here has an end: 64 KB of letters once stood the whole host still.) */
 const urls = (t) => [...String(t).matchAll(/(?<![a-z\d+.-])[a-z][a-z\d+.-]{0,20}:\/\/(?:[^/?#\s'"@]{0,300}@)?(\[[^\]]{0,60}\]|[^/?#\s'":,)]{0,300})/gi)].map((m) => m[1]);

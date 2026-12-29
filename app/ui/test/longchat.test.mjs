@@ -29,7 +29,7 @@ test("while an answer grows only it is drawn again", async () => {
   const c = chat(250, { status: "run", t0: Date.now() }); c.items.push({ id: "now", at: 9e9, k: "me", t: "Go" }, { id: "grow", at: 9e9, k: "ans", t: "", live: true }); const d = draw(Items, { c }); await nextTick();
   for (const k in d.n) delete d.n[k]; for (let i = 0; i < 50; i++) { c.items.at(-1).t += " word"; await nextTick(); } assert.match(d.el.textContent, /( word){50}|(word ?){50}/); assert.equal(d.n.Items || 0, 0, "the list isn't drawn again"); assert.ok(d.n.Rich <= 50);
   // what it thinks, and what it does now
-  c.items.push({ id: "th", at: 9e9, k: "think", t: "Hm" }); c.items.at(-2).live = false; await nextTick(); d.n.Items = 0; for (let i = 0; i < 20; i++) { c.items.at(-1).t += "m"; c.sub = "Doing " + i; await nextTick(); } assert.match(d.el.textContent, /Hm{21}/); assert.match(d.el.textContent, /Doing 19/); assert.equal(d.n.Items, 0); d.end();
+  c.items.push({ id: "th", at: 9e9, k: "think", t: "Hm" }); c.items.at(-2).live = false; await nextTick(); d.n.Items = 0; for (let i = 0; i < 20; i++) { c.items.at(-1).t += "m"; c.sub = "Doing " + i; await nextTick(); } assert.match(d.el.textContent, /Hm{21}/); assert.match(d.el.textContent, /Doing 19/); assert.equal(d.n.Items, 0); assert.equal(d.el.all("button").find((b) => b.className === "row w" && /Doing 19/.test(b.textContent)).getAttribute("aria-label"), "Steps so far", "a screen reader has a name for the button: what is in it is a state, no name"); d.end();
 });
 
 test("when something changes in one message the others aren't read again", async () => {
@@ -77,6 +77,17 @@ test("the place that Ctrl F found stays in sight while the rest is drawn", async
   const ans = blocks(d).find((x) => /Answer 599/.test(x.textContent)); ans.all("p")[0].offsetTop = 250 + 40000 - 500 - at; ans.getBoundingClientRect = () => ({ top: -900 }); d.el.all(".scol")[0].querySelectorAll = () => [ans]; const i = d.el.all("input")[0]; i.value = "Answer 599"; i.fire("input"); await nextTick(); assert.equal(b.scrollTop, 39500); b.scrollHeight = 50000; for (const f of [...sizes]) f(); assert.equal(b.scrollTop, 49500, "a place at the end: not back to the answer's first line"); d.end();
 });
 
+test("he comes back to a place: lines above that change their height in the first moment don't move him, his own hand does", async () => {
+  const c = chat(5, { id: "c9" }), p = reactive({ c }), d = draw({ render: () => h(Stream, { c: p.c }) }, {}); await nextTick(); const b = box(d), lay = (high) => blocks(d).forEach((x, i) => Object.assign(x, { offsetTop: i * high, offsetHeight: high })), all = () => { for (const f of [...sizes]) f(); };
+  Object.assign(b, { clientHeight: 500, offsetHeight: 500, scrollHeight: 9000, scrollTop: 8500 }); lay(200); all(); b.fire("wheel", { type: "wheel" }); b.scrollTop = 830; b.fire("scroll");
+  p.c = chat(1, { id: "c8" }); await nextTick(); await nextTick(); p.c = c; await nextTick(); await nextTick(); lay(222); all(); assert.equal(b.scrollTop, 4 * 222 + 30, "the same line of the same block");
+  b.scrollTop = 700; b.fire("wheel", { type: "wheel" }); lay(230); all(); assert.equal(b.scrollTop, 700, "his hand"); d.end();
+});
+test("he presses Run and the card folds away: the chat still follows the end", async () => {
+  const d = draw(Stream, { c: chat(5) }); await nextTick(); const b = box(d), by = (o, button) => { Object.assign(b, { clientHeight: 500, offsetHeight: 500, scrollHeight: 2000, scrollTop: 1500 }); b.fire("scroll"); b.fire(o.type, { ...o, target: { closest: () => (button ? {} : null) } }); Object.assign(b, { scrollHeight: 1960, scrollTop: 1400 }); b.fire("scroll"); b.scrollHeight = 2400; for (const f of [...sizes]) f(); return b.scrollTop; };
+  assert.equal(by({ type: "pointerdown" }, true), 1900); assert.equal(by({ type: "keydown", key: "Enter" }, true), 1900); assert.equal(by({ type: "pointerdown" }, false), 1400, "with his hand on the bar he stays there"); d.end();
+});
+
 test("Home from a code block goes to the start of the chat, and the talk has the keyboard when the block is gone", async () => {
   const c = chat(250); c.items.at(-1).t = "```js\nlet a;\n```"; const d = draw(Stream, { c }); await nextTick(); const pre = d.el.all("pre")[0]; document.activeElement = pre; pre.fire("keydown", { key: "Home" }); await wait(20); assert.equal(blocks(d)[0].dataset.b, "m0"); assert.ok(document.activeElement === box(d)); document.activeElement = null; d.end();
 });
@@ -95,7 +106,7 @@ test("Home and End are the page's own in every long chat, as Cmd and an arrow on
 });
 test("an answer undone in part keeps a Redo; a message that waits for Claude itself doesn't speak of Continue", async () => {
   const c = chat(1); Object.assign(c.items.find((i) => i.k === "files"), { part: true, can: false }); const d = draw(Items, { c }), has = (t) => new RegExp(t).test(d.el.textContent); await nextTick(); assert.ok(has("Redo")); assert.ok(!has("Undo"));
-  c.items.push({ id: "w", at: 9e9, k: "me", t: "later", wait: true }); Object.assign(c, { cut: true, sub: "Waits" }); await nextTick(); assert.ok(has("Goes out with Continue or your next message")); S.faults = [{ id: "login", t: "x" }]; await nextTick(); assert.ok(has("Goes out by itself when Claude is ready")); c.sub = "Stopped"; await nextTick(); assert.ok(has("Goes out with Continue"), "he stopped it: then it does not"); S.faults = []; d.end();
+  c.items.push({ id: "w", at: 9e9, k: "me", t: "later", wait: true }); Object.assign(c, { cut: true, sub: "Waits" }); await nextTick(); assert.ok(has("Goes out with Continue or your next message")); S.faults = [{ id: "login", t: "x" }]; await nextTick(); assert.ok(has("Goes out by itself when Claude is ready")); S.faults = [{ id: "limit", t: "x", until: new Date().setHours(23, 51, 0, 0), self: true }]; await nextTick(); assert.ok(has("Goes out by itself at 23:51")); S.faults = [{ id: "limit", t: "x", until: 1 }]; await nextTick(); assert.ok(has("Goes out with Continue"), "the week: Kural asks then"); S.faults = [{ id: "offline", t: "x" }]; await nextTick(); assert.ok(has("Goes out by itself when the internet is back")); c.sub = "Stopped"; await nextTick(); assert.ok(has("Goes out with Continue"), "he stopped it: then it does not"); S.faults = []; d.end();
 });
 test("closing: the buttons change while the question stands there, and the keyboard is on the new ones", async () => {
   const El = Object.getPrototypeOf(document.body), was = El.querySelector, all = (e) => [e, ...(e.kids || []).flatMap(all)]; El.querySelector = function () { return all(this).find((x) => x.attrs?.autofocus !== undefined || x.autofocus !== undefined) || null; };

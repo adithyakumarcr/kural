@@ -24,16 +24,16 @@ module.exports = (ctx) => {
   const once = (id, f) => { const p = (wait.get(id) || Promise.resolve()).catch(() => {}).then(f); wait.set(id, p); p.catch(() => {}).finally(() => wait.get(id) === p && wait.delete(id)); return p; };
 
   // ---------- a terminal on it, in the project's Code
-  const later = new Map(); ctx.on("bridge:connected", ({ project }) => { const l = later.get(project); later.delete(project); if (l && Date.now() - l.at < 120000) ctx.areas.projects.bridge.send(project, "shell", l.shell); });
+  const later = new Map(); ctx.on("bridge:connected", ({ project }) => { const l = later.get(project); later.delete(project); if (l && get(l.id) /* taken out since */ && Date.now() - l.at < 120000) ctx.areas.projects.bridge.send(project, "shell", l.shell); });
   function terminal({ id, project }) {
     const d = need(id), p = ctx.S.projects.find((x) => x.id === (project || ctx.S.place.projectId) && !x.closed); if (!p) throw no("Open a project first. The terminal opens in its Code.", "project"); if (!d.auth || !ssh.seen(id)) throw no(`${d.name} needs to be set up again first: Settings, Computers.`, "setup");
-    const shell = { name: d.name, file: ssh.bin, args: ssh.args(d, { tty: true }), moves: d.moves }, b = ctx.areas.projects.bridge; if (!b.send(p.id, "shell", shell)) later.set(p.id, { shell, at: Date.now() }); ctx.emit("code.open", { project: p.id }); return {};
+    const shell = { name: d.name, file: ssh.bin, args: ssh.args(d, { tty: true }), moves: d.moves }, b = ctx.areas.projects.bridge; if (!b.send(p.id, "shell", shell)) later.set(p.id, { id, shell, at: Date.now() }); ctx.emit("code.open", { project: p.id }); return {};
   }
 
   const bridge = require("./bridge")(ssh, { find: (id) => { const d = get(id); return d?.auth ? d : null; }, state, log: ctx.log });
   ctx.S.devices = shown();
   const handlers = {
-    "device.look": async ({ host, port }) => { const a = address({ host, port }); if (a.bad) throw no(a.bad); const l = await ssh.look({ ...a, user: a.user || "" }); if (!l.print) throw no(l.t, l.state); return { print: l.print, kind: l.kind }; },
+    "device.look": async ({ host, port, name }) => { if (name !== undefined) free(clean(name)); const a = address({ host, port }); if (a.bad) throw no(a.bad); const l = await ssh.look({ ...a, user: a.user || "" }); if (!l.print) throw no(l.t, l.state); return { print: l.print, kind: l.kind }; },
     "device.add": async ({ name, host, port, user, password, print, moves }) => {
       const a = address({ host, port, user }); if (a.bad || !a.user) throw no(a.bad || "Give the name of the user there."); const n = free(clean(name)), dev = { id: `d-${crypto.randomBytes(6).toString("hex")}`, name: n, host: a.host, port: a.port, user: a.user, moves: moves !== false }, l = await same(dev, print, !!password);
       ssh.pin(dev.id, l.lines); let r; try { r = await enter(dev, password); } catch (e) { ctx.log(`device: ${e.message}`); r = { state: "off", t: e.message }; } if (!r.ok) { ssh.forget(dev); throw no(r.t, r.state); } try { free(n); } catch (e) { ssh.forget(dev); throw e; }      // (the same button twice)

@@ -19,6 +19,19 @@ test("D6: writing, moving and linking outside the project asks, also after Alway
   each(["mv README.md ../../outside-moved.md", "echo x > ../../outside.txt", "echo x >> ~/notes.txt", "cp a.js ..", "cp -t ../.. a.js", "ln -s ../../x y", "ln a.js ../y", "touch ../x", "mkdir -p ~/x/y", "rm ../other.txt", "node a.js | tee ../log.txt", "sed -i s/a/b/ ../x.js", "cd .. && touch x", "cd ../.. && node cell/a.js", "D=../..; cp a.js $D/x", "cp a.js \"$NOWHERE/x\"", "tar -C ../.. -xf x.tar", "curl -o ../x https://example.com/x", "dd if=a.js of=../x", "sh -c 'echo x > ../x'", "f() { mv a.js ../b.js; }; f", "node a.js && git clone https://example.com/x ../x", "git worktree add ../wt", "git -C .. init", "python3 -c \"open('../x','w').write('1')\"", "node -e 'fs.writeFileSync(\"../x\", \"1\")'", "sh up.sh", "truncate -s 0 ../x", "chmod +x ../x", "find .. -name '*.log' -delete", "time touch ../x"], (v) => v.ask && v.risky && !v.allow);
   assert.match(ask("echo x > ../../outside.txt").risky.why, /outside\.txt, outside this project\.$/); assert.equal(ask("cp a.js \"$NOWHERE/x\"").risky.why, "Kural can’t tell where it writes."); assert.deepEqual(ask("touch ../x", { mode: "auto" }), { allow: true });
 });
+test("reading outside: the card names the real place, also behind a link of the project", () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "kural-out-")), way = path.join(cell, "way"); fs.writeFileSync(path.join(out, "n.txt"), "x"); fs.symlinkSync(out, way);
+  try {
+    const v = ask("cat way/n.txt", { allowAll: false }); assert.deepEqual([v.ask, v.reads], [true, `It reads ${fs.realpathSync(path.join(out, "n.txt"))}, outside this project.`]);
+    const c = S.card("Bash", { command: "cat way/n.txt", description: "Reads it" }, v, { repo: "cell", always: true }); assert.equal(c.s, `Reads it. ${v.reads}`); assert.equal(c.buttons.length, 3);
+    const w = ask("cat way/n.txt"); assert.deepEqual([w.ask, w.risky?.why], [true, v.reads], "after Always: it looks like a file of the project"); assert.deepEqual(ask(`cat ${path.join(out, "n.txt")}`), { allow: true });
+    assert.equal(ask("node a.js", { allowAll: false }).reads, undefined); assert.equal(S.card("Read", {}, { ask: true }, { where: "cell/way/n.txt", out: "It leads to /x, outside this project." }).s, "It leads to /x, outside this project.");
+  } finally { fs.rmSync(way); fs.rmSync(out, { recursive: true }); }
+});
+test("his private folders: in Agent a command that looks there asks on every system, also after Always", () => {
+  for (const c of ["ls ~/Downloads", "cat ~/Documents/letter.txt", "find ~ -name '*invoice*'", "ls -R ~"]) { const v = ask(c); assert.ok(v.ask && v.private, c); assert.match(v.risky.why, /^It looks in /); if (process.platform !== "darwin") assert.doesNotMatch(v.risky.why, /Mac/); }
+  if (process.platform === "linux") assert.deepEqual(ask("ls ~/Downloads", { mode: "auto" }), { allow: true });
+});
 test("ordinary work goes on after Always", () => {
   each(["npm test", "npm run build && npm test 2>&1 | tail -20", "npm run secret-scan", "node --test test/secrets.test.js", "npx eslint . --fix", "echo x > out.txt", "node a.js > /dev/null 2>&1", "node a.js > /tmp/kural-beyond-log.txt 2>&1; tail -5 /tmp/kural-beyond-log.txt", "T=$(mktemp) && node a.js > $T && cat $T", "mkdir -p dist && cp a.js dist/", "cp .env.example .env", "touch .env", "chmod 600 .env", "[ -f .env ] || cp .env.example .env", "echo .env >> .gitignore", "grep -q .env .gitignore || echo no", "grep -rn --include='*.ts' x . | wc -l", "grep -rl KEY . | wc -l", "grep -rn x src; node a.js", "git add -A && git status", "git add .env.example && git commit -m 'read .env and ../x'", "git commit -m \"$(cat <<'EOF2'\nUse .env > ../x\nEOF2\n)\"", "git checkout -b feat/secrets-page", "rm -rf node_modules .cache", "for f in *.js; do cp $f $f.bak; done", "mv a.js src/", "cd src && touch d.js && mv d.js ../e.js", "sed -i 's/a/b/' a.js", "find . -name '*.log' -delete", "find . -name '*.js' -not -path './.git/*' | xargs wc -l", "python3 -c 'print(1)'", "python3 - <<'EOF2'\nprint(open('a.js').read())\nEOF2", "tar czf x.tgz src", "sh fine.sh", "ls -la ..", "cd $(git rev-parse --show-toplevel) && npm test", "curl -fsSL https://example.com/x -o x.txt", "git diff --stat && node a.js", "ln -s a.js z.js", "node a.js & sleep 1; kill %1"], (v) => v.allow);
 });
@@ -45,3 +58,16 @@ test("D23: only Kural's process died, or Kural was closed", async (t) => {
   }
   const w = place(t), m = await make(null, { w, claude: { parent: "1 a" } }); await m.k.send("question"); await m.k.card(); await m.h.close(); const n = await make(t, { w, claude: { parent: "1 a" } }); assert.equal(n.chat(m.k.id).last("stop").why, "cut", "it was closed in order");
 });
+test("killed while it worked in a page: its line says what was, not what is", async (t) => {
+  const w = place(t), m = await make(null, { w }); await m.k.send("question"); await m.k.card(); m.ctx.chats.add(m.ctx.chats.get(m.k.id), { k: "page", t: "Uses shop.example", site: "shop.example", url: "", state: "works", steps: ["Clicks Buy", "Looks"], n: 2, pics: [] }); await wait(400); const copy = path.join(w.base, "copy"); fs.cpSync(w.data, copy, { recursive: true, filter: (f) => !/[\\/](guard|lock)$/.test(f) && !fs.lstatSync(f).isSocket() });
+  const k = (await make(t, { w: { ...w, data: copy } })).chat(m.k.id), i = k.last("page"); assert.deepEqual([i.t, i.state, i.steps.length], ["Used shop.example", "stopped", 2]); await m.h.close();
+});
+test("rg with -g brings hidden files back, so it can print .env; without one of them it stays free", () => {
+  const see = (c) => ask(c, { mode: "plan", allowAll: [] }); for (const c of ["rg -g '*' KEY", "rg -g .env KEY", "rg -ng '*' KEY", "rg -g'.e*' KEY .", "rg --glob '*' KEY", "rg --iglob .ENV KEY", "rg -g '!.env' -g '*' KEY", "rg -g '**/*' KEY", "rg -g '{.env,x}' KEY", "rg --hidden KEY", "rg -uu KEY", "rg --hidden -g '!.git' KEY"]) { assert.ok(!see(c).allow, c); assert.equal(ask(c).secret, true, `also after Always: ${c}`); }
+  for (const c of ["rg KEY", "rg -u KEY", "rg -g '*.{js,ts}' KEY", "rg KEY -g 'src/**' -g '!**/*.test.js'", "rg --hidden -g '!.env' KEY", "rg --hidden KEY src", "rg -l -g '*' KEY"]) assert.equal(see(c).allow, true, c);
+  assert.ok(ask("grep -r --exclude='*a*a*a*a*a*a*a*a*a*a' KEY .").ask, "a pattern that can't be read is no crash");
+});
+test("find -fprint and git config --global write outside the project, too", () => {
+  each(["find src -fprintf ../x a", "find src -fprint /home/x", "git config --global core.hooksPath x", "git config --global --unset user.name", "git config set --global a.b c"], (v) => v.ask && /outside this project/.test(v.risky.why)); each(["find src -fprint out.txt", "git config --global user.name", "git config --global --get user.name", "git config get --global a.b", "git config --global -l", "git config user.name x"], (v) => v.allow);
+});
+test("GitLab's build file asks like GitHub's: it runs something later", () => { const w = (f) => decide({ tool: "Write", input: { file_path: path.join(cell, f), content: "x" }, mode: "agent", cwd: cell, repos: [{ id: "cell", dir: cell, access: "edit" }], writeRoots: [cell], readRoots: [cell] }); for (const f of [".github/workflows/a.yml", ".gitlab-ci.yml", ".gitlab-ci.yaml"]) assert.ok(!w(f).allow, f); assert.ok(w("docs/gitlab-ci.md").allow); });

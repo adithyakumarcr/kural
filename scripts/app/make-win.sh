@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the setup for Windows from a finished program (scripts/app/build.sh in Git Bash). The program is only read.
 #   scripts/app/make-win.sh [app folder]      default: build/kural-2/win32-x64
-# -> build/packages/Kural-2.0.0-alpha.5-windows-x64-setup.exe (1.x's and Kural 2's updater take this one) and the list of parts.
+# -> build/packages/Kural-2.0.0-alpha.6-windows-x64-setup.exe (1.x's and Kural 2's updater take this one) and the list of parts.
 # Needs Node (npm) and NSIS (makensis). Not signed: a certificate is used on Linux only (scripts/sign-win.sh), and Windows says
 # "protected your PC" for a program without one. KURAL_PACKAGES: another folder for the result.
 set -euo pipefail

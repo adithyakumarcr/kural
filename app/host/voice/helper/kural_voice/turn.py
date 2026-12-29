@@ -16,8 +16,8 @@ RATE = 16000
 WINDOW = 8 * RATE  # 128 000 samples
 
 # Last words that mean "more is coming". The brief's list, plus the other spellings Whisper uses for the same sounds and
-# the articles (nobody ends a request on "the").
-UNFINISHED_WORDS = {"um", "umm", "uh", "uhm", "er", "erm", "and", "so", "but", "because", "cause", "or", "the", "a", "an"}
+# the articles (nobody ends a request on "the" or "your").
+UNFINISHED_WORDS = {"um", "umm", "uh", "uhm", "er", "erm", "and", "so", "but", "because", "cause", "or", "the", "a", "an", "my", "your", "our", "their", "if", "than", "whether"}
 
 
 def unfinished_text(text):

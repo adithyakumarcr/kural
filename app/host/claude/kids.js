@@ -9,8 +9,10 @@ function note() { if (file) try { fs.writeFileSync(`${file}.new`, JSON.stringify
 /** o: as in Node, and browser: it may open his browser, which stays when it is ended. Always the leader of its own group. */
 function spawn(bin, args, { browser = false, ...o } = {}) {
   if (closed) return cp.spawn(path.join(os.tmpdir(), "kural-closes", "none"), [], { stdio: o.stdio });      // Kural is closing: like a program that isn't there, which everybody here knows
-  const id = `kid-${crypto.randomUUID()}`, p = cp.spawn(bin, args, { windowsHide: true, ...o, detached: !WIN, env: { ...(o.env || process.env), KURAL_CMD: id } }), over = () => { if (live.delete(id)) note(); };
-  p.browser = browser; if (p.pid) { live.set(id, { id, pid: p.pid, t: Date.now(), browser, p }); note(); p.once("exit", over); } return p;
+  // Written down before it begins, by its id: a crash in this very moment leaves no program that nobody knows. Its number comes a moment later
+  const id = `kid-${crypto.randomUUID()}`, x = { id, pid: 0, t: Date.now(), browser, p: null }, over = () => { if (live.delete(id)) note(); }; live.set(id, x); note();
+  let p; try { p = cp.spawn(bin, args, { windowsHide: true, ...o, detached: !WIN, env: { ...(o.env || process.env), KURAL_CMD: id } }); } catch (e) { over(); throw e; }
+  p.browser = browser; if (p.pid) { Object.assign(x, { pid: p.pid, t: Date.now(), p }); note(); p.once("exit", over); } else over(); return p;
 }
 /** Nobody waits for its output any more: a program that his shell started holds it open for hours. */
 const deaf = (p) => { p.stdout?.destroy(); p.stderr?.destroy(); };
@@ -28,9 +30,9 @@ const runs = (x) => (x.p ? x.p.exitCode === null && x.p.signalCode === null : Ma
 /** They end with all they started, the stubborn after a second (his shell is one of them). Its id is in the environment of all that came from it, also of what has a session of its own
  *  (agy behind `script`); its number counts, too, if it began when Kural started it. */
 async function finish(l) {
-  if (WIN) { for (const x of l) if (runs(x)) killTree(x.p || { pid: x.pid, kill() {} }); return killTree.over(); }
+  if (WIN) { for (const x of l) if (x.pid && runs(x)) killTree(x.p || { pid: x.pid, kill() {} }); return killTree.over(); }
   await Promise.all([false, true].map(async (b) => {
-    const mine = l.filter((x) => !!x.browser === b); if (!mine.length) return; const now = new Map((await all()).map((p) => [p.pid, p.at])), pids = mine.filter((x) => now.has(x.pid) && runs(x)).map((x) => [x.pid, now.get(x.pid)]);
+    const mine = l.filter((x) => !!x.browser === b); if (!mine.length) return; const now = new Map((await all()).map((p) => [p.pid, p.at])), pids = mine.filter((x) => x.pid && now.has(x.pid) && runs(x)).map((x) => [x.pid, now.get(x.pid)]);
     const found = await ofCmds(mine.map(({ id }) => ({ id })), { pids }), stays = b ? page(found) : new Set(); await endAll(found.filter((p) => !stays.has(p.pid)), 1000);
   }));
 }

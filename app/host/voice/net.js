@@ -26,4 +26,6 @@ function isOffline(e) {
   for (let x = e, i = 0; x && i < 4; x = x.cause, i++) if (x.name === "TimeoutError" || CODES.test(x.code || "") || (x.errors || []).some((y) => CODES.test(y?.code || ""))) return true;
   return /dns error|error sending request|failed to lookup|connection (refused|reset)|network is unreachable|timed out/i.test(e?.message || "");      // uv's own words
 }
-module.exports = { download, isOffline, TooBig };
+/** Somebody answers in the server's place: a company's filter, a virus scanner, a hotel's login page. (Or the clock of this computer is wrong.) */
+function isCaught(e) { for (let x = e, i = 0; x && i < 4; x = x.cause, i++) if (/CERT|SELF_SIGNED|UNABLE_TO_(?:GET_ISSUER|VERIFY)/.test(x.code || "")) return true; return /invalid peer certificate|self-signed certificate/i.test(e?.message || ""); }
+module.exports = { download, isOffline, isCaught, TooBig };

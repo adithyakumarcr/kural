@@ -4,12 +4,13 @@
 //   loses(l)                 which files of a step [{p, abs, dir, sub, from, to}] would take a line from the disk that no chat wrote and Git hasn't got
 //   twice(f, recs)           would this put a block of lines there that stands there already?
 //   fits(shown, from, to)    is this commit of a file what the review shows?
-const G = require("./git"), { ops, lines, words } = require("./merge");
-const end = (x) => (x.endsWith("\n") ? x : x + "\n"), real = (x) => x.trim().length > 5, tally = (l) => { const m = new Map(); for (const x of l) m.set(x, (m.get(x) || 0) + 1); return m; };
+const G = require("./git"), { ops, words, tally, kept } = require("./merge");
+const end = (x) => (x.endsWith("\n") ? x : x + "\n"), real = (x) => x.trim().length > 5;
 
 module.exports = (store, L) => {
-  const plain = (s) => s && !s.x && !s.b && !s.l, kept = (max) => { const m = new Map(); return (key, make) => { let v = m.get(key); if (v === undefined) { v = make(); m.set(key, v); if (m.size > max) m.delete(m.keys().next().value); } return v; }; }, texts = kept(200), steps = kept(5000);
-  const text = (s) => (plain(s) ? (s.h ? texts(s.h, () => lines(store.text(s)).map(end)) : lines(store.text(s)).map(end)) : []);
+  const plain = (s) => s && !s.x && !s.b && !s.l, ended = new WeakMap(), steps = kept(5000);
+  /** The lines of a text, the last one with an end too. L keeps them. */
+  const text = (s) => { const l = L.textOf(s); if (!l.length || l.at(-1).endsWith("\n")) return l; let t = ended.get(l); if (!t) ended.set(l, (t = l.map(end))); return t; };
   /** One record's lines, worked out once: a text never changes under its hash. plus: more often after than before (x -> the same line with other spaces that it stood as before), minus: less often. */
   const stepOf = (r) => steps(`${r.b?.h} ${r.a?.h}`, () => { const b = tally(text(r.b)), a = tally(text(r.a)), trim = new Map(), plus = new Map(); for (const y of b.keys()) if (y.trim()) (trim.get(y.trim()) || trim.set(y.trim(), []).get(y.trim())).push(y); for (const [x, c] of a) if (c > (b.get(x) || 0)) plus.set(x, b.has(x) ? [] : trim.get(x.trim()) || []); return { plus, minus: [...b].filter(([x, n]) => n > (a.get(x) || 0)).map(([x]) => x) }; });
   const recsOf = (abs) => L.tell(abs).flatMap(({ k, recs }) => recs.filter((r) => r.st !== "wait" && !L.isShut(abs, r.n)).map((r) => ({ k, r })));
@@ -51,7 +52,7 @@ module.exports = (store, L) => {
     if (![f.from, f.to].every(plain)) return ""; const F = text(f.from), has = tally(F), T = tally(text(f.to)), old = { t: null, n: (x) => Math.max(0, ...(old.t ??= recs.flatMap((r) => [r.b, r.a]).map((s) => tally(text(s)))).map((t) => t.get(x) || 0)) };
     for (const o of ops(F, text(f.to))) { const l = o.l.filter(real); if (l.length && l.filter((x) => T.get(x) > Math.max(1, has.get(x) || 0) && T.get(x) > old.n(x)).length * 2 >= l.length) return `${l.length > 1 ? "These lines are" : "This line is"} in ${L.base(f.p)} already.`; } return "";
   }
-  const net = (a, b) => { const minus = [], plus = []; for (const o of ops(a, b)) { minus.push(...a.slice(o.s, o.e)); plus.push(...o.l); } for (const l of [minus, plus]) for (let i = l.length; i--;) if (!l[i].trim()) l.splice(i, 1); for (let i = plus.length; i--;) { const j = minus.indexOf(plus[i]); if (j >= 0) { plus.splice(i, 1); minus.splice(j, 1); } } return [minus, plus]; };
+  const net = (a, b) => { const minus = [], plus = []; for (const o of ops(a, b)) { for (let i = o.s; i < o.e; i++) if (a[i].trim()) minus.push(a[i]); for (const x of o.l) if (x.trim()) plus.push(x); } const n = tally(minus), gone = new Map(), stay = []; for (let i = plus.length; i--;) { const x = plus[i], c = gone.get(x) || 0; if (c < (n.get(x) || 0)) gone.set(x, c + 1); else stay.push(x); } return [minus.filter((x) => { const c = gone.get(x) || 0; if (c) gone.set(x, c - 1); return !c; }), stay.reverse()]; };      // counted, not searched for: a file of 30,000 new lines too
   /**
    * shown: {before, after} of the review. from, to: the file in the commit before and after. The branch can have a file that reads differently from the one
    * he has: a line the review adds may be there already, one it takes out may not be there, or read differently.

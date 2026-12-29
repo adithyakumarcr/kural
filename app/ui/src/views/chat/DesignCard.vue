@@ -1,0 +1,58 @@
+<script setup>
+// The card at what he pointed at: his words, what he changed by hand, and the few things one really changes. Core: core/design.js.
+import { computed, h, nextTick, onMounted, ref, watch } from "vue"; import { S, alt, near, project, mod } from "../../core/store.js"; import * as A from "../../core/actions.js"; import { D } from "../../core/design.js"; import * as K from "../../core/design.js"; import * as M from "../../core/marks.js"; import { Ic, Sw } from "../../parts/index.js"; import Num from "./DesignNum.vue"; import Colour from "./DesignColour.vue";
+const p = defineProps({ app: Object }), emit = defineEmits(["carry", "done"]), box = ref(null), m = computed(() => D.m), e1 = computed(() => m.value?.els[0]), v = K.value, wide = ref({ p: false, m: false }), open = ref("");
+const title = computed(() => { const x = m.value; return !x ? "" : x.area ? "Part of the page" : x.els.length > 1 ? `${x.els.length} elements` : x.els.length ? x.els[0].name : "Drawing"; });
+// where it is written, if the page's framework knows. It opens in Code when it is a file of this project
+const file = computed(() => { const c = m.value?.els.length === 1 && e1.value.code; if (!c) return null; const f = c.file.replace(/\\/g, "/"), path = M.inRepo(c.file, project.value.repos, S.os) || ( /^\/(src|app|components|pages|lib)\//.test(f) && p.app ? p.app.repo + f : ""); return { t: c.stack[0] || "", f: f.split("/").pop(), path, line: c.line }; });
+const said = computed(() => m.value && M.lines(m.value)), full = computed(() => m.value && !M.empty(m.value)), others = computed(() => D.marks.some((x) => x !== D.m)), word = computed(() => (others.value ? "Add" : m.value?.text.trim() || !said.value?.length ? "Send" : "Keep"));
+const tip = computed(() => (!near.value ? "No chat is open" : others.value ? "Collect it with the others (Enter)" : "To the chat (Enter). Point at the next element to collect several"));
+async function go() { if (!full.value || D.busy) return; if (others.value) await K.settle(); else await K.send(); emit("done"); }
+const grow = () => { const n = box.value; if (n) { n.style.height = "auto"; n.style.height = Math.min(132, n.scrollHeight + 2) + "px"; } };
+onMounted(async () => { await nextTick(); grow(); box.value?.focus({ preventScroll: true }); }); watch(() => m.value?.text, () => nextTick(grow));
+function key(e) { if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); go(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); e.stopPropagation(); K.toBox(); } else if (e.altKey && e.key === "ArrowUp") { e.preventDefault(); K.step("up"); } }
+defineExpose({ focus: () => box.value?.focus({ preventScroll: true }) });
+// a click beside a field leaves the keys where they are: his next letters are words, not tools
+const still = (e) => { if (!e.target.closest("input, textarea, button, [role=slider], [role=switch]")) e.preventDefault(); };
+// ---------- by hand
+const has = (q) => m.value?.els.some((x) => x.can[q]), split = (k) => wide.value[k] || v(k + "l") !== v(k + "r") || v(k + "t") !== v(k + "b"), sides = (k, l, x, g) => [...l].forEach((s) => K.set(k + s, x, { g }));
+// a row that was changed says so at its name, and a click there takes it back: nothing moves under the mouse
+const lines = (...l) => (said.value || []).filter((x) => l.includes(x.order ? "order" : x.props?.[0] || "") || x.props?.some((q) => l.includes(q))), back = async (l) => { for (const x of l) await K.takeBack(m.value, x); await nextTick(); if (document.activeElement === document.body) emit("done"); };
+const Name = (q) => { const l = lines(...q.of); return l.length ? h("button", { class: "nm did", title: `Undo: ${l.map((x) => (x.from ? `${x.t} ${x.from} to ${x.to}` : x.t)).join(", ")}`, "aria-label": `Undo: ${q.t}`, onClick: () => back(l) }, [h("span", q.t), h(Ic, { n: "undo", s: 12 })]) : h("span", { class: "nm", title: q.about }, q.t); }; Name.props = ["t", "of", "about"];
+const above = computed(() => (D.tune && m.value?.els.length && !m.value.area ? said.value.filter((x) => !x.props && !x.order) : said.value)), box4 = { p: ["pt", "pr", "pb", "pl"], m: ["mt", "mr", "mb", "ml"] };
+const shown = computed(() => v("show") !== false);
+</script>
+<template>
+  <section class="card menu" role="dialog" :aria-label="title" @mousedown="still">
+    <header @pointerdown.self="emit('carry', $event)"><div class="grow who" @pointerdown="emit('carry', $event)"><b class="ell" :title="title">{{ title }}</b><small v-if="file" class="ell"><button v-if="file.path" class="link" :title="`Open ${file.path}`" @pointerdown.stop @click="A.openFile(file.path, file.line || undefined)">{{ file.f }}{{ file.line ? ` L${file.line}` : "" }}</button><template v-else>{{ file.t || file.f }}</template><span v-if="file.path && file.t" class="by">{{ file.t }}</span></small></div>
+      <button v-if="m.els.length === 1" class="ib" :title="`The element around it (${alt}Up)`" aria-label="The element around it" :disabled="!e1.can.up" @click="K.step('up')"><Ic n="up2" /></button>
+      <button v-if="m.els.length === 1 && e1.can.text" class="ib" title="Change its words (double click)" aria-label="Change its words" @click="K.edit()"><Ic n="edit" /></button>
+      <button v-if="full" class="ib" title="Discard" aria-label="Discard" @click="K.drop(m).then(() => emit('done'))"><Ic n="trash" /></button>
+      <button v-else class="ib" title="Close (Esc)" aria-label="Close" @click="K.settle().then(() => emit('done'))"><Ic n="close" /></button></header>
+    <textarea ref="box" v-model="m.text" rows="1" class="field" placeholder="What should be different?" aria-label="What should be different?" @keydown="key" />
+    <ul v-if="above.length" class="said" aria-label="Changed by hand"><li v-for="x in above" :key="x.key"><span class="ell" :title="`${x.t} ${x.from ? `${x.from} to ${x.to}` : ''}`">{{ x.t }} <span v-if="x.text" class="s2">{{ x.to }}</span><span v-else-if="x.from" class="s2">{{ x.from }} to {{ x.to }}</span></span><button class="ib sm" :title="`Undo: ${x.t}`" :aria-label="`Undo: ${x.t}`" @click="K.takeBack(m, x)"><Ic n="undo" :s="14" /></button></li></ul>
+    <div v-if="D.tune && m.els.length && !m.area" class="tune">
+      <div v-show="!open" class="ln"><Name t="Size" :of="['w', 'h']" /><Num label="W" title="Width" :v="v('w')" :min="0" words :off="!has('size')" @set="(x, g) => K.set('w', x, { g })" /><Num label="H" title="Height" :v="v('h')" :min="0" words :off="!has('size')" @set="(x, g) => K.set('h', x, { g })" /></div>
+      <div v-for="[k, t] in [['p', 'Inside'], ['m', 'Outside']]" :key="k" v-show="!open" class="ln" @pointerenter="D.band = k" @pointerleave="D.band = ''" @focusin="D.band = k" @focusout="D.band = ''"><Name :t="t" :of="box4[k]" :about="k === 'p' ? 'Space between its edge and what is in it' : 'Space around it'" />
+        <template v-if="!split(k)"><Num side="x" title="Left and right" :v="v(k + 'l')" :min="k === 'p' ? 0 : -999" @set="(x, g) => sides(k, 'lr', x, g)" /><Num side="y" title="Above and below" :v="v(k + 't')" :min="k === 'p' ? 0 : -999" @set="(x, g) => sides(k, 'tb', x, g)" /></template>
+        <span v-else class="four"><Num v-for="[s, w] in [['l', 'Left'], ['t', 'Above'], ['r', 'Right'], ['b', 'Below']]" :key="s" bare :side="s" :title="w" :v="v(k + s)" :min="k === 'p' ? 0 : -999" @set="(x, g) => sides(k, s, x, g)" /></span>
+        <button class="ib sm" :class="{ on: split(k) }" title="Each side by itself" aria-label="Each side by itself" :aria-pressed="split(k)" @click="wide[k] = !wide[k]"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 1.5h6M4 12.5h6M1.5 4v6M12.5 4v6" /></svg></button></div>
+      <div v-if="has('gap')" v-show="!open" class="ln"><Name t="Between" :of="['gap']" about="Space between the things in it" /><Num side="g" title="Space between the things in it" :v="v('gap')" :min="0" @set="(x, g) => K.set('gap', x, { g })" /></div>
+      <div v-show="!open" class="ln"><Name t="Text" :of="['size', 'weight']" /><Num label="A" title="Text size" :v="v('size')" :min="1" words @set="(x, g) => K.set('size', x, { g })" /><Num label="B" strong title="Text weight" :v="v('weight')" :min="100" :max="900" :step="100" @set="(x, g) => K.set('weight', x, { g })" /></div>
+      <div v-show="!open" class="ln"><Name t="Corners" :of="['round']" /><Num corner title="Round corners" :v="v('round')" :min="0" words @set="(x, g) => K.set('round', x, { g })" /></div>
+      <template v-for="[c, t] in [['color', 'Colour'], ['fill', 'Fill']]" :key="c"><Colour v-show="!open || open === c" :label="t" :v="v(c)" :name="m.sets[c]?.name || (c === 'fill' && v(c)?.[1] === 0 && !m.sets[c] && e1.can.grad ? 'gradient' : '')" :open="open === c" :list="D.palette || []" @open="open = open === c ? '' : c" @set="(x, o) => K.set(c, x, o)"><Name :t="t" :of="[c]" /></Colour></template>
+      <div v-if="m.els.length === 1" v-show="!open" class="ln"><Name t="Place" :of="['order', 'show']" /><button class="ib" title="Earlier" aria-label="Earlier" :disabled="!e1.can.back" @click="K.move(-1)"><Ic :n="e1.can.row ? 'left' : 'up2'" /></button><button class="ib" title="Later" aria-label="Later" :disabled="!e1.can.on" @click="K.move(1)"><Ic :n="e1.can.row ? 'right' : 'chevron'" /></button><span class="sp" /><span class="s2">Shown</span><Sw label="Shown" :model-value="shown" @update:model-value="K.set('show', $event ? null : false)" /></div>
+      <div v-else v-show="!open" class="ln"><Name t="Shown" :of="['show']" /><Sw label="Shown" :model-value="shown" @update:model-value="K.set('show', $event ? null : false)" /></div>
+    </div>
+    <footer><button v-if="m.els.length && !m.area" class="btn q" :aria-expanded="D.tune" title="Size, space, colour and text by hand" @click="D.tune = !D.tune">Adjust <Ic n="chevron" :s="12" :class="{ flip: D.tune }" /></button><span class="sp" />
+      <button class="btn q" :title="`Into the chat box, to write more there (${mod}L)`" :disabled="!near || !!D.busy" @click="K.toBox()">To the box</button><button class="btn" :class="{ p: !others }" :title="tip" :disabled="!full || !near || !!D.busy" @click="go">{{ word }}</button></footer>
+  </section>
+</template>
+<style scoped>
+.card{width:312px;padding:0;display:flex;flex-direction:column;overflow:auto;animation-duration:.1s;cursor:default}header{display:flex;align-items:flex-start;gap:0;padding:8px 8px 0 12px;cursor:grab;touch-action:none}header:active{cursor:grabbing}.who{display:grid;padding:4px 0;user-select:none}.by{margin-left:6px}.who small{font-size:12px;line-height:16px;color:var(--t3)}
+textarea.field{box-sizing:border-box;min-height:32px;overflow:auto;margin:4px 12px 0;width:auto;flex:none;padding:6px 8px;line-height:20px}
+.said{list-style:none;padding:0;margin:8px 8px 0 12px}.said li{display:flex;align-items:center;gap:4px;height:24px;font-size:12px}.said li>.ell{flex:1}.sm{width:24px;height:24px}
+.tune{padding:8px 12px 0;display:grid;gap:4px}.tune :deep(.ln){display:flex;align-items:center;gap:6px;min-height:28px}.tune :deep(.nm){width:72px;height:28px;flex:none;color:var(--t2);font-size:12px;display:flex;align-items:center;gap:4px;border-radius:6px;text-align:left}.tune :deep(.nm.did){color:var(--t1);padding:0 6px;margin:0 0 0 -6px;width:78px;justify-content:space-between}.tune :deep(.nm.did:hover){background:var(--hov)}.tune :deep(.nm.did .ci){color:var(--acc)}.tune .sm{margin-right:-4px;margin-left:auto}.four{display:flex;gap:4px;flex:1;min-width:0}
+footer{display:flex;align-items:center;gap:4px;padding:8px 12px 12px 4px;margin-top:4px}.flip{transform:scaleY(-1)}
+.card :deep(.field input:focus-visible){outline:none}
+</style>

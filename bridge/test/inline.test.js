@@ -4,13 +4,13 @@ const test = require("node:test"), assert = require("node:assert/strict"), Modul
 class Position { constructor(line, character) { Object.assign(this, { line, character }); } }
 class Range { constructor(a, b, c, d) { [this.start, this.end] = a instanceof Position ? [a, b] : [new Position(a, b), new Position(c, d)]; this.isEmpty = this.start.line === this.end.line && this.start.character === this.end.character; } }
 const cmds = {}, ran = [], on = {}, told = [], listen = (n) => (f) => { on[n] = f; return { dispose() {} }; };
-let card = null, rows = {}, refused = false;
+let card = null, rows = {}, refused = false, answer_, tabs = [];      // answer_: what he answers to a question
 const vscode = {
   Position, Range, ThemeColor: class {}, EndOfLine: { LF: 1, CRLF: 2 }, OverviewRulerLane: { Right: 4 }, Uri: { parse: (s) => ({ toString: () => s }) }, EventEmitter: class {},
   CancellationTokenSource: class { constructor() { this.token = { isCancellationRequested: false }; } cancel() { this.token.isCancellationRequested = true; } },
   WorkspaceEdit: class { constructor() { this.l = []; } replace(u, r, t) { this.l.push([r, t]); } insert(u, p, t) { this.l.push([new Range(p, p), t]); } },
   commands: { registerCommand: (id, f) => { cmds[id] = f; return { dispose() {} }; }, executeCommand: async (id, ...a) => { ran.push([id, ...a]); if (id === "_kural.card") card = a[0]; if (id === "_kural.lines") rows = a[1]; } },
-  window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: listen("editors"), showInformationMessage: async (t) => { told.push(t); }, showWarningMessage: async (t) => { told.push(t); }, showTextDocument: async (d) => ran.push(["show", d.uri.toString()]) },
+  window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: listen("editors"), onDidChangeActiveTextEditor: listen("active"), showInformationMessage: async (t) => { told.push(t); }, showWarningMessage: async (t) => { told.push(t); return answer_; }, tabGroups: { get all() { return [{ tabs }]; }, onDidChangeTabs: listen("tabs") }, showTextDocument: async (d) => ran.push(["show", d.uri.toString()]) },
   workspace: { isTrusted: true, onDidCloseTextDocument: listen("closed"), onDidChangeTextDocument: listen("changed"), applyEdit: async (e) => { if (refused) return false; for (const [r, t] of e.l) vscode.window.activeTextEditor.document.put(r, t); return true; } },
 };
 const load = Module._load; Module._load = function (n, ...a) { return n === "vscode" ? vscode : /\/paths$/.test(n) ? { pathOf: (u) => (/^file:/.test(String(u)) ? String(u).slice(8) : ""), uriOf: (p) => p } : load.call(this, n, ...a); };
@@ -86,10 +86,27 @@ test("to the chat, and to other lines with the words he typed", async () => {
 test("a waiting change comes first; a file that can't be written keeps it", async () => {
   start(says("B")); const d = file("a.py", "b"); editor(d, 0, 0, 0, 1); await cmds["kuralBridge.edit"](); did("change", "x"); await tick(); const { id } = card;
   refused = true; await did("keep"); assert.equal(card.state, "done"); assert.equal(told.length, 1);
-  editor(file("b.py", "z"), 0, 0, 0, 1); await cmds["kuralBridge.edit"](); assert.equal(card.id, id); assert.ok(ran.some((r) => r[0] === "show" && r[1] === "file:///a.py"));
-  on.closed(d); assert.equal(card, null);
+  const b = file("b.py", "z"); editor(b, 0, 0, 0, 1); answer_ = "Show it"; await cmds["kuralBridge.edit"](); assert.equal(card.id, id); assert.ok(ran.some((r) => r[0] === "show" && r[1] === "file:///a.py"));
+  // Esc: all as it was. Let it go: the box opens where he is
+  editor(b, 0, 0, 0, 1); answer_ = undefined; ran.length = 0; await cmds["kuralBridge.edit"](); assert.equal(card.id, id); assert.equal(ran.length, 0);
+  answer_ = "Let it go"; await cmds["kuralBridge.edit"](); await tick(); assert.deepEqual([card.uri, card.state], ["file:///b.py", "ask"]); assert.equal(d.getText(), "b"); answer_ = undefined;
+});
+test("the tab with a waiting change is closed: he is asked at once, and it can come back", async () => {
+  start(says("B")); const d = file("a.py", "b"), tab = { input: { uri: d.uri } }; tabs = [tab]; editor(d, 0, 0, 0, 1); await cmds["kuralBridge.edit"](); did("change", "x"); await tick(); const load = vscode.workspace.openTextDocument;
+  on.tabs({ closed: [{}] }); assert.equal(card.state, "done"); assert.equal(told.length, 0);
+  vscode.workspace.openTextDocument = async () => d; answer_ = "Show it"; tabs = []; on.tabs({ closed: [tab] }); assert.equal(card, null); await tick(); assert.deepEqual([told[0], card.state], ["A change is waiting in a.py.", "done"]);
+  answer_ = undefined; on.closed(d); assert.equal(card, null); vscode.workspace.openTextDocument = load;
 });
 test("the second key of Ctrl+K only counts while the card is empty", () => {
   const keys = require("../package.json").contributes.keybindings.filter((k) => k.command === "kuralBridge.edit.chord"); assert.ok(keys.length >= 8);
   for (const k of keys) assert.ok(k.when.includes("kuralCardEmpty") && typeof k.args === "string" && k.key.startsWith("ctrl+"), "a letter alone is what he types");
+});
+test("Esc in the code closes the card there, stops what is asked for, and never throws a change away; what can't be helped has no Try again", async () => {
+  const on_ = () => ran.findLast((r) => r[0] === "setContext" && r[1] === "kuralBridge.card")[2], leave = () => cmds["kuralBridge.edit.leave"]();
+  const k = start((a, n) => (n === 1 ? { ok: false, t: "Kural doesn’t send this file.", never: true } : n === 2 ? new Promise(() => {}) : { ok: true, v: { text: "B" } })), d = file("a.py", "a"); editor(d, 0, 0, 0, 1); await cmds["kuralBridge.edit"](); assert.equal(on_(), true);
+  editor(file("b.py", "b"), 0, 0); on.active(); assert.equal(on_(), false, "another file: Esc is that one's"); editor(d, 0, 0, 0, 1); on.active(); assert.equal(on_(), true);
+  did("change", "x"); await tick(); assert.deepEqual([card.error, card.again], ["Kural doesn’t send this file.", false]);
+  did("change", "x"); await tick(); leave(); assert.equal(card.state, "ask"); assert.equal(k.asked[1].token.isCancellationRequested, true);
+  did("change", "x"); await tick(); assert.equal(card.state, "done"); assert.equal(on_(), false); leave(); assert.equal(card.state, "done"); did("undo"); assert.equal(card, null);
+  await cmds["kuralBridge.edit"](); leave(); assert.equal(card, null); assert.equal(on_(), false);
 });

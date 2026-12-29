@@ -25,6 +25,7 @@ function toCode(i, mac = false) {
 function keyName(i, mac = false) {
   const mod = mac ? i.meta : i.control, code = /^(Key|Digit)(.)$/.exec(i.code || ""), k = i.code === "Space" ? "space" : (i.key || "").toLowerCase();
   if (k === "tab") return i.control && !i.alt ? `ctrl+${i.shift ? "shift+" : ""}tab` : "";
+  if (i.alt && !i.control && !i.meta && !i.shift && (k === "k" || i.code === "KeyK" && !/^[a-z]$/.test(k))) return "alt+k";      // (⌥K types a sign of its own on a Mac)
   if (!mod || i.shift || (mac && i.control)) return "";                                                   // Ctrl+Cmd is macOS's: Space for its signs, F for full screen
   return `ctrl+${i.alt ? "alt+" : ""}${code && (i.alt || code[1] === "Digit") ? code[2].toLowerCase() : k}`;
 }
@@ -37,4 +38,10 @@ function zoomKey(i, mac = false) {
   if (code === "NumpadSubtract" || (k === "-" && !i.shift)) return "zoomOut";
   return !i.shift && (k === "0" || code === "Digit0") ? "zoomReset" : "";
 }
-module.exports = { toCode, zoomKey, keyName };
+/** Ctrl held and Tab again and again goes through the projects, also past one that shows its Code: there Ctrl+Tab is VS Code's (the files
+    he had last), but only once Ctrl was up. page(i): a key in the page. code(i): a key in a workbench -> may this Ctrl+Tab be Kural's? */
+function walk() {
+  let on = false; const up = (i) => { if (!i.control || (i.type === "keyUp" && i.key === "Control")) on = false; };
+  return { page(i) { up(i); if (i.type === "keyDown" && i.key === "Tab" && i.control && !i.alt) on = true; }, code(i) { up(i); return on; } };
+}
+module.exports = { toCode, zoomKey, keyName, walk };

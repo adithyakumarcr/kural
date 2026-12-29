@@ -1,7 +1,7 @@
 // The messages between the host and the voice helper (helper/kural_voice, a Python process): frames on stdio (framing.js), a JSON
 // header and sound as PCM16. Nothing listens on a port, and no sound touches the disk. protocol.py is the helper's half.
 const VERSION = 2;
-// "s" text, "n" number, "i" whole number from 0, "b" yes/no, "o" object; "?" may be missing
+// "s" text, "n" number, "i" whole number from 0, "b" yes/no, "o" object, "l" list; "?" may be missing
 const SPECS = {
   toHelper: {
     hello: { config: "o" }, config: { config: "o" },             // {stt: {modelDir}, turn: {smartTurnPath}, tts: {dir, voice}}
@@ -12,13 +12,14 @@ const SPECS = {
     end: { mark: "s" },                                           // it closes: the last turn_end, then `listened` with this mark
     reset: {},                                                    // forget what was said
     speak: { turnId: "i", chunkId: "i", text: "s", voice: "s?", speed: "n?", first: "b?", pause: "n?" },      // pause: seconds of silence behind it
+    openers: { texts: "l", voice: "s?", speed: "n?" },             // what an answer often begins with: made ahead while nobody talks
     cancel: { turnId: "i" }, ping: { id: "i" }, shutdown: {},
   },
   fromHelper: {
     ready: { models: "o", threads: "i?" },
     vad: { utt: "i", speaking: "b", atMs: "n", prob: "n?" },
     stir: { on: "b" },                                            // a conversation: perhaps he begins to speak (vad says it is certain), or not
-    transcript_partial: { utt: "i", text: "s", sure: "n?", ms: "n?" },
+    transcript_partial: { utt: "i", text: "s", sure: "n?", ms: "n?", early: "b?" },      // early: it sounds like the whole sentence, before the silence says so
     turn_end: { utt: "i", text: "s", prob: "n?", silenceMs: "n", sttMs: "n?", reason: "s", sure: "n?" },      // reason: smart | silence | ptt | max. sure: Whisper's mean log probability, 0 is certain
     utterance_dropped: { utt: "i", why: "s" },
     listened: { mark: "s" },
@@ -27,7 +28,7 @@ const SPECS = {
     pong: { id: "i" }, log: { level: "s", msg: "s" }, error: { code: "s", message: "s", fatal: "b?" },
   },
 };
-const is = (t, v) => t === "s" ? typeof v === "string" : t === "n" ? Number.isFinite(v) : t === "i" ? Number.isInteger(v) && v >= 0 : t === "b" ? typeof v === "boolean" : !!v && typeof v === "object" && !Array.isArray(v);
+const is = (t, v) => t === "s" ? typeof v === "string" : t === "n" ? Number.isFinite(v) : t === "i" ? Number.isInteger(v) && v >= 0 : t === "b" ? typeof v === "boolean" : t === "l" ? Array.isArray(v) : !!v && typeof v === "object" && !Array.isArray(v);
 /** "" when the message is right, else what is wrong. */
 function validate(dir, m) {
   const spec = m && Object.hasOwn(SPECS[dir], m.type) ? SPECS[dir][m.type] : null; if (!spec) return `unknown message ${m?.type}`; if (m.v !== VERSION) return `version ${m.v} instead of ${VERSION}`;

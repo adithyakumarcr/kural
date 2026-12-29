@@ -88,7 +88,7 @@ Kural 2 is a new program that takes the place of 1.x. Install it like 1.x (the t
 2. **From 1.x.** The first page offers **Bring over from Kural 1.3**: chats, settings, extensions and computers. It is
    copied, and nothing in 1.x is changed. You can do it later too, in **Settings**.
 3. **Your project.** **Open folder...** on the first page. Each project is a tab: **Chat** to say what should change,
-   **Code** for the editor, **Board** for everything that works or waits for you.
+   **Code** for the editor. What works or waits for you in another project is a sign at its tab and a line under your chats.
 
 Kural 2 keeps its data in folders of its own:
 

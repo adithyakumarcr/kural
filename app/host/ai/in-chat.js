@@ -1,8 +1,8 @@
 // Another AI helps in a chat: the card that asks him, the line while it works, what comes back. One of these per chat (claude/chat.js).
 // Its item in the chat: {k: "ai", ai, kind, q: the task, state: set (he adds it) | run | ok | err | stopped, t?: why not, text?, pics?: [paths], ms?}
-const path = require("path"), { TABLE, OTHERS, can, NOT_FREE } = require("./table"), { OTHER } = require("../claude/policy/other"), { teamTool } = require("../claude/policy/agents");
+const path = require("path"), { calm } = require("../claude/prompt"), { TABLE, OTHERS, can, NOT_FREE } = require("./table"), { OTHER } = require("../claude/policy/other"), { teamTool } = require("../claude/policy/agents"), { browserTool } = require("../claude/policy/browser");
 const clock = (t) => { const d = new Date(t), at = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? `at ${at}` : t - Date.now() > 6 * 864e5 ? `on ${d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}` : `on ${d.toLocaleDateString("en-GB", { weekday: "long" })}, ${at}`; };
-const calm = (t) => String(t || "").replace(/<(\/?)(kural[_a-z]*)/gi, "<$1 $2"), and = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`), same = (a, b) => ["ai", "kind", "task", "why", "files"].every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+const and = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`), same = (a, b) => ["ai", "kind", "task", "why", "files"].every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 
 /** The card. s: {state, full: null | {until}} of the AI he is asked about. other: another one that could do it now. */
 function card({ ai, kind, task, why, files }, s, other = "", note = "") {
@@ -18,7 +18,7 @@ class InChat {
   /** Where its pictures lie: Claude may read there. */
   get dir() { return this.A?.dir(this.k.id) || ""; }
   /** Before a new process of Claude: its tool. Without it the chat works all the same. */
-  async open() { this.close(); if (!this.A) return {}; try { this.link = await this.A.open((args, gone, tool) => (teamTool(tool) ? this.k.team.take(tool, args, gone) : this.take(args, gone)), !this.k.agent); return this.link.servers; } catch (e) { this.k.ctx.log(`ai: ${e.stack}`); return {}; } }
+  async open() { this.close(); if (!this.A) return {}; try { this.link = await this.A.open((args, gone, tool) => (teamTool(tool) ? this.k.team.take(tool, args, gone) : browserTool(tool) ? this.k.web.take(tool, args, gone) : this.take(args, gone)), !this.k.agent, this.k.web.on); return this.link.servers; } catch (e) { this.k.ctx.log(`ai: ${e.stack}`); return {}; } }
   close() { this.link?.end(); this.link = null; this.halt(); }
   halt() { this.yes = []; for (const c of this.runs.values()) c.abort(); this.runs.clear(); }
   stop(item) { const c = this.runs.get(item); if (!c) throw this.k.ctx.no("gone", "This is over."); c.abort(); }

@@ -46,6 +46,9 @@ export function close(l, chat) { const g = take(l, chat); if (g) l.gone = [g, ..
 export function closeOthers(l, chat) { const p = paneOf(l, chat); for (const c of [...(p?.tabs || [])].reverse()) if (c !== chat) close(l, c); if (p) { p.on = chat; l.at = p.id; } }
 /** The chat is no more. */
 export function remove(l, chat) { take(l, chat); back(l, chat); }
+/** Where a chat stands, and there again: after "Undo" of a deletion. */
+export const placeOf = (l, chat) => { const p = paneOf(l, chat); return p ? { chat, pane: p.id, i: p.tabs.indexOf(chat) } : null; };
+export const putBack = (l, g) => { const p = g && !paneOf(l, g.chat) && byId(l, g.pane); if (p) put(l, p, g.chat, g.i); };
 /** The last closed one that still exists, where it was. -> its id */
 export function reopen(l, exists = () => true) {
   while (l.gone.length) { const g = l.gone.shift(); if (!exists(g.chat) || paneOf(l, g.chat)) continue; const p = byId(l, g.pane); put(l, p || active(l), g.chat, p ? g.i : undefined); return g.chat; }
@@ -135,7 +138,7 @@ export function tidy(l, exists = () => true) {
   const had = new Set(), size = (x) => (typeof x === "number" && x > 0 && Number.isFinite(x) ? x : 1); let count = 0;
   const look = (x, deep = 0) => {
     if (!x || typeof x !== "object" || deep > 6) return null;
-    if (Array.isArray(x.kids)) { const both = x.kids.map((k, i) => [look(k, deep + 1), size(x.sizes?.[i])]).filter(([k]) => k); return both.length < 2 ? both[0]?.[0] || null : { dir: x.dir === "col" ? "col" : "row", kids: both.map(([k]) => k), sizes: both.map(([, w]) => w) }; }
+    if (Array.isArray(x.kids)) { const both = x.kids.map((k, i) => [look(k, deep + 1), size(x.sizes?.[i])]).filter(([k]) => k); return both.length < 2 ? both[0]?.[0] || null : { dir: x.dir === "col" ? "col" : "row", kids: both.map(([k]) => k), sizes: both.map(([, w]) => w), ...(both.length === x.kids.length && Array.isArray(x.high) ? { high: x.high.map(size) } : {}) }; }
     const list = (Array.isArray(x.tabs) ? x.tabs : []).filter((c) => typeof c === "string" && exists(c) && !had.has(c) && had.add(c)); if (!list.length || count >= MAX) return null;
     count++; return { id: typeof x.id === "string" ? x.id : uid(), tabs: list, on: list.includes(x.on) ? x.on : list[0] };
   };

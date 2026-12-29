@@ -28,3 +28,7 @@ test("where git merges without a conflict, this gives the same", () => {
   }
   assert.ok(n > 60, String(n));
 });
+test("a big file with every second line new: each line is its own change, not one block, and one rewritten from top to bottom is one", () => {
+  const { ops } = require("../merge"), a = Array.from({ length: 8000 }, (_, i) => `line ${i}\n`), b = a.map((x, i) => (i % 2 ? `new ${i}\n` : x)), l = ops(a, b); assert.equal(l.length, 4000); assert.ok(l.every((o) => o.e - o.s === 1 && o.l.length === 1 && o.s % 2 === 1 && o.l[0] === `new ${o.s}\n`));
+  assert.deepEqual(ops(a, a.map((x) => "other " + x)).map((o) => [o.s, o.e, o.l.length]), [[0, 8000, 8000]]);
+});

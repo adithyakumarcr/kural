@@ -52,6 +52,16 @@ Pending question, number of a list, card, then: known command (words, no AI) →
 - **Delete a file**: into the system's bin, after a yes.
 - **One word** that is no command is shown, not sent.
 
+## How soon it answers
+What happens between his last sound and Kural's first (`node app/host/voice/test/latency.js` measures every part, on a quiet computer):
+1. With the first 32 ms of silence Whisper hears the whole sentence and, beside it, Smart Turn whether it sounds finished. A sentence is shown to Whisper with 2.5 s of silence behind it, not 16 s in all: half the time, the same words.
+2. Both say "that was all": the model is asked at once. The turn itself ends after 300 ms. When he goes on, that answer is thrown away: never said, never remembered, nothing done. One he pauses in the middle of costs one more request; ten questions without a pause cost ten.
+3. Smart Turn in two minds: 1.5 s. It says "not finished", or the words end with "the": 2.4 s.
+4. The first sentence is two to five words. "Yes.", "No," "It depends." and a few more are made ahead while nobody talks (`OPENERS`).
+5. The voice's two big models are made smaller once on his computer (`smaller.py`, 3 s at the first start, 105 MB): half the time. A computer where that is slower or comes out differently keeps the originals.
+
+Claude Code asked its model twice more for every question, for the title of a terminal nobody sees. That is switched off for all quick questions (`pool.js`).
+
 ## The sentences
 `app/host/voice/test/table.js`: sentences with what must happen. Typed, all are right (`table.test.js`). The 105 of the eighth round, spoken by two generated voices and heard by the real recognition: 197 of 210 (179 before the comma was understood); "main from the appy folder", wrong twice there, is right since. The quick model was replaced by its right answer in this run. Eight sentences with Claude's real quick model: 7 right; "I want to see the file with the docker image" opened docker-compose.yml instead of the workflow file.
 

@@ -3,16 +3,18 @@
 // New in 2.0 (../test/policy2.test.js): `repos` (each repository of a project is edit, ask or context), `plain` (commands that
 // only read run without a card, also in Plan), secret files, and commands that work on another computer.
 
-const fs = require("fs"), path = require("path"), { within, runsLater, expand, isHomeOrAbove, privateFolder, privateUse, privateWords } = require("./paths");
+const fs = require("fs"), path = require("path"), { within, runsLater, expand, follow, once, real, isHomeOrAbove, privateFolder, privateUse, privateWords } = require("./paths");
 const { dangerous } = require("./danger");
 const WIN = process.platform === "win32";
 const { isAtlassianRead } = require("./atlassian");
 const { plainRead, touches, secretAt } = require("./plain");
 const { lasting, into, boxNames, remote, machine, machines, where, BOX } = require("./far");
-const { beyond } = require("./beyond");
+const { beyond, lookOutside, privateNames } = require("./beyond");
 const { changesMain, repo } = require("./main");
 const { onComputer } = require("./computer");
+const { isRule } = require("../../rules/core");
 const { onOther } = require("./other"), { onAgents } = require("./agents");
+const { onBrowser } = require("./browser");
 
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 const EDIT_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -93,18 +95,22 @@ const allowedKinds = (allowAll) => Array.isArray(allowAll) ? allowAll : allowAll
 //   unknown tool, or one whose file couldn't be found): refused in Ask/Plan, asks in Agent, runs in Auto. guard(file): files
 //   that keep an approval gate working (agy's hooks, Kural's launcher): writing one asks, even in Auto. Auto runs everything else.
 //   privateFolders: check the AI's looks into Desktop, Documents, Downloads, Music, Pictures… (on a Mac, where macOS asks).
-function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders = process.platform === "darwin", repos = [], plain = false, strange = [], known = null, watched = false, computer = null, agent = false }) {
+function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = null, device = null, writeRoots = [], readRoots = [], granted = [], cwd = "/", notice = false, unclassified = false, guard = null, privateFolders, repos = [], plain = false, strange = [], known = null, watched = false, computer = null, agent = false, browser = null }) {
   const call = arguments[0]; if (input.cwd) input = { ...input, cwd: expand(input.cwd) };
   // (Kural reads bash. Claude Code has this one on Windows only, and Kural doesn't offer it: it never runs unread.)
   if (plain && tool === "PowerShell") return { deny: true, message: "Kural doesn’t run PowerShell. Use Bash: it is Git Bash here." };
   // On Windows only Git Bash meets the guard in front of git and ssh: what cmd, node or Python start doesn't. So Auto asks there as Agent does.
   if (plain && WIN && mode === "auto") mode = "agent";
+  // (Where macOS doesn't ask by itself: in every mode but Auto. "Always" for commands is no yes to look through his Downloads.)
+  const mac = privateFolders ?? process.platform === "darwin"; privateFolders ??= mac || (plain && mode !== "auto");
   // The other computer this chat works on: a rule of its own, before any other could say yes. (computer: see ./computer.js)
   if (plain) { const there = onComputer(tool, input, mode, computer); if (there) return there; }
   // Kural's own tool that asks another AI (ChatGPT, Gemini): always a card, in every mode (./other.js)
   if (plain) { const other = onOther(tool, input, { cwd, roots: [...readRoots, ...granted] }); if (other) return other; }
   // Agents of this chat: starting and leading them is no question by itself, what they do is (./agents.js). agent: the chat is one
   if (plain) { const team = onAgents(tool, input, agent); if (team) return team; }
+  // The browser that Kural drives for the AI: every call has its own rule (./browser.js). browser: what Kural saw of the page
+  if (plain) { const page = onBrowser(tool, input, { mode, browser, cwd, writeRoots, granted, roots: readRoots }); if (page) return page; }
   // A command that only reads, inside the project, and no secret file: like Read. (plain: 2.0 asks for this rule.)
   if (plain && tool === "Bash" && !input.run_in_background && plainRead(input.command, { cwd: input.cwd || cwd, roots: [...readRoots, ...granted], strange })) return { allow: true };
   // Enforce read-only modes here, even after a live transition or a provider sends an unexpected call.
@@ -115,10 +121,10 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   // Downloads folder", Apple Music, Photos), so Kural asks first, in every mode (Auto too: Adithya, 18 Oct 2026), and
   // "Allow all" doesn't cover it. Not for what you attached.
   if (privateFolders) {
-    const why = privateWhy(tool, input, cwd, [...granted, ...readRoots, ...writeRoots]);
+    const why = privateWhy(tool, input, cwd, [...granted, ...readRoots, ...writeRoots], mac, writeRoots);
     // It is one sentence more on the card, never the whole verdict: the same command may also send something to a robot, change main or
     // a locked repository (2.0). A lock asks for itself first; this one comes again behind his yes to it.
-    if (why) { const rest = plain ? decide({ ...call, privateFolders: false }) : {}; if (rest.deny || rest.access) return rest; return { ...(rest.ask ? rest : { ask: true }), private: true, risky: { ...rest.risky, why: [why, rest.risky?.why].filter(Boolean).join(" ") } }; }
+    if (why) { const rest = plain ? decide({ ...call, privateFolders: false }) : {}; if (rest.deny || rest.access) return rest; delete rest.reads; return { ...(rest.ask ? rest : { ask: true }), private: true, risky: { ...rest.risky, why: [why, rest.risky?.why].filter(Boolean).join(" ") } }; }
   }
   // Repositories he locked (2.0): "context" is only for reading, "ask" wants one yes per answer. In every mode, Auto too, and
   // "Allow all" never covers it. (The host turns a yes into access "edit" before it asks here again.)
@@ -144,6 +150,8 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
     // A connector that may change something: also in Auto once in a chat.
     if (mode === "auto" && changes && !allowedKinds(allowAll).includes(allowKind(tool))) return { ask: true, connector: true };
   }
+  // A rule of a project (../../rules): every chat follows it from the next message. So the AI writes one only with a yes, also in Auto, and "Always" never covers it.
+  if (plain && EDIT_TOOLS.has(tool)) { const f = input.file_path || input.notebook_path; if (f && isRule(path.resolve(cwd, expand(f)))) return { ask: true, risky: { why: "It is a rule: every chat of this project follows it from the next message on." } }; }
   // Auto is unrestricted (Adithya, 14 Oct 2026): nothing asks, not a dangerous command, not a file outside the project,
   // not a tool Kural can't classify. The chat reports what was done instead (PROMPTS.auto). Two things stay: a question
   // the AI asks you (AskUserQuestion), and a write to the files that keep Gemini's approval gate working (otherwise one
@@ -171,7 +179,7 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   // Reading inside your project: no asking. Elsewhere (your Documents, Desktop…) it asks, like a command: on a Mac
   // reading there also makes macOS ask about Kural.
   if (READ_TOOLS.includes(tool)) {
-    const where = input.file_path || input.path;
+    const where = input.file_path || globs(tool, input, cwd) || input.path;
     // (A file that may hold a password or a key leaves the computer when the AI reads it: he decides. Attached or not.)
     if (plain && where && tool !== "Glob" && secretAt(where, readRoots)) return { ask: true, secret: true, risky: { why: "This file may hold a password." } };
     if (!where || within(where, readRoots) || within(where, granted.filter(Boolean))) return { allow: true };
@@ -204,9 +212,11 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   if (risky) return { ask: true, risky };
   // "Allow all" covers only the kind of card it was given on (commands, web, one connector): never a file outside the
   // project or a file that runs code later (those are yes or no each time), never a device (its own "Allow all").
-  const kind = allowKind(tool);
+  const kind = allowKind(tool), reads = plain && tool === "Bash" ? lookOutside(input.command, input.cwd || cwd, [...readRoots, ...granted].filter(Boolean)) : null;
+  // (A link of the project that leads outside looks like one of its files: "Always" was no yes to that.)
+  if (reads?.link && kinds.includes(kind)) return { ask: true, risky: { why: reads.t } };
   if (mode === "auto" || (onDevice ? !!device && allowAllDevice === device : !!kind && kinds.includes(kind))) return { allow: true };
-  return { ask: true };   // Agent mode: running commands asks you first.
+  return { ask: true, ...(reads ? { reads: reads.t } : {}) };   // Agent mode: running commands asks you first.
 }
 
 /** A page of another computer in his network: opening it can start something there. */
@@ -227,31 +237,36 @@ function lockedBy(tool, input, cwd, repos) {
   return { access: hit.some((r) => r.access === "context") ? "context" : "ask", repos: hit.map((r) => r.id) };
 }
 
+/** Glob's pattern can carry the folder itself ("~/Downloads/*.pdf", "../../*"): the folder it looks in then, or "". */
+function globs(tool, input, cwd) {
+  const t = String(input.pattern || ""); if (tool !== "Glob" || !/^([~/\\]|[a-z]:)|(^|[\\/])\.\.([\\/]|$)/i.test(t)) return "";
+  return follow(path.resolve(cwd, expand(input.path || ".")), expand(t.split(/[*?[{]/)[0].replace(/[^\\/]*$/, "") || "."));
+}
+
 // Why this call would look in your private folders (a card's "Asks first: …"), or null. ok: what you attached and the
 // project folders (a project in ~/Documents is already allowed there: you opened it).
-function privateWhy(tool, input, cwd, ok) {
+// (work: the repositories. One in ~/Documents/work/api: then "../web" is his work too, as beside any other project. ~/Documents itself never is, nor the top of iCloud Drive.)
+function privateWhy(tool, input, cwd, ok, mac, work = []) {
   const P = require("path");
   const attached = (p) => within(p, ok.filter(Boolean));
   const at = (p) => P.resolve(cwd, expand(String(p)));
   let found = null;
   if (tool === "Bash") {
     const runIn = input.cwd ? at(input.cwd) : cwd;
-    found = privateUse(input.command, runIn);
+    const up = work.filter((d) => d && privateFolder(d)).map((d) => P.dirname(real(d))).filter((d) => privateFolder(P.dirname(/^Library/.test(privateFolder(d) || "") ? P.dirname(d) : d))), more = privateNames(input.command, runIn).filter((f) => !(f.path && up.length && within(f.path, up))); found = privateUse(input.command, runIn) || (more.length ? more : null);
     if (found && found.every((f) => f.path && attached(f.path))) found = null;
     // (A command started inside one of them reads it, whatever it says: Gemini's run_command has its own folder.)
     const inside = privateFolder(runIn);
     if (inside && !attached(runIn)) found = [...(found || []), { folder: inside }];
   } else if (READ_TOOLS.includes(tool) || EDIT_TOOLS.has(tool) || tool === "BrowserUpload") {
-    // (Glob's pattern can carry the folder itself: "~/Downloads/*.pdf".)
-    const pat = tool === "Glob" && /^[~/]/.test(String(input.pattern || "")) ? String(input.pattern).split(/[*?[{]/)[0] : null;
-    const where = input.file_path || input.notebook_path || input.path || pat;
+    const where = input.file_path || input.notebook_path || globs(tool, input, cwd) || input.path;
     const walks = tool === "Grep" || tool === "Glob";
     const abs = where ? at(where) : cwd;
     const folder = where ? privateFolder(abs) : null;
     if (folder && !attached(abs)) found = [{ folder }];
     else if (walks && !folder && isHomeOrAbove(abs) && !attached(abs)) found = [{ folder: "home" }];
   }
-  return found && `It looks in ${privateWords(found)}. On a Mac that makes macOS ask you about Kural too.`;
+  return found && `It looks in ${privateWords(found)}.${mac ? " On a Mac that makes macOS ask you about Kural too." : ""}`;
 }
 
 // The mode a call through Gemini's gate is decided in. startedFor: the mode that agy was started for. The same as the
@@ -288,4 +303,4 @@ function allowLabel(tool) {
   return `Allow everything from ${server} in this chat`;
 }
 
-module.exports = { decide, gatedMode, grantKey, allowAllNow, allowKind, allowLabel, allowedKinds, isLookup, autoWarning, READ_TOOLS, EDIT_TOOLS, SUBAGENT_TOOLS, DEVICE_TOOLS, DEVICE_TOOL_RE };
+module.exports = { decide: (o) => once(() => decide(o)), gatedMode, grantKey, allowAllNow, allowKind, allowLabel, allowedKinds, isLookup, autoWarning, READ_TOOLS, EDIT_TOOLS, SUBAGENT_TOOLS, DEVICE_TOOLS, DEVICE_TOOL_RE };

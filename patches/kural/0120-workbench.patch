@@ -800,7 +800,7 @@ new file mode 100644
 +		let top = this.top; const height = editor.getLayoutInfo().height, tall = zone.heightInPx || 0, model = editor.getModel();
 +		if (s.state === 'done' && model) {
 +			const scroll = editor.getScrollTop(), count = model.getLineCount(), start = editor.getTopForLineNumber(Math.min(count, Math.max(1, s.from))) - scroll;
-+			const end = (s.to < count ? editor.getTopForLineNumber(Math.max(1, s.to + 1)) : editor.getContentHeight()) - scroll, above = this.sticky();
++			const end = (s.to < count ? editor.getTopForLineNumber(Math.max(1, s.to + 1)) : editor.getContentHeight()) - scroll, above = Math.min(this.sticky(), scroll); // at the top of a file no line is kept there: the buttons would lie on the new lines
 +			if (end > above + tall && start < height - tall) {
 +				if (top < -9e5) { top = start < 0 ? above : height; }
 +				top = Math.min(Math.max(top, above), height - tall - 14 /* the scrollbar */);

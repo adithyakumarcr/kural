@@ -9,11 +9,12 @@ never wall-clock time, so a test can feed a recording faster than real time and 
 {"sync": true} (tests) there are no threads at all: feed() does the work, Whisper included, before it returns.
 
 An utterance: speech starts (Silero over `vad.threshold` for `vad.minSpeechMs`) → `vad speaking:true` with ~300 ms of
-audio before it kept → partial transcripts every ~400 ms → silence: a speculative final pass
-starts after 64 ms (`stt.earlyFinalMs`; often done by the time it's needed, and only a partial if the speech goes on),
-`vad speaking:false` after `vad.endSilenceMs` and Smart Turn
-listens to the utterance → `turn_end` at `turn.quickMs` of silence when Smart Turn says finished and the words don't
-trail off, else at `turn.silenceMs`. Speech that comes back first continues the same utterance.
+audio before it kept → partial transcripts every ~400 ms → silence: with its first frame (`stt.earlyFinalMs`) a
+speculative final pass starts, and beside it Smart Turn listens to the utterance; when both think that this was all, the
+words go out as `early`, long before the silence says so (whoever answers begins to think then, and takes it back when the
+speech goes on) → `vad speaking:false` after `vad.endSilenceMs` → `turn_end` at `turn.quickMs` of silence when Smart Turn
+says finished and the words don't trail off; when it is in two minds it is asked again with more silence (ASK) and `turn.midMs`
+is enough; else at `turn.silenceMs`. Speech that comes back first continues the same utterance.
 """
 import collections
 import math
@@ -43,6 +44,7 @@ LEAK, OVER, FADE = 0.04, 3.0, 0.92      # while Kural speaks: speech is his when
 ROUGH, CUT = 0.3, 0.98        # a microphone set too loud cuts Kural's sound off, and what is cut off can't be taken out: then he must be this loud beside it
 LEARN, KNOWN, FIT, FRESH = 60, 0.1, 16, 0.05    # Kural's first words: until the echo is known (so little of it stays; at most 60 frames, 1.9 s) what he says waits, then it is heard as if it came now
 STAY = 8                      # frames
+ASK, HALF = (250, 480, 864), 0.65  # ms of silence at which Smart Turn, not sure yet, is asked again; from HALF on it is in two minds
 NEG_GAP = 0.15         # Silero's own hysteresis: once speaking, a frame counts as speech down to threshold - 0.15
 
 
@@ -66,7 +68,7 @@ class Settings:
         self.threads = int(_num(stt, "threads", default_threads()))
         self.compute_type = str(stt.get("computeType") or "int8")
         self.partial_ms = _num(stt, "partialMs", 400.0)
-        self.early_ms = _num(stt, "earlyFinalMs", 64.0)
+        self.early_ms = _num(stt, "earlyFinalMs", 32.0)
         self.lanes = 2 if int(_num(stt, "lanes", 2)) >= 2 else 1
         self.vad_threshold = _num(vad, "threshold", 0.5)
         self.min_speech_ms = _num(vad, "minSpeechMs", 96.0)
@@ -77,6 +79,7 @@ class Settings:
         self.smart_turn_path = turn.get("smartTurnPath")
         self.smart_threads = int(_num(turn, "threads", 2))
         self.quick_ms = _num(turn, "quickMs", 300.0)
+        self.mid_ms = _num(turn, "midMs", 1500.0)
         self.silence_ms = _num(turn, "silenceMs", 2400.0)
         self.turn_threshold = _num(turn, "threshold", 0.8)
         self.max_ms = _num(turn, "maxMs", 60000.0)
@@ -86,24 +89,25 @@ class Settings:
 
 
 class _Job:
-    __slots__ = ("kind", "utt", "audio", "end_ms", "text", "ms", "done", "started", "finish")
+    __slots__ = ("kind", "utt", "audio", "end_ms", "text", "ms", "done", "started", "finish", "p", "told")
 
     def __init__(self, kind, utt, audio, end_ms):
         self.kind, self.utt, self.audio, self.end_ms = kind, utt, audio, end_ms
         self.text, self.ms, self.done, self.started, self.finish = None, 0.0, None, time.monotonic(), None
+        self.p, self.told = None, False
 
 
 class _Lane:
-    """One thread running Whisper passes one after another, holding at most one waiting job (a newer one replaces it).
+    """One thread running Whisper passes (or Smart Turn's) one after another, holding at most one waiting job (a newer one replaces it).
     Two lanes by default, partials and finals, on two CTranslate2 workers: a final never waits behind a partial that
     started just before the speech ended (that wait was ~half a pass, often 150 ms, of the delay after you stop)."""
 
-    def __init__(self, name, run, out):
+    def __init__(self, name, run, out, says="stt"):
         self.cv = threading.Condition()
         self.next = None
         self.running = False
         self.stopped = False
-        self.run, self.out = run, out
+        self.run, self.out, self.says = run, out, says
         threading.Thread(target=self._loop, name=f"listen-{name}", daemon=True).start()
 
     def put(self, job):
@@ -134,7 +138,7 @@ class _Lane:
             self.run(job)
             with self.cv:
                 self.running = False
-            self.out.put(("stt", job))
+            self.out.put((self.says, job))
 
 
 class Listener(engines.Listener):
@@ -143,9 +147,10 @@ class Listener(engines.Listener):
         t0 = time.monotonic()
         self.s = Settings(config)
         self.vad = SileroVAD(self.s.silero_path)
-        # stt.threads is listening's whole budget: with two lanes (partials, finals) each pass gets half
+        # stt.threads is listening's whole budget: with two lanes (partials, finals) each pass gets half,
+        # and three at least: with fewer it takes a fifth longer, more than four gain nothing on a sentence
         lanes = 1 if self.s.sync else self.s.lanes
-        per = self.s.threads if lanes == 1 else max(2, self.s.threads // 2)
+        per = self.s.threads if lanes == 1 else max(3, self.s.threads // 2)
         self.stt = Transcriber(self.s.model_dir, self.s.model, per, self.s.compute_type, self.s.language, workers=lanes)
         self.smart = None
         if self.s.smart_turn:
@@ -172,6 +177,7 @@ class Listener(engines.Listener):
         self.told, self.level, self.stirred, self.mine = 0.0, LEVEL / 2, 0, 0
         self.next_utt = 1
         self.pending = []                            # finished utterances (push-to-talk, max) waiting for their text
+        self.took = 0.0            # how long the last pass for words in between took, ms
         self.inflight = 0                            # Whisper passes launched and not handled yet
         self._close_utterance()
         self.q = None
@@ -181,6 +187,8 @@ class Listener(engines.Listener):
             run = lambda job: self._run_job(job)  # noqa: E731 (late-bound: the benchmark wraps _run_job)
             final = _Lane("final", run, self.q)
             self.lanes = {"final": final, "partial": _Lane("partial", run, self.q) if lanes > 1 else final}
+            if self.smart:
+                self.lanes["turn"] = _Lane("turn", self._run_turn, self.q, "turn")
             self.worker = threading.Thread(target=self._work, name="listen", daemon=True)
             self.worker.start()
 
@@ -329,6 +337,8 @@ class Listener(engines.Listener):
             item[1]()
         elif kind == "stt":
             self._on_stt(item[1])
+        elif kind == "turn":
+            self._on_turn(item[1])
 
     # ── state ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -348,7 +358,7 @@ class Listener(engines.Listener):
         self.maybe_ms = 0.0           # audio time at the end of the last frame that may be speech (a held key)
         self.last_partial = ""
         self.final = None             # the newest final-candidate pass of this utterance
-        self.smart_p = None
+        self.turned = None            # the newest question to Smart Turn about this utterance
         self.vad_end_wall = None
         before = HELD_MS if self.hold else self.s.pre_roll_ms
         self.ring = collections.deque(maxlen=int(math.ceil((before + self.s.min_speech_ms) / FRAME_MS)) + 2)
@@ -521,26 +531,64 @@ class Listener(engines.Listener):
         self.speech_ms += self.run_ms
         self.peak = max(self.peak, self.run_peak)
         self.run_ms = 0.0
-        self.smart_p = None
         self.vad_end_wall = None
         self.next_partial = self.audio_ms + self._interval()
         self.emit("vad", utt=self.utt, speaking=True, atMs=round(self.run_start, 1), prob=round(p, 3))
 
     def _interval(self):
-        return self.s.partial_ms
+        """At most half of the time goes into words in between, a third on a slow or busy computer: the last pass, for which
+        he waits, should have it to itself."""
+        return max(self.s.partial_ms, self.took * (3 if self.took > 600 else 2))
 
     def _vad_end(self):
         self.speaking = False
         self.run_ms = 0.0
         self.vad_end_wall = time.monotonic()
         self.emit("vad", utt=self.utt, speaking=False, atMs=round(self.last_speech_ms, 1), prob=0.0)
-        if self.smart and not self.hold:
-            try:
-                self.smart_p = self.smart.prob(self._snapshot())
-            except Exception as e:  # noqa: BLE001
-                self.emit("log", level="warn", msg=f"Smart Turn failed: {e}")
-                self.smart_p = None
         self._decide()
+
+    # ── Smart Turn, beside Whisper ─────────────────────────────────────────────────────────────────────────
+
+    def _ask(self, audio=None):
+        if not self.smart or self.hold:
+            return
+        job = _Job("turn", self.utt, self._snapshot() if audio is None else audio, self.audio_ms)
+        self.turned = job
+        self.inflight += 1
+        if self.q is None:
+            self._run_turn(job)
+            self._on_turn(job)
+        elif self.lanes["turn"].put(job):
+            self.inflight -= 1
+
+    def _run_turn(self, job):
+        try:
+            job.p = self.smart.prob(job.audio)
+        except Exception as e:  # noqa: BLE001 (then the silence decides)
+            self.emit("log", level="warn", msg=f"Smart Turn failed: {e}")
+        job.audio, job.done = None, time.monotonic()
+
+    def _on_turn(self, job):
+        self.inflight -= 1
+        if job is not self.turned or not self.open or job.utt != self.utt:
+            return
+        self._early()
+        if self.open and not self.speaking:
+            self._decide()
+
+    def _finished(self):
+        """How sure Smart Turn is that he has finished, or None: not known (yet) for what he has said by now."""
+        t = self.turned
+        return t.p if t is not None and t.utt == self.utt and t.done is not None and t.end_ms >= self.last_speech_ms else None
+
+    def _early(self):
+        """The words so far sound like all of it, though the silence is still too short to be sure: whoever answers can
+        begin to think. In a conversation only; when the speech goes on, the next words take it back."""
+        c, p = self._candidate(), self._finished()
+        if not self.two or c is None or c.done is None or c.told or not c.text or p is None or p < self.s.turn_threshold or unfinished_text(self._whole(c.text)):
+            return
+        c.told, self.last_partial = True, c.text
+        self.emit("transcript_partial", utt=self.utt, text=c.text, ms=c.ms, sure=getattr(c.text, "sure", 0.0), early=True)
 
     # ── Whisper passes ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -551,6 +599,7 @@ class Listener(engines.Listener):
     def _launch_final(self):
         job = _Job("final", self.utt, self._snapshot(), self.audio_ms)
         self.final = job
+        self._ask(job.audio)
         self._launch(job)
 
     def _candidate(self):
@@ -569,11 +618,15 @@ class Listener(engines.Listener):
             return
         if not self.open or job.utt != self.utt:
             return
+        if job.kind == "partial":
+            self.took = job.ms
         text = job.text or ""
+        if job.kind == "final":
+            self._early()
         if text and text != self.last_partial:
             self.last_partial = text
             self.emit("transcript_partial", utt=self.utt, text=text, ms=job.ms, sure=getattr(job.text, "sure", 0.0))
-        if not self.speaking:
+        if self.open and not self.speaking:
             self._decide()
 
     # ── turn ends ──────────────────────────────────────────────────────────────────────────────────────────
@@ -583,7 +636,9 @@ class Listener(engines.Listener):
         if not self.open or self.speaking:
             return
         s, silence = self.s, self.audio_ms - self.last_speech_ms
-        cand = self._candidate()
+        cand, p = self._candidate(), self._finished()
+        if p is not None and p < s.turn_threshold and any(self.turned.end_ms - self.last_speech_ms < ms <= silence for ms in ASK):
+            self._ask()
         if cand is None:
             if self._still() >= min(s.early_ms, silence):
                 self._launch_final()
@@ -595,8 +650,7 @@ class Listener(engines.Listener):
             if self.audio_ms - self.onset_ms >= s.long_ms and silence >= s.pause_ms:
                 self._end(self._record("silence", silence), text, 0.0)
             return
-        quick = self.smart_p is not None and self.smart_p >= self.s.turn_threshold and not unfinished_text(self._whole(text))
-        if quick and silence >= self.s.quick_ms:
+        if p is not None and p >= HALF and not unfinished_text(self._whole(text)) and silence >= (s.quick_ms if p >= s.turn_threshold else s.mid_ms):
             reason = "smart"
         elif silence >= self.s.silence_ms:
             reason = "silence"
@@ -611,7 +665,7 @@ class Listener(engines.Listener):
 
     def _record(self, reason, silence):
         return {"utt": self.utt, "reason": reason, "silence": silence, "speech_ms": self.speech_ms, "peak": self.peak,
-                "prob": self.smart_p, "asked": time.monotonic()}
+                "prob": self._finished(), "asked": time.monotonic()}
 
     def _finish_now(self, reason):
         """Push-to-talk released, or the 60 s cap: the utterance ends here, whatever the silence. Its audio is closed now

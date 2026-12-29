@@ -56,6 +56,8 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   const refused = new Map();   // uri -> the same for a save VS Code just refused
   const reads = new Map();     // uri -> what was on disk when he chose Compare
   const waits = new Map();     // the files whose question waits until he doesn't type any more -> {now(): he wants to save, over: it was answered}
+  const during = new Map();    // uri -> what the editor held since a save of it began: one of these is what gets written
+  const tidy = new Map();      // uri -> his text when the save of it began, and when that was
   let typed = 0, gone = false;      // when he last typed, in any file; this window's bridge has ended
   let line = Promise.resolve();      // one file after the other, never two at once
   const key = (doc) => doc.uri.toString(), name = (doc) => path.basename(doc.uri.fsPath);
@@ -81,6 +83,21 @@ module.exports = (context, { virtual, changed = () => {} }) => {
     // text is taken NOW: a file VS Code creates and edits at once has other words by the time the disk is read
     const text = doc.getText(), now = latin(await vscode.workspace.encode(text, { encoding: doc.encoding }));
     try { const disk = await onDisk(doc.uri); if (disk !== null && lf(disk) === lf(now)) { base.set(key(doc), disk); settled(doc); } } catch { /* the one before stays */ }
+  }
+
+  /** What he types while it is saved. A save that failed never says that it is over: after half a minute nobody waits for it any more. */
+  function meanwhile(doc) {
+    const l = during.get(key(doc)); if (!l) return; if (Date.now() - l.at > 30000) return void during.delete(key(doc));
+    const t = doc.getText(); l.push(t); while (l.length > 2 && l.length * t.length > 2e7) l.splice(1, 1);
+  }
+  /** A save is over. When he typed on meanwhile the editor is unsaved again and has other words than the file: without this the
+      bridge would take his own save for a change by somebody else, and ask him about it. */
+  async function wrote(doc) {
+    const k = key(doc), held = during.get(k) || []; during.delete(k); if (!doc.isDirty) return note(doc);
+    try {
+      const disk = await onDisk(doc.uri); if (disk === null) return;
+      for (const t of held.reverse()) if (lf(latin(await vscode.workspace.encode(t, { encoding: doc.encoding }))) === lf(disk)) { base.set(k, disk); return; }
+    } catch { /* the one before stays */ }
   }
 
   /** One that is open never shows an older text of the disk. It is changed where it stands: nothing comes to the front while he types. */
@@ -181,8 +198,9 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   }
   context.subscriptions.push(
     { dispose: () => { gone = true; clearInterval(timer); for (const w of [...waits.values()]) w.end(); } },
-    vscode.workspace.onDidOpenTextDocument(note), vscode.workspace.onDidSaveTextDocument(note), vscode.workspace.onDidChangeTextDocument((e) => { if (e.document.uri.scheme === "file") typed = Date.now(); note(e.document); }),
-    vscode.workspace.onDidCloseTextDocument((d) => { base.delete(key(d)); settled(d); }),
+    vscode.workspace.onDidOpenTextDocument(note), vscode.workspace.onDidSaveTextDocument(wrote), vscode.workspace.onDidChangeTextDocument((e) => { if (e.document.uri.scheme === "file") typed = Date.now(); meanwhile(e.document); note(e.document); }),
+    vscode.workspace.onDidCloseTextDocument((d) => { base.delete(key(d)); during.delete(key(d)); settled(d); }),
+    vscode.window.onDidChangeTextEditorSelection((e) => { if (e.kind !== undefined) tidy.delete(key(e.textEditor.document)); }),      // he types, or moves the cursor, while it is saved: then his words may be among it
     vscode.window.onDidChangeActiveTextEditor(mark),
     vscode.commands.registerCommand("kuralBridge.clashSave", (uri, reason) => {
       if (typeof uri !== "string") return ask(uri, reason);
@@ -195,9 +213,10 @@ module.exports = (context, { virtual, changed = () => {} }) => {
     }),
     // a save that came before the timer looked
     vscode.workspace.onWillSaveTextDocument((e) => {
-      const doc = e.document, was = base.get(key(doc)); if (doc.uri.scheme !== "file" || was === undefined) return;
+      const doc = e.document, was = base.get(key(doc)); if (doc.uri.scheme === "file") { during.set(key(doc), Object.assign([doc.getText()], { at: Date.now() })); tidy.set(key(doc), { before: doc.getText(), at: Date.now() }); }
+      if (doc.uri.scheme !== "file" || was === undefined) return;
       e.waitUntil((async () => {
-        const version = doc.version, { stat, disk } = await read(doc.uri); if (disk === null || disk === was) return [];
+        const version = doc.version, { stat, disk } = await read(doc.uri); if (disk === null || disk === was) return []; tidy.delete(key(doc));      // not only VS Code changes the text now
         const m = merge(was, await inEditor(doc), disk);
         if (m.clash) { await clashes(doc, disk); return []; }
         if ((await put(doc, await decode(doc, m.text), version)) && (await seen(doc, stat))) base.set(key(doc), disk); else await seen(doc, null);
@@ -208,12 +227,16 @@ module.exports = (context, { virtual, changed = () => {} }) => {
   vscode.workspace.textDocuments.forEach(note);
 
   return {
+    /** A save is over: {before, at} when VS Code itself changed the text on the way (format on save), and nobody else did. */
+    tidied(doc) { const t = tidy.get(key(doc)); tidy.delete(key(doc)); return t && !doc.isDirty && /^utf-?8$/i.test(doc.encoding || "") && t.before.length < 1e6 && t.before !== doc.getText() ? t : {}; },
     /** The file on disk is not what the editor shows: marks would stand on the wrong lines. */
     stale: (uri) => clash.has(uri.toString()),
-    /** For Kural's own saves. "" when nothing is left unsaved, else why it didn't save. */
+    /** For Kural's own saves. "" when what he had typed is in the file, else why it isn't. While he types on it may take a few tries. */
     async save(doc) {
-      const why = await check(doc); if (why) return why;
-      return !doc.isDirty || (await doc.save()) ? "" : `${name(doc)} has text that is not saved. Save it, then try again.`;
+      for (let why, end = Date.now() + 5000; ; await new Promise((r) => setTimeout(r, 120))) {
+        why = await check(doc); if (!why && (!doc.isDirty || (await doc.save()))) return "";
+        if (clash.has(key(doc)) || Date.now() > end || Date.now() - typed > CALM_MS) return why || `${name(doc)} has text that is not saved. Save it, then try again.`;
+      }
     },
   };
 };

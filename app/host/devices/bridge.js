@@ -1,6 +1,6 @@
 // Where the calls of mcp.js come in (moved from 1.x lib/devices/bridge.js). A private socket, and a token per chat. The token alone is worth
 // nothing: a command of Claude could read it. So a call runs only when the chat has just allowed exactly this one (may), once.
-const net = require("net"), os = require("os"), fs = require("fs"), path = require("path"), crypto = require("crypto"), { explain } = require("./ssh");
+const net = require("net"), os = require("os"), fs = require("fs"), path = require("path"), crypto = require("crypto"), { explain, broke } = require("./ssh");
 const WIN = process.platform === "win32", TOOLS = ["run_command", "read_file", "write_file", "list_dir"], BIG = 10 << 20;
 const no = (text) => ({ text, isError: true }), GONE = "This chat does not work on that computer any more.";
 
@@ -29,13 +29,18 @@ module.exports = (ssh, { find, state = () => {}, log = () => {} }) => {
     const secs = Math.min(Math.max(Math.round(Number(a.timeout_seconds)) || 120, 1), 1800), file = String(a.path || "."), text = String(a.content ?? "");
     const y = tool === "run_command" ? await ssh.limited(dev, String(a.command), secs, o) : tool === "read_file" ? await ssh.read(dev, file, o) : tool === "write_file" ? await ssh.write(dev, file, text, o) : await ssh.list(dev, file, o);
     if (signal.aborted || y.stopped) return end({ ok: false, stopped: true }, "Stopped: the user stopped it, or the chat does not work on this computer any more."); if (y.code === 124) y.timedOut = true;      // `timeout` there ended it
-    if (y.missing || (y.code === 255 && !y.stdout) || (y.code === null && !y.stdout)) { const e = explain(y); if (y.code === 255) state(s.device, e); return end({ ok: false, why: e.t }, `Nothing was reached: ${e.t}`); } state(s.device, { state: "ok", t: null });
+    const how = y.timedOut && y.code === 124 ? "" : broke(y); if (how === "never") { const e = explain(y); if (y.code === 255) state(s.device, e); return end({ ok: false, why: e.t, never: true }, `Nothing was reached: ${e.t}`); }
+    if (how === "lost") {      // (never "nothing was reached": a machine may have moved)
+      const t = `The connection to ${dev.name} was lost.${tool === "run_command" ? " The command may have run there, wholly or in part. Look before it is sent again." : tool === "write_file" ? " The file may be there only in part." : ""}`; state(s.device, { state: "off", t: "The connection was lost." });
+      return end({ ok: false, out: tool === "run_command" ? y.stdout : "", why: t }, `${t}${y.stdout ? `\nOutput until then:\n${y.stdout}` : ""}`);
+    }
+    state(s.device, { state: "ok", t: null });
     const good = y.code === 0, lines = `${y.stdout}${y.stderr ? `${y.stdout && !y.stdout.endsWith("\n") ? "\n" : ""}${y.stderr}` : ""}`;
     if (tool === "run_command") return end({ ok: good, out: lines, why: y.timedOut ? `Stopped after ${secs} s` : good ? "" : exit(y) }, words(y, secs)); if (!good) return end({ ok: false, why: y.stderr }, y.stderr || "It didn’t work.");
     return end({ ok: true }, tool === "write_file" ? `Wrote ${file} (${Buffer.byteLength(text)} bytes).` : (y.stdout || "(empty)") + (y.cut ? "\n(cut: there was more)" : ""));
   }
   return {
-    /** A chat works on this computer. may(tool, args, dev) -> what the chat keeps for this call when he allowed it, or null. done(that, {ok, out, why, stopped}). */
+    /** A chat works on this computer. may(tool, args, dev) -> what the chat keeps for this call when he allowed it, or null. done(that, {ok, out, why, stopped, never: nothing was sent}). */
     async open({ device, name, may, done }) {
       await start(); const token = crypto.randomBytes(32).toString("base64url"), ctl = new AbortController(); chats.set(token, { device, may, done, ctl });
       return { device, servers: { device: { command: process.execPath, args: [path.join(__dirname, "mcp.js")], env: { ELECTRON_RUN_AS_NODE: "1", KURAL_DEVICE_SOCKET: sock, KURAL_DEVICE_TOKEN: token, KURAL_DEVICE_NAME: name } } }, end() { chats.delete(token); ctl.abort(); } };

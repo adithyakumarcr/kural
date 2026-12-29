@@ -70,7 +70,7 @@ module.exports = async (ctx) => {
     for (const e of top && (await there(top))?.isDirectory() /* asked with a time limit: a drive that is gone would keep a file thread each round */ ? await fs.promises.readdir(top, { withFileTypes: true }).catch(() => []) : []) {
       const at = path.join(top, e.name);
       if (e.name.startsWith(".") || p.repos.some((r) => inside(at, r.dir) !== null) || taken.some((d) => samePlace(d, at))) continue;
-      if (e.isDirectory() && (await there(path.join(at, ".git")))) repos.push(at); else other.push(e.name);
+      if (e.isDirectory() && (await there(path.join(at, ".git")))) repos.push(at); else other.push(e.isDirectory() ? `${e.name}/` : e.name);      // docs/: a folder
     }
     const x = model.get(p.id), now = other.length || repos.length || taken.length ? { files: other.sort(), repos: repos.sort(), ...(taken.length ? { out: taken } : {}) } : undefined;
     if (x && !closed && JSON.stringify(x.beside) !== JSON.stringify(now)) { x.beside = now; publish(); }
@@ -89,7 +89,7 @@ module.exports = async (ctx) => {
     const lacks = force ? "" : await ctx.areas.changes?.lacks?.(id, repo, to); if (lacks) throw ctx.no("ask", `${lacks} in this folder. Use it anyway?`);      // an older copy: what the chats committed would be nowhere (tester 3D8)
     const list = [{ id: repo, dir: to }], go = (d) => path.resolve(to, path.relative(r.dir, d)); for (const x of p.repos) { const d = go(x.dir); if (x.id === repo || d === x.dir || !x.missing || (await there(x.dir))?.isDirectory() || !(await there(d))?.isDirectory() || taken(d)) continue; if (await same(x, d)) list.push({ id: x.id, dir: d }); }
     const now = p.repos.map((x) => list.find((y) => y.id === x.id)?.dir || x.dir), top = p.folder && [p.folder, go(p.folder)].find((t) => now.every((d) => !path.relative(t, d).startsWith("..") && !path.isAbsolute(path.relative(t, d))));
-    model.moved(id, list, top || undefined); files.forget(id); files.stale(id); after(model.need(id)); for (const x of list) ctx.fire("repo:changed", { project: id, repo: x.id });
+    model.moved(id, list, top || undefined); follows(id); files.forget(id); files.stale(id); after(model.need(id)); for (const x of list) ctx.fire("repo:changed", { project: id, repo: x.id });
   }
 
   // ---------- the chat that "Add to chat" goes to: the project's last one
@@ -144,14 +144,16 @@ module.exports = async (ctx) => {
   ctx.on("state", (key) => { if (key === "look") for (const p of ctx.S.projects) if (bridge.connected(p.id)) sendLook(p.id); });
 
   // ---------- the bridge
+  const follows = (project) => { const list = model.get(project)?.moved; if (list?.length) bridge.send(project, "moved", { list }); };      // until Code says that its tabs did
   const bridge = makeBridge(ctx, {
+    moved(project, a) { model.followed(project, a.list); },
     hello(project) {
       model.opened(project);
       sendLook(project);
       sendAccess(project, true);
       const m = marks.get(project); if (m) bridge.send(project, "marks", { files: m });
       ctx.areas.changes?.marks?.(project);      // and as they are now, after a start of Kural too
-      sendTab(project); ctx.areas.quick?.tabLook?.();
+      sendTab(project); ctx.areas.quick?.tabLook?.(); follows(project);
       const o = later.get(project); later.delete(project); if (o && Date.now() - o.at < 120000) bridge.send(project, "open", o.open);
       ctx.fire("bridge:connected", { project });
     },
@@ -163,7 +165,7 @@ module.exports = async (ctx) => {
       openFile(project);
     },
     dirty(project, a, link) { moved(project); link.dirty = new Set(a.paths.filter((p) => typeof p === "string")); ctx.fire("bridge:dirty", { project, paths: [...link.dirty] }); },
-    saved(project, a) { files.used(project, a.path); if (/(^|\/)(package\.json|index\.html)$/.test(a.path)) apps.publish(); changed(project, a.path.split("/")[0]); ctx.fire("bridge:saved", { project, path: a.path }); },
+    saved(project, a) { files.used(project, a.path); if (/(^|\/)(package\.json|index\.html)$/.test(a.path)) apps.publish(); changed(project, a.path.split("/")[0]); ctx.fire("bridge:saved", { project, path: a.path, ...(a.before !== undefined ? { before: a.before, at: a.at || 0 } : {}) }); },
     draft(project, a) {
       const chips = (a.chips || []).filter((c) => c && typeof c.k === "string" && typeof c.t === "string").slice(0, 20).map((c) => {
         const data = { ...c.data }; if (data.path && files.secret(project, data.path)) delete data.text;
@@ -237,7 +239,7 @@ module.exports = async (ctx) => {
 
   const cmds = new Map();      // the commands of folders taken out, for Undo
   const handlers = {
-    "project.clone": (a) => cloner.clone(a),
+    "project.clone": (a) => cloner.clone(a), "project.cloneStop": () => { cloner.stop(); return {}; },
     "bridge.answer": async ({ project, a, v }) => { bridge.send(project, "answer", { a, ok: true, v: v ?? null }); return {}; },
     "project.add": async (a) => ({ id: after(model.add(a)).id }),
     "project.set": async ({ id, set }) => {
@@ -250,7 +252,7 @@ module.exports = async (ctx) => {
     },
     "project.addRepo": async ({ id, folder }) => { after(model.addRepo(id, folder)); return {}; },
     "project.removeRepo": async ({ id, repo }) => { const q = model.removeRepo(id, repo); const cmd = await apps.drop(id, repo); if (cmd) cmds.set(`${id} ${repo}`, cmd); files.forget(id); beside(q); sync(); return {}; },
-    "project.putBack": async ({ id, repo }) => { const q = model.putBack(id, repo); files.forget(id); apps.keep(id, repo, cmds.get(`${id} ${repo}`)); after(q); return {}; },
+    "project.putBack": async ({ id, repo }) => { const q = model.putBack(id, repo); files.forget(id); apps.keep(id, cmds.get(`${id} ${repo}`)); after(q); return {}; },
     "project.look": async ({ id }) => { await look(); return { there: !!model.get(id)?.repos.some((r) => !r.missing) }; },
     "repo.find": async ({ id, repo, dir, force }) => { await find(id, repo, dir, force); return {}; },
     "project.trust": async ({ id, yes, repo }) => {
@@ -268,7 +270,7 @@ module.exports = async (ctx) => {
     "files.read": (a) => files.read(a),
     "files.open": async ({ project, path, line, to, col, len, words }) => {
       // "kural:log": Settings' Open beside the log. No file of the project: the bridge knows where it is
-      const own = ["kural:log", "kural:settings", "kural:commands"].includes(path), file = own ? "" : nodePath.isAbsolute(path) && (await files.isBeside(project, path)) ? path : files.abs(project, path), id = model.need(project).id; if (!own && !fs.existsSync(file)) throw ctx.no("missing", "This file isn't there any more.");
+      const own = ["kural:log", "kural:settings", "kural:commands"].includes(path), file = own ? "" : nodePath.isAbsolute(path) && ((await files.isBeside(project, path)) || ctx.areas.skills?.mine(project, path)) ? path : files.abs(project, path), id = model.need(project).id; if (!own && !fs.existsSync(file)) throw ctx.no("missing", "This file isn't there any more.");
       const open = { path, ...(line ? { line } : {}), ...(line && to ? { to } : {}), ...(line && len ? { col: col || 0, len } : {}), ...(words ? { words: words.slice(0, 200) } : {}) };
       if (!bridge.send(id, "open", open)) later.set(id, { open, at: Date.now() });     // its Code starts now
       changedBy.delete(id); moved(id);      // he chose a file: that one stays in front

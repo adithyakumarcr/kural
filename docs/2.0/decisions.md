@@ -14,7 +14,7 @@ Six rounds, 24 and 25 December 2026. The last round wins over the rounds above i
 | Terminal | Can also run inside the chat box, so people stop going back and forth. |
 | Projects | Come back with a new meaning: one Kural works on several projects, each with its own context. Context can be shared: a repo can be "context only" (read, no edits), e.g. working on the application with backend and frontend as context, and the other way round. |
 | Windows | One application, one window. Never several Kural sessions. Multi-monitor is not needed. |
-| Split | A button. 3 agents to start with; more when the user asks for more. |
+| Split | A button. 3 agents to start with; more when the user asks for more. (Twelfth round: no button. Agents come by words, as many as the user says) |
 | Board | Loves the Kanban board and the project drop-down. |
 | 1.x | Ship 1.3 with voice, then only fixes. |
 | AI | Claude first (most developers there use it), then API key as an option, ChatGPT as plan B. In this order. |

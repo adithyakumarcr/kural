@@ -16,7 +16,7 @@ const gitSafe = (env) => { let n = +env.GIT_CONFIG_COUNT || 0; const more = {}; 
 // switch knows only "all" or "those I name".
 const STRANGE = ["--setting-sources", "user", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'];
 
-/** o: {mcp: servers of Kural itself for this chat, bin, cwd, trusted: he trusts the authors of every folder, tmp: its own folder, model, effort, append | system: text, tools: [], dirs: [], resume | session, persist, safe, args: [], env}
+/** o: {mcp: servers of Kural itself for this chat, settings: Claude Code's own, for this run only, bin, cwd, trusted: he trusts the authors of every folder, tmp: its own folder, model, effort, append | system: text, tools: [], dirs: [], resume | session, persist, safe, args: [], env}
  *  h: {message(m), pre(input) -> {decision, reason, input: a changed one, context: what Claude is told with it}, post(input, failed), permission(request, signal) -> {allow, message, input}, exit({code, error, stderr}), log} */
 class Claude {
   constructor(o, h) { this.o = o; this.h = h; this.open = new Map(); this.asks = new Map(); this.stderr = ""; this.gone = false; this.ready = null; }
@@ -31,6 +31,7 @@ class Claude {
     if (o.system) args.push("--system-prompt-file", text("system.md", o.system)); if (o.append) args.push("--append-system-prompt-file", text("append.md", o.append));
     args.push("--tools", (o.tools || []).join(",")); if (!o.safe) args.push("--permission-mode", "default", "--permission-prompt-tool", "stdio");
     for (const d of o.dirs || []) args.push("--add-dir", d); if (o.resume) args.push("--resume", o.resume); else if (o.session) args.push("--session-id", o.session); if (!o.persist) args.push("--no-session-persistence");
+    if (o.settings) args.push("--settings", text("settings.json", JSON.stringify(o.settings)));      // what he switched off in Kural (../skills)
     args.push(...(o.args || []));
     // CLAUDE_CODE_TMPDIR: Claude Code writes the output of running commands there, which is how the chat shows them live
     const own = cleanEnv({ CLAUDE_CODE_TMPDIR: o.tmp, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0" /* a call that waits for agents stays a call */, ...o.env }), env = { ...own, ...gitSafe(own) }, dec = new StringDecoder("utf8"), since = Date.now(); let buf = "";

@@ -51,14 +51,36 @@ module.exports = (send) => {
     let x; if (!here?.path) x = step > 0 ? l[0] : l.at(-1); else if (step > 0) x = l.find((y) => order(y, here) > 0) || l[0]; else x = l.findLast((y) => order(y, here) < 0) || l.at(-1);
     await run("vscode.open", x.uri, { preview: false, selection: new vscode.Range(x.d.range.start, x.d.range.start) }); return { ok: true, t: `${x.path.split("/").pop()}, line ${x.line + 1}: ${String(x.d.message).split("\n")[0].slice(0, 200)}` };
   }
+  /** Kural's own changes in the open file; without one, Git's. */
+  async function change(own, git) {
+    const e = file(); if (!e) return NONE; if ((await run(`kuralBridge.place.${own}`)) !== false) return; const was = e.selection.active.line; await run(`workbench.action.editor.${git}`); await new Promise((r) => setTimeout(r, 150));
+    return file()?.selection.active.line === was ? { ok: false, t: "There is no other change in this file." } : undefined;
+  }
+  const mine = async (what) => { if (!file()) return NONE; return (await run(`kuralBridge.place.${what}`)) === false ? { ok: false, t: "The cursor isn’t in one of Kural’s changes. Say next change first." } : undefined; };
+  /** "Go to line 15" and "go to the function x" leave the cursor at the line's beginning: the name he means is the one that line defines, or calls. */
+  function aim(e) {
+    const p = e.selection.active, l = e.document.lineAt(p.line).text, x = guessed(l)[0]?.t; if (l.slice(0, p.character).trim()) { const r = e.document.getWordRangeAtPosition(p); return r ? e.document.getText(r) : ""; }
+    const name = (x && /^\s*(?:def|class|async|function|export)\b/.test(l) ? x : /([A-Za-z_$][\w$]*)\s*\(/.exec(l)?.[1]) || x || /[A-Za-z_$][\w$]*/.exec(l)?.[0]; if (!name) return "";
+    const at = new vscode.Position(p.line, Math.max(0, l.search(new RegExp(`(?<![\\w$])${name.replace(/[^\w\s]/g, "\\$&")}(?![\\w$])`))));      // (a heading, "C++ (new)", is a name too)
+    e.selection = new vscode.Selection(at, at); return name;
+  }
+  /** With the language's extension; where none answers, the names are read from the text and the uses are searched. */
+  async function lookUp(kind, id) {
+    const e = file(); if (!e) return NONE; const name = aim(e); if (!name) return { ok: false, t: "The cursor isn’t on a name." };
+    const l = await slow(run(`vscode.execute${kind}Provider`, e.document.uri, e.selection.active), 4000); if (l?.length) return void (await run(id)); if (kind === "Reference") return void (await NAV.search(name));
+    const own = guessed(e.document.getText()).find((x) => x.t === name); if (own) return go(e, own.line - 1);
+    const x = (await inFiles([name.toLowerCase().replace(/[^a-z0-9]/g, "")]).catch(() => [])).find((y) => y.t === name), uri = x && uriOf(x.path); if (!uri) return { ok: false, t: `I can’t find where ${name} is defined.` };
+    const at = new vscode.Position(x.line - 1, 0); await run("vscode.open", uri, { selection: new vscode.Range(at, at) });
+  }
   const NAV = {
     back: () => run("workbench.action.navigateBack"), forward: () => run("workbench.action.navigateForward"), lastEdit: () => run("workbench.action.navigateToLastEditLocation"), nextError: () => error(1), prevError: () => error(-1),
     down: () => file() ? run("editorScroll", { to: "down", by: "halfPage", value: 1, revealCursor: false }) : NONE, up: () => file() ? run("editorScroll", { to: "up", by: "halfPage", value: 1, revealCursor: false }) : NONE,
     top: () => { const e = file(); if (!e) return NONE; go(e, 0); }, end: () => { const e = file(); if (!e) return NONE; go(e, Math.max(0, e.document.lineCount - 1)); },
     async closeTab() { const t = vscode.window.tabGroups.activeTabGroup?.activeTab; if (!t) return NONE; await vscode.window.tabGroups.close(t); }, nextTab: () => run("workbench.action.nextEditor"), prevTab: () => run("workbench.action.previousEditor"),
-    save: () => run("workbench.action.files.save"), definition: () => (file() ? run("editor.action.revealDefinition") : NONE), references: () => (file() ? run("editor.action.goToReferences") : NONE),
-    sidebar: () => run("workbench.action.toggleSidebarVisibility"), panel: () => run("workbench.action.togglePanel"), terminal: () => run("workbench.action.terminal.toggleTerminal"), explorer: () => run("workbench.view.explorer"), scm: () => run("workbench.view.scm"),
-    nextChange: () => run("kuralBridge.place.next"), prevChange: () => run("kuralBridge.place.previous"), keep: () => run("kuralBridge.place.keep"), undo: () => run("kuralBridge.place.undo"),
+    save: () => run("workbench.action.files.save"), definition: () => lookUp("Definition", "editor.action.revealDefinition"), references: () => lookUp("Reference", "editor.action.goToReferences"),
+    sidebar: (q) => run(`workbench.action.${{ close: "closeSidebar", open: "focusSideBar" }[q] || "toggleSidebarVisibility"}`), panel: (q) => run(`workbench.action.${{ close: "closePanel", open: "focusPanel" }[q] || "togglePanel"}`), terminal: (q) => run(q === "close" ? "workbench.action.closePanel" : "workbench.action.terminal.focus"),      // (its own toggle only gives the keyboard to one that is open)
+    explorer: () => run("workbench.view.explorer"), scm: () => run("workbench.view.scm"),
+    nextChange: () => change("next", "nextChange"), prevChange: () => change("previous", "previousChange"), keep: () => mine("keep"), undo: () => mine("undo"),
     search: (q) => run("workbench.action.findInFiles", { query: q || "", triggerSearch: !!q }),
     async command(id) { const own = /^voice:(\w+)(?: (.+))?$/.exec(id); if (own) return Object.hasOwn(MINE, own[1]) ? MINE[own[1]](own[2]) : { ok: false, t: "Voice may not do that." }; const c = (await commands()).find((x) => x.id === id); if (!c) return { ok: false, t: "Voice may not do that." }; await run(id); },
   }, NONE = { ok: false, t: "No file is open." };

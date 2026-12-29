@@ -37,12 +37,19 @@ sha256sum -c --ignore-missing SHA256SUMS            # on a Mac: shasum -a 256 -c
 node scripts/release-key.js verify SHA256SUMS SHA256SUMS.sig
 ```
 
-The second command prints `OK (key #0)` when the list was signed by Kural's key. A running Kural can do the same
+The second command prints `OK (key #0)` (1.x) or `OK (key #1)` (Kural 2) when the list was signed by Kural's key. A running Kural can do the same
 check for its own version: Command Palette, "Kural: Verify this installation...".
 
 ## Where did the build come from?
 
-Releases also carry GitHub build provenance (a signed statement that this file was built by this repository's workflow):
+**What every release has:** the signature above, and an SBOM for each system (`kural-<version>-<system>.cdx.json`: what is
+inside). The text of a Kural 2 release links to the run on GitHub that built and tried its files; the release job publishes
+only files of a run that was green for exactly the tagged source (`scripts/release-built.js`).
+
+**What only some have:** GitHub's build provenance, a signed statement that a file was built by this repository's workflow.
+1.x releases since 1.1.0-alpha.7 get it from their release job. In Kural 2 it is made only when the files were built by a
+push to a `release-2.*` branch; a release whose files came from another run (by hand, or for a pull request) has none. So a
+missing statement doesn't mean that a file is false, and Kural's updater never asks for one: the signature decides. To ask:
 
 ```
 gh attestation verify Kural-<version>-macos-arm64.zip --owner adithyakumarcr

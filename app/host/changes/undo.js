@@ -1,6 +1,6 @@
 // Take back what a chat did, and put it back. First everything is worked out, then written: a question means nothing was written,
 // and when a file changes under our hands the ones already written go back too (audit D1, D6).
-const path = require("path"), G = require("./git"), { ops } = require("./merge");
+const path = require("path"), G = require("./git"), { ops, tally } = require("./merge");
 
 module.exports = (ctx, store, L) => {
   const { B } = L, plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`, big = (p) => `${L.base(p)} is over 10 MB. Kural can’t undo it.`;
@@ -24,8 +24,8 @@ module.exports = (ctx, store, L) => {
   const twice = (f) => W.twice(f, L.tell(f.abs).flatMap(({ recs }) => recs.filter((r) => r.st !== "wait")));
   /** Writes a list of {p, abs, dir, from, to} or nothing at all. yes: he was asked about what would be gone (loses). */
   async function writeAll(l, yes = false) {
-    const lost = yes ? [] : await loses(l); if (lost.length) throw ctx.no("ask", lost[0].t, { path: lost[0].path, paths: lost.map((x) => x.path), lost: true }); for (const f of l) { const t = f.exact ? "" : twice(f); if (t) throw ctx.no("clash", `${t} Nothing was written.`, { path: f.p }); } const done = []; for (const f of l) { let ok = false, err = null; try { ok = await store.write(f.abs, f.from, f.to, path.join(f.dir, ".git")); } catch (e) { err = e; } if (ok) { done.push(f); continue; } for (const d of done.reverse()) d.wrote = !(await store.write(d.abs, d.to, d.from, path.join(d.dir, ".git")).catch((e) => ctx.log(`undo: ${d.p}: ${e.message}`))) && store.same(await store.snap(d.abs).catch(() => undefined), d.to);      // wrote: it could not go back either, so the book says it was done
-      if (err?.why) throw err; if (err) throw ctx.no("disk", `${L.base(f.p)} can’t be written: ${/^(ENOSPC|EDQUOT)$/.test(err.code) ? "the disk is full" : err.code || err.message}.`); return false; } for (const f of l) L.foreign(f.abs, f.to); return true;
+    const lost = yes ? [] : (await loses(l)).filter((x) => !l.some((f) => f.same && f.p === x.path)); if (lost.length) throw ctx.no("ask", lost[0].t, { path: lost[0].path, paths: lost.map((x) => x.path), lost: true }); for (const f of l) { const t = f.exact ? "" : twice(f); if (t) throw ctx.no("clash", `${t} Nothing was written.`, { path: f.p }); } const done = []; for (const f of l) { let ok = false, err = null; try { ok = await store.write(f.abs, f.from, f.to, path.join(f.dir, ".git")); } catch (e) { err = e; } if (ok) { done.push(f); continue; } for (const d of done.reverse()) d.wrote = !(await store.write(d.abs, d.to, d.from, path.join(d.dir, ".git")).catch((e) => ctx.log(`undo: ${d.p}: ${e.message}`))) && store.same(await store.snap(d.abs).catch(() => undefined), d.to);      // wrote: it could not go back either, so the book says it was done
+      if (err?.why) throw err; if (err) { const kept = done.filter((d) => d.wrote); throw ctx.no("disk", `${L.base(f.p)} can’t be written: ${/^(ENOSPC|EDQUOT)$/.test(err.code) ? "the disk is full" : /^(EACCES|EPERM)$/.test(err.code) ? "you have no right to write there" : err.code === "EROFS" ? "the disk can only be read" : err.code === "EBUSY" ? "another program holds it" : err.code || err.message}. ${kept.length ? `${L.base(kept[0].p)}${kept.length > 1 ? ` and ${plural(kept.length - 1, "more file")} are` : " is"} done, the rest stays as it was.` : "Nothing was changed."}`); } return false; } for (const f of l) L.foreign(f.abs, f.to); return true;
   }
   /** Holds the files, saves what is open and unsaved in the editor, and tries again when somebody writes in between. */
   async function work(id, paths, f, click = {}) {
@@ -40,7 +40,7 @@ module.exports = (ctx, store, L) => {
 
   /** Lines this Undo would bring back that came back since without it (git checkout) and that somebody else changed then: they aren't written a second time (tester 6C7). */
   function notTwice(k, abs, p, steps, now, to) {
-    if (![now, to].every(L.plain)) return to; const n = (s, y) => (L.plain(s) && s ? L.textOf(s).filter((q) => q === y).length : 0), recs = new Set(steps.flatMap((s) => s.recs).map((r) => r.r)), last = Math.max(...steps.flatMap((s) => s.recs).map((r) => r.n), ...k.moves.filter((m) => m.p === p && m.re?.some((r) => recs.has(r))).map((m) => m.n)), since = L.told(abs).filter((q) => q.n > last && q.r && q.b && q.r.st !== "undone" && !recs.has(q.r.r));
+    if (![now, to].every(L.plain)) return to; const counts = new Map(), n = (s, y) => { if (!L.plain(s) || !s) return 0; let m = counts.get(s); if (!m) counts.set(s, (m = tally(L.textOf(s)))); return m.get(y) || 0; }, recs = new Set(steps.flatMap((s) => s.recs).map((r) => r.r)), last = Math.max(...steps.flatMap((s) => s.recs).map((r) => r.n), ...k.moves.filter((m) => m.p === p && m.re?.some((r) => recs.has(r))).map((m) => m.n)), since = L.told(abs).filter((q) => q.n > last && q.r && q.b && q.r.st !== "undone" && !recs.has(q.r.r));
     if (!since.length) return to; let hit = false; const l = ops(L.textOf(now), L.textOf(to)).map((o) => ({ ...o, l: o.l.filter((y) => { const two = y.trim() && since.some((q) => n(q.b, y) >= Math.max(1, ...steps.map((s) => n(s.b, y))) && n(q.a, y) < n(q.b, y)); hit ||= !!two; return !two; }) })).filter((o) => o.s < o.e || o.l.length); return hit ? L.put(now, l) : to;
   }
 
@@ -104,7 +104,7 @@ module.exports = (ctx, store, L) => {
     if (!want().length) return { files: [] };
     return work(id, want().map((f) => f.p), async () => {
       const l = new Map(), files = []; for (const f of want()) { const x = L.at(id, f.p), o = l.get(f.p) || { p: f.p, ...x, from: await store.snap(x.abs) }, cur = "to" in o ? o.to : o.from, r = await store.three(f.to, cur, f.from); o.exact = o.exact !== false && store.same(f.to, cur); if (r.clash) throw ctx.no("clash", `You changed the same lines in ${L.base(f.p)} since. It can’t come back by itself.`, { path: f.p }); o.to = r.to; l.set(f.p, o); files.push({ u: f.u, p: f.p, from: f.from, to: f.to, was: cur, is: r.to }); }
-      B.line(k, { k: "e", n: B.next(), files }, true); let ok = false; try { L.writing(id); ok = await writeAll([...l.values()], force); } finally { L.writing(id); if (!ok) L.items(id); if (!ok) B.over(k, { k: "ed", ok: [...l.values()].filter((f) => f.wrote).map((f) => f.p) }); } if (!ok) return null; B.over(k, { k: "ed", ok: [...l.keys()] }, true); await L.touched(id, [...l.keys()], false); return { files: [...new Set([...too, ...l.keys()])] };
+      B.line(k, { k: "e", n: B.next(), files }, true); let ok = false; try { L.writing(id); for (const o of l.values()) o.same = o.exact && !!o.to; /* nobody wrote there since the Undo, and it has the text as it is: nothing is gone */ ok = await writeAll([...l.values()], force); } finally { L.writing(id); if (!ok) L.items(id); if (!ok) B.over(k, { k: "ed", ok: [...l.values()].filter((f) => f.wrote).map((f) => f.p) }); } if (!ok) return null; B.over(k, { k: "ed", ok: [...l.keys()] }, true); await L.touched(id, [...l.keys()], false); return { files: [...new Set([...too, ...l.keys()])] };
     }, click);
   }
   const first = { undo: (a) => L.first((c) => undo(a, c)), redo: (a) => L.first((c) => redo(a, c)) };

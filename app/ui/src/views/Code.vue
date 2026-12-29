@@ -1,7 +1,7 @@
 <script setup>
 // Code: the editor, and right of it the chat of this project in a column that can be widened or closed. The editor is a native view of
 // the frame: the page leaves it a hole and says where it is.
-import { computed, nextTick, ref, watch, onMounted, onUnmounted } from "vue"; import { S, project, chat } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js"; import { follow, rectOf, useFloat } from "../core/native.js";
+import { computed, nextTick, ref, watch, onMounted, onUnmounted } from "vue"; import { S, project, chat } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js"; import { follow, rectOf, inWin, intoCode, useFloat } from "../core/native.js";
 import { words, tip } from "../core/limits.js"; import * as P from "../core/panes.js"; import Panes from "./chat/Panes.vue"; import Foot from "./chat/Foot.vue"; import Changes from "./changes/Changes.vue";
 const hole = ref(null), frame = S.app ? window.kural.frame : null, c = chat, state = computed(() => S.codeState[S.projectId]), did = computed(() => c.value?.did || 0);
 // How wide the column is, is his: any width from 270 pixels up to all but the editor's strip of icons. Kept as a share of the page, so it goes with the size
@@ -22,7 +22,7 @@ let ro; watch(col, (e) => { ro ||= new ResizeObserver(([x]) => { all.value = x.t
 useFloat(() => drags.value);   // the page lies above the editor while he drags, or the editor would take the pointer
 useFloat(() => S.tight && !S.hid);   // in a small window the column lies over the editor: a click beside it puts it away
 function drag(e) {
-  if (e.button) return; const g = e.currentTarget, el = g.parentElement, box = el.getBoundingClientRect(), z = box.width / el.offsetWidth || 1, off = e.clientX - box.left; g.setPointerCapture(e.pointerId); g.blur();      // the keyboard has nothing to do with it: no line that shows where it is
+  if (e.button) return; const g = e.currentTarget, el = g.parentElement, box = inWin(el), z = box.width / el.offsetWidth || 1, off = e.clientX - box.left; g.setPointerCapture(e.pointerId); g.blur();      // the keyboard has nothing to do with it: no line that shows where it is
   const move = (x) => { drags.value = true; pull((box.right - x.clientX + off) / z); }, end = () => { drags.value = false; g.removeEventListener("pointermove", move); g.removeEventListener("lostpointercapture", end); }; g.addEventListener("pointermove", move); g.addEventListener("lostpointercapture", end);
 }
 /** Something of the editor was asked for (an item in the bar at the foot, a file, a box, a view): it gets the room to show it. */
@@ -34,18 +34,18 @@ let stop = null, rect = null, shown = false;
 const away = computed(() => A.foldersAway(project.value, state.value)), looks = ref(false);
 const again = async () => { looks.value = true; const r = await A.act("project.look", { id: S.projectId }); looks.value = false; if (r.ok && !r.there) A.toast("It still isn’t there."); };
 watch(away, (v) => { if (!v) nextTick(show); });
-const show = () => { if (!frame || !hole.value || project.value.none || away.value) return; rect = rectOf(hole.value); if (!rect.w || !rect.h) return; shown = true; frame.call("code.show", { project: S.projectId, file: project.value.workspace, rect, trust: trust.value }); };
+const show = () => { if (!frame || !hole.value || project.value.none || away.value) return; rect = rectOf(hole.value); if (!rect.w || !rect.h) return; shown = true; const id = S.projectId; Promise.resolve(frame.call("code.show", { project: id, file: project.value.workspace, rect, trust: trust.value })).then((r) => { if (r?.ms >= 0) S.codeState[id] = "ready"; /* it was open already: a page that loaded again doesn't know that */ }, () => {}); };
 // the folders VS Code may run things in; the others open in its Restricted Mode
 const trust = computed(() => project.value.repos?.filter((r) => r.trust === "yes").map((r) => r.dir) || []);
 watch(() => trust.value.join("\n"), () => shown && show());
 onMounted(() => { if (!frame || !hole.value) return; stop = follow(hole.value, (r) => { rect = r; if (!shown) show(); else frame.call("code.place", { rect: r }); }); });
 onUnmounted(() => { stop?.(); if (shown) frame.call("code.hide"); });
-const hide = () => { S.hid = true; S.gave = false; };
+const hide = () => { S.hid = true; S.gave = false; intoCode(); };
 </script>
 <template>
   <section class="code" aria-label="Code">
     <p v-if="!frame" class="s2 say">The editor is shown in the Kural app.</p>
-    <template v-else><p v-if="away" class="say start"><span class="s2">{{ project.repos.length > 1 ? "These folders aren’t there:" : "This folder isn’t there:" }} {{ project.repos.map((r) => r.dir).join(", ") }}</span><button class="btn" @click="A.findRepo(project.id, project.repos[0].id)">Find it...</button><button class="btn" :disabled="looks" @click="again">Try again</button></p><p v-else-if="state === 'starting'" class="s2 say start" role="status">Starting the editor</p><p v-else-if="state === 'gone'" class="say start"><span class="s2">The editor stopped.</span><button class="btn" @click="show">Open it again</button></p><div ref="hole" data-native class="hole" :class="{ off: away || state === 'gone' }" role="img" aria-label="Editor" @pointerdown="S.tight && (S.hid = true)" /></template>
+    <template v-else><p v-if="away" class="say start"><span class="s2">{{ project.repos.length > 1 ? "These folders aren’t there:" : "This folder isn’t there:" }} {{ project.repos.map((r) => r.dir).join(", ") }}</span><button class="btn" @click="A.findRepo(project.id, project.repos[0].id)">Find it...</button><button class="btn" :disabled="looks" @click="again">Try again</button></p><p v-else-if="state !== 'ready' && state !== 'gone'" class="s2 say start" role="status">Starting the editor</p><p v-else-if="state === 'gone'" class="say start"><span class="s2">The editor stopped.</span><button class="btn" @click="show">Open it again</button></p><div ref="hole" data-native class="hole" :class="{ off: away || state === 'gone' }" role="img" aria-label="Editor" @pointerdown="S.tight && (S.hid = true)" /></template>
   </section>
   <aside v-if="!S.hid && !project.none" ref="col" class="pane col" :class="{ drags, over: S.tight, beside }" :style="{ width: width + 'px' }" aria-label="Chat">
     <div class="grip" role="separator" aria-orientation="vertical" aria-label="Width of the chat" tabindex="0" :aria-valuenow="width" aria-valuemin="270" :aria-valuemax="most" @pointerdown.prevent="drag" @mousedown.prevent @dblclick="normal" @keydown.left.prevent="pull(width + 20)" @keydown.right.prevent="pull(width - 20)" />

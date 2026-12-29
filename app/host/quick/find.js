@@ -1,7 +1,7 @@
 // Ask in Search: one question about the project, answered by the user's own claude with its light model. It may only read,
 // search and list, only inside the project's folders, and never a file that may hold a password (core/secrets.js). Every tool
 // call comes through here first; anything else is refused. No settings, hooks or servers of his or of the project.
-const fs = require("fs"), path = require("path"), { Claude } = require("../claude/process"), leaveOut = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { real, inside: way } = require("../projects/paths");
+const fs = require("fs"), path = require("path"), { Claude } = require("../claude/process"), leaveOut = require("../claude/policy/grep"), { isSecret } = require("../core/secrets"), { real, inside: way } = require("../projects/paths"), { given } = require("./pool");
 
 const LOOKS = 30, MS = 120000;
 const SYSTEM = `You answer a question about the code of a project. You can only read, search and list (Read, Grep, Glob). Look with few, well chosen calls, then answer.
@@ -57,6 +57,7 @@ function find(o) {
       permission: async () => ({ allow: false, message: "Only reading inside the project is possible here." }),
       message(m) {
         if (m.type === "rate_limit_event") return void o.usage?.(m);
+        if (m.type === "system" && m.subtype === "api_retry" && !text) { const error = given(m); return void (error && end({ error, raw: "" })); }
         const e = m.type === "stream_event" && !m.parent_tool_use_id ? m.event : null;
         if (e?.type === "message_start") text = "";      // what it said before it looked is not the answer
         if (e?.type === "content_block_delta" && e.delta?.type === "text_delta") { text += e.delta.text; tell(); }

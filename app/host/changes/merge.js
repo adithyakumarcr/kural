@@ -6,21 +6,34 @@
 const lines = (t) => t.match(/[^\n]*\n|[^\n]+/g) || [];
 const MOST = 3000;                       // more differences than this: the middle counts as one change (it asks more, it never loses)
 
-/** What turns a into b: [{s, e, l}] = lines s to e of a are replaced by l. Sorted, never overlapping. */
-function ops(a, b) {
+/** How often each line is there. */
+const tally = (l) => { const m = new Map(); for (const x of l) m.set(x, (m.get(x) || 0) + 1); return m; };
+
+/** Remembers the last `max` answers, those that were asked for again longest. room: how much of lines they may hold together (each one counts 40 more than its letters). */
+function kept(max, room = 0) {
+  const m = new Map(), size = (l) => l.reduce((n, x) => n + x.length + 40, 0); let sum = 0; const out = () => { const [k, v] = m.entries().next().value; m.delete(k); if (room) sum -= size(v); };
+  return (key, make) => { let v = m.get(key); if (v === undefined) { v = make(); if (room) sum += size(v); } else m.delete(key); m.set(key, v); while (m.size > max || (sum > room && m.size > 1)) out(); return v; };
+}
+/** What turns a into b: [{s, e, l}] = lines s to e of a are replaced by l. Sorted, never overlapping. For the same two lists (texts that somebody keeps) it is found once:
+ *  one look at a file asks for it a dozen times. */
+const found = new WeakMap(); function ops(a, b) {
+  let m = found.get(a); if (!m) found.set(a, (m = new WeakMap())); let r = m.get(b); if (!r) m.set(b, (r = ops1(a, b))); return [...r];
+}
+function ops1(a, b) {
   let s = 0, x = a.length, y = b.length; while (s < x && s < y && a[s] === b[s]) s++; while (x > s && y > s && a[x - 1] === b[y - 1]) { x--; y--; }
   if (s === x && s === y) return []; if (s === x || s === y) return [{ s, e: x, l: b.slice(s, y) }];
-  const ids = new Map(), id = (l) => { let i = ids.get(l); if (i === undefined) ids.set(l, (i = ids.size)); return i; }, A = Int32Array.from(a.slice(s, x), id), B = Int32Array.from(b.slice(s, y), id), n = A.length, m = B.length, off = MOST + 1;
-  let V = new Int32Array(2 * off + 1), D = -1; const was = [];
+  // a line that only one side has is in no pair: left out first, the shortest way stays as short, and a file rewritten from top to bottom takes no time
+  const ids = new Map(), both = new Uint8Array(x - s + 1); for (let i = s; i < x; i++) if (!ids.has(a[i])) ids.set(a[i], ids.size);
+  const A = [], B = [], ia = [], jb = []; for (let j = s; j < y; j++) { const i = ids.get(b[j]); if (i !== undefined) { both[i] = 1; B.push(i); jb.push(j); } } for (let i = s; i < x; i++) { const n = ids.get(a[i]); if (both[n]) { A.push(n); ia.push(i); } }
+  const n = A.length, m = B.length, off = MOST + 1, pairs = []; let V = new Int32Array(2 * off + 1), D = -1; const was = [];
   for (let d = 0; d <= Math.min(n + m, MOST) && D < 0; d++) {      // Myers: the shortest way from a to b
     was.push(V.slice(off - d - 1, off + d + 2));
     for (let k = -d; k <= d; k += 2) { let i = k === -d || (k !== d && V[off + k - 1] < V[off + k + 1]) ? V[off + k + 1] : V[off + k - 1] + 1, j = i - k; while (i < n && j < m && A[i] === B[j]) { i++; j++; } V[off + k] = i; if (i >= n && j >= m) { D = d; break; } }
   }
   if (D < 0) return [{ s, e: x, l: b.slice(s, y) }];
-  const out = []; let i = n, j = m;
-  const step = (i0, j0, i1, j1) => { const o = out.at(-1); if (o && o.s === s + i1 && o.t === s + j1) { o.s = s + i0; o.t = s + j0; } else out.push({ s: s + i0, e: s + i1, t: s + j0, u: s + j1 }); };
-  for (let d = D; d > 0; d--) { const v = was[d], at = (k) => v[k + d + 1], k = i - j, down = k === -d || (k !== d && at(k - 1) < at(k + 1)), pi = at(down ? k + 1 : k - 1), pj = pi - (down ? k + 1 : k - 1); step(pi, pj, down ? pi : pi + 1, down ? pj + 1 : pj); i = pi; j = pj; }
-  return out.reverse().map((o) => ({ s: o.s, e: o.e, l: b.slice(o.t, o.u) }));
+  let i = n, j = m; for (let d = D; d >= 0; d--) { const v = was[d], at = (k) => v[k + d + 1], k = i - j, down = k === -d || (k !== d && at(k - 1) < at(k + 1)), pi = d ? at(down ? k + 1 : k - 1) : 0, pj = d ? pi - (down ? k + 1 : k - 1) : 0, i1 = d ? (down ? pi : pi + 1) : 0; while (i > i1) pairs.push([ia[--i], jb[--j]]); i = pi; j = pj; }
+  const out = []; let p = s, q = s; for (const [i, j] of [...pairs.reverse(), [x, y]]) { if (i > p || j > q) out.push({ s: p, e: i, l: b.slice(q, j) }); p = i + 1; q = j + 1; }
+  return out;
 }
 /** [added, removed] */
 const count = (a, b) => ops(lines(a), lines(b)).reduce((n, o) => [n[0] + o.l.length, n[1] + o.e - o.s], [0, 0]);
@@ -76,4 +89,4 @@ function merge(base, ours, theirs, { how = "ours", hint = null, cut = lines } = 
   }
   const all = [...out, ...B.slice(p)]; return { text: cut === lines ? join(all) : all.join(""), clash };
 }
-module.exports = { words, lines, ops, fine, ends, count, merge, inOrder };
+module.exports = { kept, words, lines, tally, ops, fine, ends, count, merge, inOrder };

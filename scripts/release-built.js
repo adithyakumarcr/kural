@@ -7,7 +7,7 @@
 const fs = require("fs"), { spawnSync } = require("child_process");
 
 // What may differ between the source that was built and the tag: nothing that goes into a program, or makes one.
-const APART = (f) => f.startsWith(".github/") || f.startsWith("scripts/app/test/") || ["scripts/release-built.js", "RELEASE_NOTES.md"].includes(f);      // (the notes are the text of the release and in no package)
+const APART = (f) => f.startsWith(".github/") || f.startsWith("scripts/app/test/") || ["scripts/release-built.js", "scripts/again-built.js", "RELEASE_NOTES.md"].includes(f);      // (the notes are the text of the release and in no package)
 // Each must have been green in that run (the tests on Windows only inform: build-2.yml).
 const JOBS = [/^first$/, /^test \(ubuntu-/, /^test \(macos-/, /^linux-check \(ubuntu-22\.04\)$/, /^linux-check \(ubuntu-24\.04\)$/, /^macos$/, /^windows-check$/], PACKAGES = ["linux", "macos", "windows"];
 

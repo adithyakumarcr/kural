@@ -2,22 +2,21 @@
 // Settings of Kural itself, never of one project. Every row counts at once, so there is no "Save".
 import { computed, nextTick, onMounted, ref, watch } from "vue"; import { S, project } from "../core/store.js"; import * as A from "../core/actions.js"; import { Ic } from "../parts/index.js"; import Float from "./Float.vue";
 import "./settings/settings.css"; import { keep } from "./settings/focus.js";
-import Look from "./settings/Look.vue"; import Ai from "./settings/Ai.vue"; import Voice from "./settings/Voice.vue"; import General from "./settings/General.vue"; import Devices from "./settings/Devices.vue"; import Move from "./settings/Move.vue";
+import Look from "./settings/Look.vue"; import Ai from "./settings/Ai.vue"; import Voice from "./settings/Voice.vue"; import General from "./settings/General.vue"; import Devices from "./settings/Devices.vue"; import Move from "./settings/Move.vue"; import Skills from "./settings/Skills.vue"; import Connectors from "./settings/Connectors.vue";
+import Shortcuts from "./settings/Shortcuts.vue"; import Plugins from "./settings/Plugins.vue";
+import Roles from "./settings/Roles.vue";
 // NAMES: what he reads, the ids are used in many places
-const ALL = { Look, AI: Ai, Voice, Devices, General, Move }, NAMES = { Look: "Colours and themes", Devices: "Computers", Move: "From Kural 1.3" };
-// Move only while something of 1.3 is left to bring over. What it just brought is still read here; afterwards the page is gone
-const here = ref(false), bring = computed(() => (S.imported?.have && S.imported.more > 0) || S.import?.state === "run" || S.import?.left?.length || here.value);
-watch(() => S.import?.state, (s) => { if (s === "done" || s === "bad") { here.value = true; A.lookImport(); } });
-const PAGES = computed(() => (bring.value ? ALL : Object.fromEntries(Object.entries(ALL).filter(([n]) => n !== "Move"))));
+const ALL = { Look, AI: Ai, Roles, Skills, Shortcuts, Connectors, Plugins, Voice, Devices, General, Move }, NAMES = { Look: "Colours and themes", Devices: "Computers", Shortcuts: "Shortcuts for messages", Move: "From Kural 1.3" };
+// Move only while something of 1.3 is still to do: the host says so (state.import), and the page goes the moment it is done
+const PAGES = computed(() => (S.import?.page ? ALL : Object.fromEntries(Object.entries(ALL).filter(([n]) => n !== "Move"))));
 const cur = computed(() => (PAGES.value[S.settingsPage] ? S.settingsPage : "Look")), page = ref(null), open = (n) => { S.settingsPage = n; S.menu = null; };
 function arrow(e) { const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...e.currentTarget.querySelectorAll("button")], i = l.indexOf(document.activeElement); l[(i + d + l.length) % l.length]?.focus(); }
 const editor = () => { A.back(); A.openFile("kural:settings").then(() => S.tight && (S.hid = true)); };      // VS Code's own page, in Code
-onMounted(A.lookImport);
 // sent here by the search box: the row is brought into sight and marked. Its page may still be drawing
 const jump = () => { const want = S.settingsFind; if (!want) return; let tries = 0;
   const look = () => { if (S.settingsFind !== want) return; const text = (el) => document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (t) => (t.data.trim() ? 1 : 3)).nextNode()?.data.trim(), all = [...(page.value?.querySelectorAll(".set,.h2,.new,.cap") || [])];
     // a row that only shows once something is turned on: the first row of the page stands for it
-    const el = all.find((e) => text(e) === want.row) || (++tries > 20 && all[0]); if (!el) return void (tries <= 20 && setTimeout(look, 50));
+    const el = all.find((e) => text(e) === want.row) || (!page.value?.querySelector(":scope > [aria-busy=true]") /* its list is still being read */ && ++tries > 20 && all[0]); if (!el) return void (tries <= 20 && setTimeout(look, 50));
     S.settingsFind = null; el.scrollIntoView({ block: "center" }); el.classList.add("found"); (el.matches("button") ? el : el.querySelector("button,input"))?.focus({ preventScroll: true }); setTimeout(() => el.classList.remove("found"), 2000); };
   nextTick(look); };
 onMounted(jump); watch(() => S.settingsFind?.n, jump);

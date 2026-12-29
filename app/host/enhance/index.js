@@ -1,11 +1,11 @@
-// Enhance prompt (the wand beside the microphone): his rough message goes to the user's own `claude`, which looks into the
+// Enhance prompt (the wand in the chat box): his rough message goes to the user's own `claude`, which looks into the
 // project (read only, a few looks) and writes it better, asks the one thing only he can decide, or says it is clear.
 // The run: no settings, hooks or skills of anybody, no tools of Claude Code's own, only the three looks of repo-mcp.js,
 // which stay inside the project's repositories and never read a secret file (core/secrets.js). Nothing is ever sent to
 // the chat: the page puts the text into the box.
 // Events "enhance" {project, chat?, k: look (t: what it looks at) | ask (questions) | done (t) | clear | bad (t)}
 const fs = require("fs"), path = require("path");
-const { Claude } = require("../claude/process"), { findClaude } = require("../claude/find"), { chipsOf, story, calm } = require("../claude/prompt");
+const { kindOf } = require("../claude/account"), { Claude } = require("../claude/process"), { findClaude } = require("../claude/find"), { chipsOf, story, calm } = require("../claude/prompt");
 const { Repo } = require("./repo-tools"), { parse, check } = require("./answer"), { isSecret } = require("../core/secrets");
 
 const SERVER = "kural_repo", OURS = new RegExp(`^mcp__${SERVER}__(list_files|grep|read_file)$`);
@@ -63,7 +63,7 @@ module.exports = (ctx) => {
       if (last) emit(last);
       fs.rm(tmp, { recursive: true, force: true }, () => {});
     }
-    const failed = (err) => { ctx.log(`enhance: ${String(err).slice(-600)}`); end({ k: "bad", t: (err && account()?.failed?.(err)?.t) || "Claude couldn’t do it. Try again." }); };
+    const failed = (err) => { ctx.log(`enhance: ${String(err).slice(-600)}`); end({ k: "bad", t: (err && (kindOf(err) === "offline" ? "No internet. Your words are as they were." : account()?.failed?.(err)?.t)) || "Claude couldn’t do it. Try again." }); };
     function got(m) {
       if (over) return;
       if (m.type === "rate_limit_event") return account()?.usage?.(m);

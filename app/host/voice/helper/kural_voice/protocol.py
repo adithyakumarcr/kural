@@ -3,7 +3,7 @@ import time
 
 PROTOCOL_VERSION = 2
 
-TO_HELPER = {"hello", "config", "audio", "begin", "hint", "end", "reset", "speak", "cancel", "ping", "shutdown"}
+TO_HELPER = {"hello", "config", "audio", "begin", "hint", "end", "reset", "speak", "openers", "cancel", "ping", "shutdown"}
 FROM_HELPER = {"ready", "vad", "stir", "transcript_partial", "turn_end", "utterance_dropped", "listened", "audio", "speak_error", "pong", "log", "error"}
 
 _t0 = time.monotonic()

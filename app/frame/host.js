@@ -2,7 +2,7 @@
 // It can also hang: a loop, or a file on a drive that is gone. Then nothing of it answers, not even SIGTERM. So it is asked every few seconds
 // (alive.js): after a while the page says so, later it is ended for real and started again. Before it was ready once it may take as long as it needs.
 const path = require("path"), watch = require("./alive"), endLeft = require("../host/claude/left");
-module.exports = function hostProcess(electron, { app, data, log, onReady, onWorking, onState, onClose, pace = {} }) {
+module.exports = function hostProcess(electron, { app, data, log, onReady, onPages, onWorking, onState, onClose, pace = {} }) {
   const { utilityProcess, MessageChannelMain } = electron, WAIT = [200, 1000, 3000, 10000, 30000];
   let down = false; const says = (ok, t, slow) => { if (ok && !down) return; down = !ok; onState(ok, t, slow); };       // ok only after something was wrong
   let life = null, lost = 0, n = 0;                                                  // life: does it answer. lost: the number of one that was ended and is still in the list of processes
@@ -23,6 +23,7 @@ module.exports = function hostProcess(electron, { app, data, log, onReady, onWor
       hung = true; log(`host doesn't answer for ${s} s: ended`); hard(c, () => ended("hung"));
     } });
     onReady();                                                                      // main.js takes ports before it is ready
+    if (onPages) { const { port1, port2 } = new MessageChannelMain(); c.postMessage({ port: "browser" }, [port1]); onPages(port2); }      // the AIs' pages (page/index.js)
   }
   /** SIGKILL, which nobody can refuse. A drive that is gone may keep it in the list of processes: it never runs again, so nobody waits for it. */
   function hard(c, gone = () => {}) { lost = c.pid || 0; if (lost) try { process.kill(lost, "SIGKILL"); } catch { /* gone */ } setTimeout(gone, pace.grace ?? 3000); }

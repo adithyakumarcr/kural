@@ -9,7 +9,7 @@ watch(() => S.fromEditor, async (m) => {
   const hole = document.querySelector(".code .hole"), z = zoomOf(), w = window.innerWidth;
   if (m.at && hole && m.project === S.projectId) { const h = rectOf(hole); place.value = { right: `${Math.max(8, w - h.x - m.at.x - m.at.w) / z}px`, bottom: `${Math.max(8, window.innerHeight - h.y - m.at.y + 2) / z}px` }; }
   else place.value = { left: "50%", top: "72px", transform: "translateX(-50%)" };
-  await nextTick(); (box.value.querySelector(".on") || box.value.querySelector("button"))?.focus({ preventScroll: true });
+  await nextTick(); (box.value?.querySelector(".on") || box.value?.querySelector("button"))?.focus({ preventScroll: true });
 });
 const key = (e) => {
   if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); return A.answerEditor(); }

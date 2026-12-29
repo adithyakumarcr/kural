@@ -4,7 +4,7 @@
 // translate them at every start, 0.4 s. What is there stays: a second start fetches only what is missing, a half file goes on where it stopped.
 // KURAL_VOICE_PYTHON and KURAL_VOICE_MODELS point at a ready environment (development, tests).
 const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), { spawn } = require("../claude/kids"), { held, HELD } = require("../core/hold");
-const { FILES, uvOf, PYTHON } = require("./files"), { download, isOffline, TooBig } = require("./net"), { killTree } = require("../claude/killtree"), { again } = require("../core/files");
+const { FILES, uvOf, PYTHON } = require("./files"), { download, isOffline, isCaught, TooBig } = require("./net"), { killTree } = require("../claude/killtree"), { again } = require("../core/files");
 
 const LOCK = path.join(__dirname, "helper", "requirements.lock"), WIN = process.platform === "win32";
 // Python and its packages: bytes fetched (added up), bytes on the disk while it installs, and what must stay free. Linux is measured; on a Mac the
@@ -16,7 +16,7 @@ const sizeOf = (f) => { try { return fs.statSync(f).size; } catch { return -1; }
 /** Bytes of a folder: how far uv is, which says nothing itself. */
 function weight(dir) { let n = 0; for (const todo = [dir]; todo.length;) { const d = todo.pop(); let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; } for (const e of l) { const p = path.join(d, e.name); if (e.isDirectory()) todo.push(p); else if (e.isFile()) n += Math.max(0, sizeOf(p)); } } return n; }
 
-module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = () => {}, free = (d) => { try { const s = fs.statfsSync(d); return s.bavail * s.bsize; } catch { return Infinity; } }, exec, platform = process.platform, release = os.release() }) => {
+module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = () => {}, free = (d) => { try { const s = fs.statfsSync(d); return s.bavail * s.bsize; } catch { return Infinity; } }, exec, platform = process.platform, release = os.release(), patience = 20000 }) => {
   const [PACKAGES, UNPACKED] = SIZE[platform] || LINUX;
   const models = path.join(dir, "models"), venv = path.join(dir, "python-env"), py = WIN ? path.join(venv, "Scripts", "python.exe") : path.join(venv, "bin", "python"), mark = path.join(venv, ".kural"), stamp = path.join(models, ".checked");
   const lock = () => crypto.createHash("sha256").update(fs.readFileSync(LOCK)).digest("hex"), ready = () => env.KURAL_VOICE_PYTHON || "";
@@ -45,11 +45,20 @@ module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = ()
   }
   const uvEnv = () => { const e = { ...env, UV_CACHE_DIR: path.join(dir, "cache"), UV_PYTHON_INSTALL_DIR: path.join(dir, "python"), UV_PYTHON_INSTALL_BIN: "0", UV_NO_CONFIG: "1", UV_PYTHON_DOWNLOADS: "automatic", UV_NO_PROGRESS: "1", UV_LINK_MODE: "hardlink" }; for (const k of ["VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "ELECTRON_RUN_AS_NODE"]) delete e[k]; return e; };
 
+  /** It breaks off in the middle: on it goes by itself, for as long as it gets further. Never got a byte: tried twice, then said. */
+  async function whole(f, part, { signal, on }) {
+    for (let had = Math.max(0, sizeOf(part)), until = Infinity; ;) {
+      try { return await download(f.url, part, { size: f.size, signal, onProgress: on }); } catch (e) {
+        if (signal?.aborted || !isOffline(e)) throw e; const n = sizeOf(part); if (n > had) { had = n; until = Date.now() + patience; } else if (until === Infinity) until = 0; else if (Date.now() > until) throw e;
+        await new Promise((r) => { const t = setTimeout(r, Math.min(1500, patience / 4)); signal?.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); });
+      }
+    }
+  }
   /** One file, checked. A wrong one is deleted and fetched once more from the start. */
   async function one(f, to, { signal, on }) {
     for (let twice = false; ; twice = true) {
       fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 }); const part = `${to}.part`;
-      try { await download(f.url, part, { size: f.size, signal, onProgress: on }); } catch (e) { if (!(e instanceof TooBig)) throw e; fs.rmSync(part, { force: true }); }
+      try { await whole(f, part, { signal, on }); } catch (e) { if (e.code === "ENOSPC") fs.rmSync(part, { force: true }); /* nobody's disk stays full for this */ if (!(e instanceof TooBig)) throw e; fs.rmSync(part, { force: true }); }
       if ((!f.size || sizeOf(part) === f.size) && await hash(part).catch(() => "") === f.sha256) { again(() => fs.renameSync(part, to)); return; }
       fs.rmSync(part, { force: true }); if (twice) throw Object.assign(new Error(path.basename(to)), { code: "WRONG" });
     }
@@ -81,9 +90,10 @@ module.exports = ({ dir, env = process.env, files = FILES, uv = uvOf(), log = ()
       if (!packed()) await python({ signal, on }); done += PACKAGES; on(0);
       for (const f of files) { if (!good(f)) { await one(f, at(f), { signal, on }); keep(f); } done += f.size; on(0); }
     } catch (e) {
-      if (signal?.aborted) throw Object.assign(new Error("Stopped."), { stopped: true }); log(`voice files: ${e.stack || e}`);
-      throw new Error(e.code === "ENOSPC" || /no space left/i.test(e.message) ? `There is not enough room on the disk.${e.need ? ` Voice needs ${gb(e.need)}, ${gb(e.room)} are free.` : ""}` : isOffline(e) ? "The internet connection is gone. What is here stays: turn voice on again and Kural goes on from there."
-        : e.code === "WRONG" ? `A file arrived damaged (${e.message}), so Kural deleted it. Try again later.` : e.status ? `The server with the voice files doesn’t answer (${e.status}). Try again later.` : `The voice files could not be fetched: ${String(e.message).slice(0, 200)}`);
+      if (signal?.aborted) throw Object.assign(new Error("Stopped."), { stopped: true }); if (/no space left/i.test(e.message)) try { fs.rmSync(path.join(dir, "cache"), { recursive: true, force: true }); } catch { /* the next try does it */ } log(`voice files: ${e.stack || e}`);
+      throw new Error(e.code === "ENOSPC" || /no space left/i.test(e.message) ? `There is not enough room on the disk.${e.need ? ` Voice needs ${gb(e.need)}, ${gb(e.room)} are free.` : ""}` : isCaught(e) ? "The download was refused: this network, or a program on this computer, stands between Kural and the server. Try again on another network."
+        : isOffline(e) ? "Voice mode isn’t complete: the internet connection is gone. What is here stays, and Kural goes on from there."
+        : e.code === "WRONG" ? `A file arrived damaged (${e.message}), so Kural deleted it. Try again later.` : e.status ? `The server with the voice files doesn’t answer (${e.status}). Try again later.` : `The voice files could not be fetched: ${String((e.message === "fetch failed" && e.cause?.message) || e.message).slice(0, 200)}`);
     }
   }
   return { have, missing, where, get, dir, total: PACKAGES + files.reduce((n, f) => n + f.size, 0), remove() { seen = null; fs.rmSync(dir, { recursive: true, force: true }); } };

@@ -9,7 +9,7 @@ export const NAMES = [["ava", "Ava", "Clear and friendly"], ["bella", "Bella", "
 /** voice: how state.voice begins. fast: everything at once (tests). wire: a page wire, like standin(). log: what the page asked for. */
 export function talkingHost({ speed = 1, voice = {}, fast = false, base } = {}) {
   const [page, wire] = pair(), log = [], sounds = [], V = { ...STATE().voice, ...voice }, back = [], inner = base || standin({ speed }), H = {};
-  let next = [{ t: "Why does the arc start late?", what: "chat" }], say = 0, now = "", load = 0; const live = new Map();
+  let script = false, next = [{}], say = 0, now = "", load = 0; const live = new Map();
   const { emit } = serve({ send: (m) => wire.send(m), on: (f) => back.push(f) }, { actions: ACTIONS, events: EVENTS, handlers: H });
   // the page's messages: voice.* is answered here, the rest goes on to the stand-in; its answers go straight back
   wire.on((m) => { if (m?.name) log.push([m.name, m.args]); if (/^voice\./.test(m?.name || "")) back.forEach((f) => f(m)); else inner.send(m); });
@@ -22,17 +22,20 @@ export function talkingHost({ speed = 1, voice = {}, fast = false, base } = {}) 
       emit("voice.speak", { say: id, n, pcm, rate: hz, last: n === words.length - 1, t: words[n], ...(chat ? { chat } : {}) }); await z(60);
     }
   }
+  const turn = (l) => Object.assign(l, { t: "", say: "", list: null, do: null, aloud: "", hang: false }, script ? (next.length > 1 ? next.shift() : next[0]) : {}, { n: 0, w: "" });
+  async function answer(l) { const x = { ...l }; l.t = ""; emit("voice.words", { id: l.id, t: x.t, done: true, what: x.what, ...(x.say ? { say: x.say } : {}), ...(x.list ? { list: x.list } : {}) }); if (x.do) emit("voice.do", x.do); if (x.aloud) { emit("voice.thinks", { id: l.id, on: true }); await z(900); if (!live.has(l.id)) return; emit("voice.thinks", { id: l.id, on: false }); await speak(x.aloud); await z(600); now = ""; } if (live.has(l.id)) turn(l); }
   Object.assign(H, {
     "voice.set": async ({ set }) => {
       if (set.on === true && !V.have) { const me = ++load, total = 1.02e9; for (let i = 0; i <= 50 && me === load; i++) { put({ state: "load", load: i * 2, got: (total * i) / 50, total, t: "" }); await z(60); } if (me !== load) return {}; put({ on: true, have: true, state: "start", names: NAMES, name: V.name || "ava" }); await z(500); return put({ state: "ready" }), {}; }
       if (set.on === true) { put({ on: true, state: "start", names: NAMES, name: V.name || "ava" }); await z(400); put({ state: "ready" }); } else if (set.on === false) put({ on: false, state: "off" }); else put(set); return {};
     },
     "voice.cancel": () => { load++; put({ state: "off", load: 0 }); return {}; }, "voice.remove": () => { put({ on: false, have: false, state: "off", got: 0, load: 0 }); return {}; },
-    "voice.start": ({ id }) => { now = ""; live.set(id, { ...(next.length > 1 ? next.shift() : next[0]), n: 0 }); return {}; },
-    "voice.sound": ({ id, n, pcm }) => { sounds.push({ id, n, pcm }); const l = live.get(id); if (!l) return {}; if (!(pcm instanceof Int16Array)) throw new Error("not Int16Array"); l.n++; const w = l.t.split(" ").slice(0, Math.ceil(l.n / 3)).join(" "); if (w !== l.w) emit("voice.words", { id, t: (l.w = w) }); return {}; },
-    "voice.end": async ({ id, drop }) => { const l = live.get(id); if (!l) return {}; if (drop) { live.delete(id); return {}; } if (l.hang) return {}; await z(250); live.has(id) && emit("voice.words", { id, t: l.t, done: true, what: l.what, ...(l.say ? { say: l.say } : {}), ...(l.list ? { list: l.list } : {}) }); if (l.do) emit("voice.do", l.do); if (l.aloud) speak(l.aloud); return {}; },
+    "voice.start": ({ id }) => { now = ""; live.set(id, { id, n: 0 }); turn(live.get(id)); return {}; },
+    // a conversation: the words come with the sound, then what they did, then Kural answers; on and on, the last one again
+    "voice.sound": ({ id, n, pcm }) => { sounds.push({ id, n, pcm }); const l = live.get(id); if (!l?.t || l.hang) return {}; if (!(pcm instanceof Int16Array)) throw new Error("not Int16Array"); if (now || ++l.n < 12) return {}; const all = l.t.split(" "), k = Math.ceil((l.n - 11) / 5), w = all.slice(0, k).join(" "); if (k <= all.length) { if (w !== l.w) emit("voice.words", { id, t: (l.w = w) }); } else if (l.n > all.length * 5 + 20) answer(l); return {}; },
+    "voice.end": ({ id }) => { live.delete(id); now = ""; return {}; },
     "voice.pick": ({ id, n }) => { if (!n) return {}; const x = live.get(id)?.list?.find((y) => y.n === n); emit("voice.words", { id, t: "", done: true, what: "did", say: `Opened ${x?.t}.` }); return {}; },
     "voice.sample": async ({ name, speed: s }) => { if (me.lag) await wait(me.lag); speak("Good morning. This is how I sound when I read an answer to you.", name, s); return {}; }, "voice.at": () => ({}), "voice.done": () => ({}), "voice.hush": () => { now = ""; return {}; }, "voice.played": () => ({}),
   });
-  const me = { lag: 0, wire: page, log, sounds, put, emit, speak, state: V, /** lag: ms until a sample sounds. what he says next: {t, what, say?, list?, do?, aloud?, hang?} */ heard(...l) { next = l; } }; return me;
+  const me = { lag: 0, wire: page, log, sounds, put, emit, speak, state: V, /** lag: ms until a sample sounds. what he says next: {t, what, say?, list?, do?, aloud?, hang?}. Nothing by itself before that */ heard(...l) { next = l; script = true; } }; return me;
 }

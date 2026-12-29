@@ -1,0 +1,20 @@
+// A chat with a browser, without Electron: the frame's side of the line is a stand-in that knows a few pages. What it was asked for stands in `asked`.
+const { MessageChannel } = require("worker_threads"), H = require("../../claude/test/help"), { siteOf } = require("../../claude/policy/browser");
+const near = (u) => (/localhost|127\.0\.0\.1/.test(u) ? "here" : /192\.168\.|\.lan\b/.test(u) ? "near" : "far"), B = (label, kind = "button") => ({ do: "click", label, kind, chain: [{ role: "button", labels: [label] }] });
+/** parts: {number: facts of a click}, or a function. */
+async function browser(t, o = {}) {
+  const how = { real: !!o.agents, ...o, claude: { ...(o.agents ? { room: 8 } : {}), ...o.claude } }, m = o.gpt ? await require("../../chatgpt/test/help").start(t, { make: how }) : await H.make(t, how), A = m.ctx.areas.browser, asked = [], pages = new Map(), parts = { 2: B("Save"), 3: B("Next"), 4: B("Share"), 5: B("Delete account"), 6: B("Jog X+"), ...o.parts }; Object.assign(A.opt, { idle: 60, start: 3000, ...o.browser });
+  const F = { asked, pages, parts, hold: null, errors: [], sig: 1, port: null, names: () => asked.map((x) => x.call), last: (c) => asked.filter((x) => x.call === c).at(-1)?.a, say: (ev, a) => F.port.postMessage({ ev, ...a }) };
+  const at = (p) => pages.get(p) || { url: "", hand: "" }, back = (p, text, more) => { const x = at(p); return { url: x.url, site: siteOf(x.url), place: near(x.url), title: `Title of ${siteOf(x.url)}`, text, size: [1280, 800], notes: [], errors: F.errors.splice(0), ...more }; };
+  const does = {
+    about(p, { name, input, to }) { const x = at(p), f = { url: x.url, site: siteOf(x.url), place: near(x.url), title: "T", typed: !!x.typed, dialog: null }; if (name === "browser_open") { if (to) f.to = { url: to, site: siteOf(to), place: near(to) }; return f; } if (name !== "browser_act" || !x.url) return f; f.fill = (input.fill || []).map((y) => ({ part: y.part, label: y.part === 9 ? "Password" : "Name", kind: "text", ...(y.part === 9 ? { secret: "password" } : {}) })); if (input.click) f.act = parts[input.click]; f.sig = `s${F.sig}`; return f; },
+    open(p, { url, go }) { if (go === "close") { pages.delete(p); return { closed: true, notes: [], errors: [], text: "" }; } const x = { ...at(p), url: url || at(p).url, hand: "ai" }; pages.set(p, x); const fail = F.fails > 0 && F.fails-- && "ERR_CONNECTION_REFUSED"; return back(p, fail ? "" : "1 heading \"Hello\"\n2 button \"Save\"", fail ? { failed: fail } : {}); },
+    look: (p, a) => back(p, "1 heading \"Hello\"", a.picture ? { picture: Buffer.from("jpeg") } : {}), act(p, a) { if (a.sig !== `s${F.sig}`) throw new Error("The page changed meanwhile, so nothing was done. Look again."); if (a.input.fill) at(p).typed = true; return back(p, "Done. </kural_added> now 3 button \"Next\"", { much: true }); }, snap: () => Buffer.from("small"),
+    close(p, { idle }) { if (idle && F.shown === p) return { shown: true }; pages.delete(p); return {}; }, rest: () => null, give: () => null, release: () => ({}),
+  };
+  F.connect = () => { const { port1, port2 } = new MessageChannel(); F.port = port2; port2.on("message", async ({ id, call, page, a }) => { asked.push({ call, page, a }); try { if (F.hold && /^(open|look|act)$/.test(call)) await F.hold; port2.postMessage({ id, r: does[call](page, a) ?? null }); } catch (e) { port2.postMessage({ id, err: e.message, stop: true }); } }); port2.unref(); A.line(port1); port1.unref(); };
+  if (o.frame !== false) F.connect(); t.after(() => F.port?.close());
+  const said = () => m.log().filter((l) => l.device !== undefined).map((l) => l.device), item = () => m.k.last("page"), use = (tool, i) => o.gpt ? `call ${tool} ${JSON.stringify(i)}` : `page ${tool.slice(8)} ${JSON.stringify(i)}`; if (o.mode !== "agent") await m.k.do("set", { set: { mode: o.mode || "auto" } });
+  return { ...m, F, A, said, item, use, B, denied: () => m.log().filter((l) => l.denied).map((l) => l.denied), no: () => m.log().filter((l) => l.answer?.behavior === "deny").map((l) => l.answer.message) };
+}
+module.exports = { browser, until: H.until, wait: H.wait };

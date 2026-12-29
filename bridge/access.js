@@ -20,7 +20,7 @@ module.exports = (context, send) => {
     provideFileDecoration(uri) {
       const f = uri.scheme === "file" && folders.get(uri.fsPath); if (!f) return;
       const [icon, words] = SIGN[f.access], git = colour(uri.fsPath), grey = git === "descriptionForeground";
-      const sign = new vscode.FileDecoration(new vscode.ThemeIcon(icon, new vscode.ThemeColor(git)), f.trusted ? words : "Not trusted, Kural only reads it");
+      const sign = new vscode.FileDecoration(new vscode.ThemeIcon(icon, new vscode.ThemeColor(git)), (f.trusted ? words : "Not trusted: Kural only reads it") + (grey ? "" : ", has changes"));      // (VS Code said only "Contains emphasized items" then: patches/kural/0128-tip)
       // VS Code keeps one style for each pair of decoration colour and icon and doesn't look at the icon's own colour: without this
       // every folder with the same sign would get the colour of the first. The name has Git's colour already
       if (!grey) sign.color = new vscode.ThemeColor(git);
