@@ -348,7 +348,7 @@ class Chat {
       if (a?.key === "gone") return no(a.note);
       if (!a || a.key === "no" || a.key === "again" || a.words || !this.turn || this.halting) return no(a?.words ? `The user answered in their own words instead of yes or no: ${a.words}\nIf that is a question, answer it, then ask again.` : a?.key === "no" ? "The user said no. Don't try it another way: go on without it, or say what you would need it for." : "The user pressed Stop.");
       note = ""; if (a.key === "allow") this.set({ allow: [...new Set([...(this.c.allow || []), ...v.repos])] }); if (v.access) for (const x of v.repos) this.turn.grants.add(x);
-      if (a.key === "crew" && kind && this.lead) { const l = this.lead, old = l.c.always?.key === l.key() ? l.c.always.kinds : []; l.set({ always: { key: l.key(), kinds: [...new Set([...old, kind])] } }); l.again(); } if (v.suite) this.suites.set(`${cwd} ${input.command}`, B.sign(now.files)); if (a.key === "always" && kind) { const old = this.c.always?.key === this.key() ? this.c.always.kinds : []; this.set({ always: { key: this.key(), kinds: [...new Set([...old, kind])] } }); } if (a.key === "always" && v.once && v.computer.id === this.c.device) this.set({ read: this.c.device }); if (!v.remote) this.again();
+      if (a.key === "crew" && kind && this.lead) { const l = this.lead, old = l.c.always?.key === l.key() ? l.c.always.kinds : []; l.set({ always: { key: l.key(), kinds: [...new Set([...old, kind])] } }); l.again(); } if (v.suite && !a.self) this.suites.set(`${cwd} ${input.command}`, B.sign(now.files)); if (a.key === "always" && kind) { const old = this.c.always?.key === this.key() ? this.c.always.kinds : []; this.set({ always: { key: this.key(), kinds: [...new Set([...old, kind])] } }); } if (a.key === "always" && v.once && v.computer.id === this.c.device) this.set({ read: this.c.device }); if (!v.remote) this.again();
       if (v.access) { now = this.look(tool, input, cwd); v = now.v; if (v.deny || (v.ask && (v.access || v.risky || v.private || v.secret))) continue; }        // (the card showed the whole command)
       const r = await sure(); if (r) return r;
     }
@@ -378,7 +378,7 @@ class Chat {
     // what he said yes to on the card of the whole command: the machine that it named, or the address that he read in it
     if (x.yes && there.length) { let all = true; for (const w of there) if (!(await named(w)) && !(new RegExp(`(^|[^\\w.:])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.])`).test(cmd))) all = false; if (!all && r.net === "connect" && GUARDED.includes(prog) && me) { const w = me.argv.map((t) => ({ t, raw: false, subs: [], at: [] })), h = hosts(prog, w); all = !h.open && h.l.length > 0 && h.l.every((y) => x.to?.l.includes(y)); } if (all) { this.arrived(x, x.to?.l.length ? x.to.l : there); return true; } }
     for (;;) {
-      const a = await this.card({ ...S.reach(r, prog, cmd, this.named(this.where(x.cwd, x.cwd))), what: "robot" }, signal, { net: true, free: () => !this.running.has(id) }); if (a?.key === "again" && this.c && !this.halting) continue;
+      const a = await this.card({ ...S.reach(r, prog, cmd, this.named(this.where(x.cwd, x.cwd))), what: "robot" }, signal, { net: true, r, free: () => !this.running.has(id) }); if (a?.key === "free") return true; if (a?.key === "again" && this.c && !this.halting) continue;
       if (!a || !this.c) return null; if (a.key !== "yes") { (x.stops ||= new Map()).set(`no ${r.what}${at}`, r.near || r.net === "engine" ? `${prog} did not ${r.net === "engine" ? "start a container" : "start"}: you said no.` : { no: `${r.what}${at}` }); if (x.term && this.item(x.term)) this.put(x.term, { why: this.stops(x) }); return false; }
       if (Date.now() - t0 > 3000) x.slow = true; this.arrived(x, there.map((w) => `${w}${at}`)); return true;
     }
@@ -399,7 +399,7 @@ class Chat {
     const l = [...this.running.values()].filter((x) => x.tool === "Bash"), cmd = l.length === 1 ? l[0].input.command : ""; if (!cmd) return; const old = this.known.get(cmd) || {}, to = [old.to, why.to].filter(Boolean); this.known.set(cmd, { ...old, ...why, ...(to.length ? { to: { l: [...new Set(to.flatMap((x) => x.l))], open: to.some((x) => x.open) } } : {}) });
   }
   /** Something was allowed: cards that would not be asked now go away. */
-  again() { if (!this.agent) this.team.follow(); for (const [id, x] of this.asks) if (x.v && !x.v.remote && (this.as === "auto" || (!x.v.private && !x.v.secret && !x.v.main))) { const v = this.judge(x.tool, x.input, x.cwd); if (v.allow) this.settle(id, { key: "yes" }, "Allowed"); } }
+  again() { if (!this.agent) this.team.follow(); for (const [id, x] of this.asks) if (x.v && (this.as === "auto" || (!x.v.remote && !x.v.private && !x.v.secret && !x.v.main))) { const v = this.judge(x.tool, x.input, x.cwd); if (v.allow) this.settle(id, { key: "yes", self: true }, "Allowed"); } else if (this.as === "auto" && x.r && (x.r.net === "engine" || (x.r.net === "exec" && !this.E.guard.barrier.blind(x.r, this.E.guard.bin, true)))) this.settle(id, { key: "free" }, "Allowed"); }
   /** It runs now: the checkpoint first, then a line for it. Without a copy of the files nothing is changed: then it returns why, the tool doesn't run,
    *  and the answer ends, or Claude would try another way (review 23). */
   async run(tool, input, id, cwd) {

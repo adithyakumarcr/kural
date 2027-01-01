@@ -100,7 +100,7 @@ const L = [["dragover", dragOver], ["drop", drop]]; onMounted(() => L.forEach(([
 const pc = computed(() => PC.find(c.value.device)), plus = computed(() => [{ t: "Add files...", run: () => pickf.value.click() }, ...(c.value.parent || project.value.none ? [] : [{ t: "Rules of this project", run: () => toRules() }]), ...(c.value.parent ? [] : ["-", ...PC.rows(c.value, focus)])]);
 
 // ---------- the two menus. Both belong to this chat
-const MODES = { agent: ["Agent", "Changes files, asks before commands"], plan: ["Plan", "Runs commands, leaves your code as it is"], auto: ["Auto", S.os === "win" ? "Asks before some commands on Windows" : "Works without asking"] };
+const MODES = { agent: ["Agent", "Changes files, asks before commands"], plan: ["Plan", "Runs commands, leaves your code as it is"], auto: ["Auto", "Works without asking"] };
 function setMode(id) { if (id === "auto" && !S.prefs.autoSeen) S.dialog = { name: "auto", chat: c.value.id }; else A.setChat(c.value.id, { mode: id }); focus(); }
 const modes = computed(() => Object.entries(MODES).map(([id, [t, s]]) => ({ t, s, on: c.value?.mode === id, run: () => setMode(id) })));
 // a heading for each AI he is signed in to, their limits at the end; with one AI no headings. How hard the model works and the older models open beside the list

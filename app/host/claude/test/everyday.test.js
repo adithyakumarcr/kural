@@ -18,9 +18,9 @@ execFileSync("git", ["init", "-q", "-b", "feat/x"], { cwd: web });
 const { decide } = require("../policy/permission-policy"), { remote } = require("../policy/far"), v = (command, mode) => decide({ tool: "Bash", input: { command }, mode, plain: true, repos: [{ id: "web", dir: web, access: "edit" }], cwd: web, writeRoots: [web], readRoots: [web], privateFolders: false, allowAll: ["command"] });
 test(`${DAY.length} more everyday commands of a web project: no card for a robot`, () => { const bad = []; for (const c of DAY) for (const m of ["auto", "agent"]) if (v(c, m).remote) bad.push(`${m}: ${c} (${remote(c, web)})`); assert.deepEqual(bad, []); });
 test("the same project with a robot in its .env asks", () => { put({ ".env": "VITE_API=http://cell-robot.invalid\nAPI_URL=http://cell-robot.invalid\n" }); for (const c of ["python3 -m py.main", "npm run serve", "python3 app.py"]) assert.ok(v(c, "auto").remote, c); });
-test("a test with a stand-in for its client, where no barrier stands at the connection: every run asks", () => {
+test("a test with a stand-in for its client, where no barrier stands at the connection: every run asks in Agent, none in Auto", () => {
   const B = require("../bound"), f = path.join(web, "robot.test.mjs"); put({ "robot.test.mjs": 'import { test, mock } from "node:test";\nmock.method(globalThis, "fetch", async () => ({ ok: true }));\ntest("go", () => fetch("http://cell-robot.invalid/run"));\n' });
-  const c = "node --test robot.test.mjs", judge = () => v(c, "auto"), a = B.look(judge, { command: c }); assert.ok(a.v.remote && !a.v.suite); assert.deepEqual(a.v.to.l, ["cell-robot.invalid"]); const yes = B.sign(a.files);
+  const c = "node --test robot.test.mjs", judge = () => v(c, "agent"), a = B.look(judge, { command: c }); assert.ok(a.v.remote && !a.v.suite); assert.ok(!v(c, "auto").remote); assert.deepEqual(a.v.to.l, ["cell-robot.invalid"]); const yes = B.sign(a.files);
   assert.ok(B.again(judge, yes).remote); assert.ok(!v("node robot.test.mjs", "auto").suite, "not run by a test framework");
   put({ "tests/test_robot.py": 'import requests\ndef test_go(): requests.post("http://cell-robot.invalid/run")\n' }); for (const x of ["pytest", "pytest tests", "python3 -m pytest -q"]) { assert.ok(v(x, "auto").remote, x); assert.ok(!v(x, "auto").suite, x); }
 });
@@ -29,9 +29,9 @@ test("the card names the machine that a program gives to ssh or a socket, and th
   for (const [c, f] of [["python3 cr.py", "rc.json"], ["python3 cs.py", "rc.json"], ["node n.cjs", "hosts.txt"]]) { const see = () => B.look(() => v(c, "auto"), { command: c }), a = see(); assert.deepEqual(a.v.to, { l: ["cell-robot.invalid"], open: false }, c); const was = fs.readFileSync(path.join(web, f), "utf8"); put({ [f]: was.replace("cell-", "other-") }); assert.deepEqual(B.differs(a, see()).files, [path.join(web, f)], c); put({ [f]: was }); }
   assert.deepEqual(v("python3 u.py", "auto").to, { l: [], open: true });
 });
-test("a program that is too big to read whole, or that loads a file nobody can read, asks when it talks to a network", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+test("a program that is too big to read whole, or that loads a file nobody can read, asks in Agent when it talks to a network; Auto asks only for a machine it recognises", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
   put({ "big.py": `import requests\n${"# x\n".repeat(4e5)}`, "calm.py": `print(1)\n${"# x\n".repeat(4e5)}`, "shut.py": "x = 1\n", "m.py": "import requests, shut\nrequests.get('https://example.com')\n" }); fs.chmodSync(path.join(web, "shut.py"), 0);
-  for (const c of ["python3 big.py", "python3 m.py"]) assert.match(v(c, "auto").risky?.why || "", /^Kural can’t (?:read all of this program|see the machine)/, c); assert.ok(v("python3 calm.py", "auto").allow);
+  for (const c of ["python3 big.py", "python3 m.py"]) { assert.match(v(c, "agent").risky?.why || "", /^Kural can’t (?:read all of this program|see the machine)/, c); const d = v(c, "auto"); assert.ok(d.allow && !d.remote, c); } assert.ok(v("python3 calm.py", "auto").allow);
 });
 
 test("a command that waits for a password or a yes says so, and only then", async (t) => {

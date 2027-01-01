@@ -5,10 +5,9 @@
 
 const fs = require("fs"), path = require("path"), { within, runsLater, expand, follow, once, real, isHomeOrAbove, privateFolder, privateUse, privateWords } = require("./paths");
 const { dangerous } = require("./danger");
-const WIN = process.platform === "win32";
 const { isAtlassianRead } = require("./atlassian");
-const { plainRead, touches, secretAt } = require("./plain"), { starts, base } = require("./shell");
-const { lasting, into, boxNames, remote, machine, machines, where, BOX } = require("./far");
+const { plainRead, touches, secretAt } = require("./plain");
+const { lasting, into, boxNames, remote, machine, machines, where, BOX, BOXTO, certain } = require("./far");
 const { beyond, lookOutside, privateNames, targets, temp } = require("./beyond");
 const { changesMain, repo } = require("./main");
 const { onComputer } = require("./computer");
@@ -103,8 +102,8 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
   if (plain && tool === "PowerShell") return { deny: true, message: "Kural doesn’t run PowerShell. Use Bash: it is Git Bash here." };
   // Auto asks for nothing that happens on this computer or in its repositories (Adithya, 29 Dec 2026: "god mode"): main, a merge, a release, a connector, a
   // rule, a private folder. What is left: what may move a machine, the locks he set himself, what guards both, and a few things on websites (./browser.js).
-  // On Windows only Git Bash meets the guard in front of ssh: what cmd, node or Python start doesn't. So a command that starts such a one asks there as in Agent.
-  if (plain && WIN && mode === "auto" && tool === "Bash" && !simple(input.command, input.cwd || cwd)) mode = "agent";
+  // Nothing on this computer asks for the held key either (1 Jan 2027): only what Kural recognises as another computer or a device does (sure, ./far.js). A container, sudo,
+  // a program that Kural can't look into, a program on Windows: no question. On Linux the barrier at the connection still stops a program that goes to another one by itself.
   // (Where macOS doesn't ask by itself: in every mode but Auto. "Always" for commands is no yes to look through his Downloads.)
   const mac = privateFolders ?? process.platform === "darwin"; privateFolders = plain && mode === "auto" ? false : privateFolders ?? (mac || plain);
   // The other computer this chat works on: a rule of its own, before any other could say yes. (computer: see ./computer.js)
@@ -146,9 +145,9 @@ function decide({ tool, input = {}, mode, allowAll = false, allowAllDevice = nul
     // (watched: the barrier at the connection is in place, so only a machine that can be named is asked for before: ../barrier.c)
     // (known: what the guard in front of the programs stopped in this very command: ../guard.js)
     const main = tool === "Bash" ? changesMain(input.command, input.cwd || cwd) || known?.main || "" : changes ? mainThere(tool, input, repos) : "", danger = tool === "Bash" ? dangerous(input.command, cwd)?.why || "" : "", all = (...l) => l.filter(Boolean).join(" ");
-    const seen = watched && !/\b(sudo|doas|pkexec)\b/.test(input.command || "");      // (the barrier doesn't reach what runs as root; what goes to another program: far.js, away)
-    const far = tool === "Bash" ? remote(input.command, input.cwd || cwd, { watched: seen, alone: !watched }) || known?.far || "" : tool === "WebFetch" && near(input.url) ? "It opens a page of a computer in your network." : changes && machine(tool) ? `${c.server.replace(/^claude_ai_/, "").replace(/[_-]+/g, " ")} may move something.` : "";
-    if (far) { const box = tool === "Bash" && far.includes(BOX), y = tool === "Bash" ? over() : {}, keep = box && !known?.far && !main && !danger && lasting(input.command, input.cwd || cwd), rest = box && !!remote(input.command, input.cwd || cwd, { watched: seen, boxes: false }), to = tool === "Bash" ? machines(input.command, input.cwd || cwd, known?.to, seen) : null; if (box) to.l = keep ? [] : [...new Set([...to.l, ...boxNames(input.command, input.cwd || cwd)])]; return { ask: true, remote: true, main: !!main, ...(tool === "Bash" ? { to, ...(keep && !y.outside && !y.secret ? { suite: true } : {}), ...(box ? { box: true, ...(rest ? { rest } : { into: into(input.command, input.cwd || cwd) }) } : {}) } : {}), risky: { why: all(far, main, danger, y.outside, y.secret) } }; }
+    const sure = mode === "auto", seen = watched && (sure || !/\b(sudo|doas|pkexec)\b/.test(input.command || ""));      // (the barrier doesn't reach what runs as root; what goes to another program: far.js, away)
+    const far = tool === "Bash" ? remote(input.command, input.cwd || cwd, { watched: seen, alone: !watched, sure }) || (sure ? certain(known?.far) : known?.far) || "" : tool === "WebFetch" && near(input.url) ? "It opens a page of a computer in your network." : changes && machine(tool, sure) ? `${c.server.replace(/^claude_ai_/, "").replace(/[_-]+/g, " ")} may move something.` : "";
+    if (far) { const box = tool === "Bash" && (far.includes(BOX) || far === BOXTO), y = tool === "Bash" ? over() : {}, keep = box && !known?.far && !main && !danger && lasting(input.command, input.cwd || cwd), rest = box && !!remote(input.command, input.cwd || cwd, { watched: seen, boxes: false, sure }), to = tool === "Bash" ? machines(input.command, input.cwd || cwd, known?.to, seen) : null; if (box) to.l = keep ? [] : [...new Set([...to.l, ...boxNames(input.command, input.cwd || cwd)])]; return { ask: true, remote: true, main: !!main, ...(tool === "Bash" ? { to, ...(keep && !y.outside && !y.secret ? { suite: true } : {}), ...(box ? { box: true, ...(rest ? { rest } : { into: into(input.command, input.cwd || cwd) }) } : {}) } : {}), risky: { why: all(far, main, danger, y.outside, y.secret) } }; }
     // Main is never changed without a question (rule 3): in every mode but Auto, and "Always" doesn't cover it.
     if (main && mode !== "auto") { const y = tool !== "Bash" ? {} : over(); return { ask: true, main: true, risky: { why: all(main, danger, y.outside, y.secret) } }; }
   }
@@ -233,10 +232,6 @@ function inPlan(o) {
   if (tool !== "Bash" || (!allowedKinds(allowAll).includes("command") && (v.reads || sends(String(input.command || ""), input.cwd || cwd) || goesOut(String(input.command || ""), input.cwd || cwd, [...dirs, ...readRoots, ...granted.filter(Boolean)], (f) => free(f) || temp(path.join(f, "x"), dirs))))) return v;      // (something outside the project, or it sends something: as in Agent)
   return decide({ ...agent, allowAll: [...new Set([...allowedKinds(allowAll), "command"])] });
 }
-
-// Programs that start no other one with words of their own (Windows, Auto). git's hooks run in Git Bash, where the guard is.
-const SIMPLE = /^(git|gh|glab|cd|pushd|popd|pwd|echo|printf|true|false|test|\[|export|set|unset|sleep|date|which|type|where|ls|dir|cat|head|tail|less|more|wc|sort|uniq|cut|tr|tee|grep|egrep|fgrep|rg|sed|diff|cmp|stat|file|du|df|tree|basename|dirname|realpath|readlink|touch|mkdir|rmdir|rm|mv|cp|ln|chmod|tar|zip|unzip|gzip|gunzip|sha256sum|md5sum|jq|whoami|hostname|uname)$/;
-const simple = (cmd, cwd) => { for (const y of starts(String(cmd || ""), cwd)) if (y.code !== undefined || y.opaque || y.bad || (y.w.length && (y.w[0].raw || !SIMPLE.test(base(y.w[0].t))))) return false; return true; };
 
 /** A page of another computer in his network: opening it can start something there. */
 const near = (u) => { try { return where(new URL(/^[a-z]+:\/\//i.test(u) ? u : `http://${u}`).hostname) === "near"; } catch { return true; } };

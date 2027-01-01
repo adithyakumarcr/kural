@@ -283,7 +283,7 @@ module.exports = async (ctx) => {
     "code.run": ({ project, cmd }) => {
       const p = model.need(project), r = p.repos.find((x) => !x.missing), text = String(cmd).replace(/\r\n?/g, "\n").trim(); if (!r) throw ctx.no("missing", "This project has no folder to run it in."); if (!text || text.length > 20000 || /[\x00-\x08\x0b-\x1f\x7f\u2028\u2029]/.test(text)) throw ctx.no("wrong", "Kural can’t run this. Copy it.");
       // (what reaches a machine starts with his own Enter in the terminal: README, rule 1)
-      const wait = !!remote(text, r.dir, { watched: true, boxes: false }); if (wait && text.includes("\n")) throw ctx.no("machine", "This reaches another machine. Copy it, and run it line by line.");
+      const wait = !!remote(text, r.dir, { alone: true, sure: true }); if (wait && text.includes("\n")) throw ctx.no("machine", "This reaches another machine. Copy it, and run it line by line.");
       const run = { repo: r.id, cmd: text, run: !wait }; if (!bridge.send(p.id, "terminal", run)) runs.set(p.id, { run, at: Date.now() }); ctx.emit("code.open", { project: p.id }); return wait ? { wait } : {};
     },
     "app.start": (a) => apps.start(a),
