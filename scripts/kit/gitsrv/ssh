@@ -1,0 +1,5 @@
+#!/bin/bash
+# A stand-in for ssh, first in PATH: git@cell.test:x.git is $FAKE_DIR/remote/x.git (a link to the folder with *.git). git@closed.test: no key. git@new.test: a server ssh doesn't know. git@down.test: no such name
+[ "$1" = -G ] && exit 0; cmd="${@: -1}"; echo "$*" >> "$FAKE_DIR/ssh.log"
+case "$*" in *closed.test*) echo "git@closed.test: Permission denied (publickey)." >&2; exit 255;; *new.test*) echo "Host key verification failed." >&2; exit 255;; *down.test*) echo "ssh: Could not resolve hostname down.test: Name or service not known" >&2; exit 255;; esac
+r=$(echo "$cmd" | sed -E "s/^git-upload-pack '?\/?([^']*)'?$/\1/"); case "$cmd" in git-upload-pack*) exec git-upload-pack "$FAKE_DIR/remote/$r";; *) echo "no" >&2; exit 1;; esac

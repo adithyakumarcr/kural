@@ -1,0 +1,7 @@
+#!/bin/bash
+# A stand-in for GitHub's gh: auth status, pr create. Flags in $FAKE_DIR/forge: ghout (not signed in), ghfail
+f="$FAKE_DIR/forge"; echo "$PWD gh $*" >> "$FAKE_DIR/gh.log"
+[ "$1" = auth ] && { [ -e "$f/ghout" ] && exit 1; exit 0; }
+[ "$1 $2" = "pr create" ] && { cat >> "$FAKE_DIR/gh.log"; [ -e "$f/ghfail" ] && { echo "GraphQL: No commits between main and it (createPullRequest)" >&2; exit 1; }
+ n=$(( $(cat "$FAKE_DIR/pr-n" 2>/dev/null || echo 40) + 1 )); echo $n > "$FAKE_DIR/pr-n"; echo "https://github.com/acme/$(basename $(git config remote.origin.url) .git)/pull/$n"; exit 0; }
+exit 1

@@ -1,0 +1,11 @@
+#!/bin/bash
+# A stand-in for ssh to github.com: git@github.com:acme/x.git is $FORGE_ROOT/x.git (from core.sshCommand "FORGE_ROOT=... ssh"). Flags are files in $FAKE_DIR/forge:
+# offline, norights, nologin, slow, midway (the line breaks while pushing), <repo>-norights
+f="$FAKE_DIR/forge"; cmd="${@: -1}"; repo=$(echo "$cmd" | sed -E "s/.*acme\/([^.']+).*/\1/"); has(){ [ -e "$f/$1" ]; }
+echo "$(date +%T) $cmd" >> "$FAKE_DIR/ssh.log"
+has offline && { echo "ssh: Could not resolve hostname github.com: Name or service not known" >&2; exit 255; }
+has nologin && { echo "git@github.com: Permission denied (publickey)." >&2; exit 255; }
+has slow && sleep 6
+case "$cmd" in *receive-pack*) { has norights || has "$repo-norights"; } && { echo "ERROR: Permission to acme/$repo.git denied to try4." >&2; exit 1; }
+ has midway && { head -c 200 >/dev/null & git-receive-pack "$FORGE_ROOT/$repo.git" </dev/null | head -c 400; echo "Connection to github.com closed by remote host." >&2; exit 255; }
+ exec git-receive-pack "$FORGE_ROOT/$repo.git";; *) exec git-upload-pack "$FORGE_ROOT/$repo.git";; esac

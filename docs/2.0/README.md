@@ -99,6 +99,7 @@ done
 - The lead merges into `feat/2.0` at least after every finished step. The types in `app/protocol` are merged first, so all work against the same messages.
 - Only the frame area builds VS Code. The others start its last good build and load `app/` and `bridge/` from their own worktree, so a change is visible in seconds.
 - Each running copy gets its own `--user-data-dir`, `--extensions-dir` and port. Never the folders of the installed Kural.
+- Trying Kural by hand in a running copy, and all tests at once: `scripts/kit/README.md`. Releasing: `scripts/release/README.md`.
 - One test (`test/paths-runs-later.test.js`) fails when the path of the repository contains `.claude/`, so put worktrees beside the repository.
 
 ## Steps

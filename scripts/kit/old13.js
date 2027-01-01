@@ -1,0 +1,33 @@
+// A made-up Kural 1.3 for the wizard: node old13.js <folder> <sample folder> [--many N] [--damaged] [--settings-only]
+// -> <folder>/config and <folder>/dotkural (KURAL_TEST_OLD=<folder>). Made anew each time.
+const fs = require("fs"), path = require("path"), { DatabaseSync } = require("node:sqlite");
+const [out, sample] = process.argv.slice(2), has = (f) => process.argv.includes(f), many = has("--many") ? Number(process.argv[process.argv.indexOf("--many") + 1]) : 0;
+const put = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof v === "string" ? v : JSON.stringify(v)); };
+if (!/\/build\/run\/./.test(path.resolve(out))) throw new Error("only a folder in build/run: it is made anew"); fs.rmSync(out, { recursive: true, force: true });
+const user = path.join(out, "config/User"), ks = path.join(user, "globalStorage/kural.kural"), ext = path.join(out, "dotkural/extensions");
+const weld = path.join(sample, "weld-cell/weld-module"), scan = path.join(sample, "line-scanner/scanner-core"), lost = path.join(sample, "moved-away/old-cell");
+const T = Date.now() - 9 * 864e5, text = (v) => ({ t: "text", v }), pill = (ctx) => ({ t: "pill", ctx });
+const me = (...segments) => ({ role: "user", segments, contexts: segments.filter((s) => s.ctx).map((s) => s.ctx), sentText: segments.map((s) => s.v || "").join("") });
+const ai = (t, blocks = [], more = {}) => ({ role: "assistant", ms: 21000, t0: T, blocks: [...blocks, { k: "text", text: t }], ...more });
+let n = 0;
+const chat = (id, title, folder, name, messages, more = {}, card = {}) => { const at = T + ++n * 36e5, workspace = { key: folder, name }; put(path.join(ks, "chats", `${id}.json`), { id, title, sessionId: `s-${id}`, started: true, model: "claude-sonnet-5", mode: "agent", createdAt: at, updatedAt: at + 6e5, workspace, messages, ...more }); put(path.join(ks, "chats", `${id}.meta.json`), { id, title, workspace, updatedAt: at + 6e5, ...card }); };
+const shortcuts = [{ name: "review", text: "Review my changes. Look for bugs first, then style. {file} is a word here, not a place." }, { name: "tests", text: "Write tests with pytest for what we changed." }, { name: "explain-like-new", text: "Explain it as if I were new in the team." }];
+if (!has("--settings-only")) {
+  chat("weld-one", "Why does the gap measure wrong?", weld, "weld-module", [me(text("Look at "), pill({ kind: "file", path: "weld/gap.py" }), text(" and tell me why the gap is 0.2 mm off. My favourite number is 41.")), ai("The offset of the sensor was added **twice**. I took one out.", [{ k: "think", text: "hm", ms: 3000 }, { k: "tool", name: "Read", detail: "weld/gap.py" }, { k: "tool", name: "Edit", detail: "weld/gap.py" }], { changes: [{ file: path.join(weld, "main.py"), rel: "main.py" }] }), me(pill({ kind: "shortcut", name: "tests", text: shortcuts[1].text }), text(" please")), ai("Four tests, all pass.", [{ k: "tool", name: "Bash", detail: "pytest" }])], {}, { pinned: true });
+  chat("weld-gem", "Name the seam types", weld, "weld-module", [me(text("Which seam types do we have? Call the third one Zebra.")), ai("Butt, lap and **Zebra**.")], { model: "agy:gemini-3.8-flash" });
+  chat("weld-gpt", "Make the log shorter", weld, "weld-module", [me(text("Make the log shorter")), ai("It keeps the last 200 lines now.")], { model: "codex:default" });
+  chat("scan-own", "A model on my computer", scan, "scanner-core", [me(text("What does the scanner send?")), ai("One profile each 4 ms, 1280 points.")], { model: "ollama:qwen3:8b" });
+  chat("scan-two", "Read the profile faster", scan, "scanner-core", [me(text("Read the profile faster")), ai("It reads 1280 points at once now.")]);
+  chat("lost-one", "The old cell", lost, "old-cell", [me(text("What was the cycle time of the old cell?")), ai("38 seconds.")]);
+  chat("none-one", "A question without a folder", "", "No folder", [me(text("What is a TCP?")), ai("The tool centre point: where the tool works.")]);
+  chat("gone", "Deleted in 1.3", weld, "weld-module", [me(text("x")), ai("y")]); put(path.join(ks, "chats/gone.deleted"), "");
+  for (let i = 0; i < many; i++) chat(`m${i}`, `Old chat number ${i}`, i % 3 ? weld : scan, i % 3 ? "weld-module" : "scanner-core", Array.from({ length: 6 }, (_, k) => (k % 2 ? ai(`Answer ${k} of ${i}. ${"The torch waits for the arc before it moves. ".repeat(30)}`, [{ k: "tool", name: "Read", detail: "main.py" }]) : me(text(`Question ${k} of ${i}`)))));
+}
+put(path.join(user, "settings.json"), `{\n  // mine\n  "editor.fontSize": 15, "editor.tabSize": 2, "files.autoSave": "afterDelay", "workbench.colorTheme": "Kural Dark", "kural.chat.mode": "auto",\n  "kural.chat.shortcuts": ${JSON.stringify(shortcuts)},\n  "kural.chat.moods": ${JSON.stringify([{ id: "m1", name: "Blunt", hint: "Says it short", instructions: "Answer in at most three sentences. No praise." }, { id: "m2", name: "Teacher", hint: "Explains", instructions: "Explain each step like a patient teacher of our welders." }])},\n}`);
+put(path.join(user, "keybindings.json"), '// keys\n[{"key":"ctrl+alt+u","command":"editor.action.transformToUppercase","when":"editorTextFocus"},{"key":"ctrl+l","command":"kural.chat.open"},]');
+put(path.join(user, "snippets/python.json"), '{"Main":{"prefix":"mainx","body":["if __name__ == \\"__main__\\":"]}}');
+const entry = (id, v) => { put(path.join(ext, `${id}-${v}/package.json`), { name: id.split(".")[1], publisher: id.split(".")[0], version: v, engines: { vscode: "^1.60.0" }, displayName: `${id} test`, contributes: {} }); return { identifier: { id }, version: v, relativeLocation: `${id}-${v}`, location: { $mid: 1, path: path.join(ext, `${id}-${v}`), scheme: "file" }, metadata: {} }; };
+put(path.join(ext, "extensions.json"), [entry("shop.rainbow", "1.2.0"), entry("shop.toml", "0.9.1"), entry("shop.switched-off", "1.0.0")]);
+const db = new DatabaseSync((fs.mkdirSync(path.join(user, "globalStorage"), { recursive: true }), path.join(user, "globalStorage/state.vscdb"))); db.exec("CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB)"); const row = db.prepare("INSERT INTO ItemTable VALUES (?, ?)");
+row.run("extensionsIdentifiers/disabled", JSON.stringify([{ id: "shop.switched-off" }])); row.run("kural.kural", JSON.stringify({ "kural.whatsNew.seen": "1.3.0", "kural.devices.v1": has("--settings-only") ? [] : [{ id: "d1", name: "Cell PC", host: "127.0.0.1", port: 45011, user: "weld", auth: "key" }] })); db.close();
+if (has("--damaged")) { put(path.join(ks, "chats/broken.json"), "{nope"); fs.chmodSync(path.join(ks, "chats/scan-two.json"), 0); const f = path.join(user, "settings.json"); fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/\n\}$/, "\n  \"oops\": [1, 2\n")); }
