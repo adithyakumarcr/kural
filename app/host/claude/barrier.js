@@ -8,7 +8,7 @@
 //   5. what Claude Code starts for itself: his own MCP servers and hooks. They are no command of the chat, and a tool that moves something asks by itself
 //   6. in barrier.c: a UDP socket connected to port 0 or 1 or to Flask's 10.253.155.219:58162 ("which address do I have?"), and vcan
 // Everything else asks: chat.js, reach(). His yes counts for this address and port, for this one command.
-const fs = require("fs"), os = require("os"), path = require("path"), dns = require("dns"), crypto = require("crypto"), { spawnSync } = require("child_process"), files = require("../core/files"), { where, urls, ips } = require("./policy/hosts"), { reaches, hosts, remote, machines, inside, BOXES, KNOWN, OWNS } = require("./policy/far"), { within } = require("./policy/paths");
+const fs = require("fs"), os = require("os"), path = require("path"), dns = require("dns"), crypto = require("crypto"), { spawnSync } = require("child_process"), files = require("../core/files"), { where, urls, ips } = require("./policy/hosts"), { starting, hosts, remote, machines, inside, BOXES, KNOWN, OWNS } = require("./policy/far"), { within } = require("./policy/paths"), { named } = require("./policy/named");
 const text = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } }, base = (p) => String(p || "").split("/").pop(), real = (f) => { try { return fs.realpathSync(f); } catch { return f; } };
 
 // ---- the library
@@ -51,12 +51,12 @@ const FILES = /^(\[|\[\[|test|true|false|echo|printf|cat|tac|ls|cp|mv|rm|rmdir|m
 const harmless = (n, argv) => { const l = n === "busybox" ? argv.slice(1) : [n, ...argv.slice(1)]; return !l.length || /^--?(help|list|list-full|install)?$/.test(l[0]) || (FILES.test(base(l[0])) && !l.some((t) => /\/dev\/(?!null$|stdin$|stdout$|stderr$|u?random$|zero$|fd\/)/.test(t) || /^-(exec|execdir|ok|okdir)$|^--to-command/.test(t))); };
 /** The program that can't carry the barrier (barrier.c, kind()): null: it may start. Else what his card says: {l: the machines in its words, hash: of the program,
  *  box: it starts a container, root: it runs as root}. A static program asks wherever it lies (6D3, 7D3), but for a Go program that has no
- *  dialler in it, and tools that everybody has (KNOWN), in the usual folders of a person or a package. */
+ *  dialler in it, and tools that everybody has (KNOWN), in the usual folders of a person or a package. sure (Auto): only one whose words name another computer asks. */
 const GO = Buffer.from("net.(*Dialer)");
-function blind({ what, port, argv = [] }, { cwd, dirs, bin }) {
+function blind({ what, port, argv = [] }, { cwd, dirs, bin, sure = false }) {
   const p = real(path.resolve(cwd, what)), l = argv.slice(1).join(" "), near = [...new Set([...urls(l), ...ips(l), ...[...l.matchAll(/(?:^|\s)[\w.-]+@([\w.-]+)/g)].map((m) => m[1])])].filter((h) => where(h) === "near"), n = [what, real(path.resolve(cwd, what))].map(base).find((x) => BOXES.test(x)) || base(what), words = argv.map((t, i) => ({ t: i ? t : n, raw: false, subs: [], at: [] }));
-  if (port === 4) { if (bin && within(path.resolve(cwd, what), [bin])) return null; const why = reaches(n, words); return why ? { l: hosts(n, words).l, box: why, into: inside(words) } : null; }
-  if (/^(sudo|doas|pkexec)$/.test(n)) { const c = [n, ...argv.slice(1)].map((t) => `'${t.replace(/'/g, "'\\''")}'`).join(" "), why = remote(c, cwd); return why ? { l: machines(c, cwd).l, root: why } : null; } if (base(p) === "busybox" && harmless(base(argv[0] || "") === "busybox" || base(what) === "busybox" ? "busybox" : base(what), argv)) return null; if (near.length) return { l: near };
+  if (port === 4) { if (bin && within(path.resolve(cwd, what), [bin])) return null; const why = starting(n, words, sure); return why ? { l: hosts(n, words).l, box: why, into: inside(words) } : null; }
+  if (/^(sudo|doas|pkexec)$/.test(n)) { const c = [n, ...argv.slice(1)].map((t) => `'${t.replace(/'/g, "'\\''")}'`).join(" "), why = remote(c, cwd, { sure }); return why ? { l: machines(c, cwd).l, root: why } : null; } if (base(p) === "busybox" && harmless(base(argv[0] || "") === "busybox" || base(what) === "busybox" ? "busybox" : base(what), argv)) return null; if (near.length) return { l: near }; if (sure && !named(n, argv.slice(1))) return null;
   const theirs = within(p, [...dirs, os.tmpdir(), "/tmp", "/dev/shm"]), packed = /[\\/](node_modules|\.?venv|site-packages)[\\/]/.test(p); if (port === 3 || ((KNOWN.has(n) || KNOWN.has(base(p))) && (packed || OWNS.test(p) || (!theirs && (within(p, [os.homedir()]) || /^\/(opt|home\/linuxbrew)\//.test(p)))))) return null; let b; try { b = fs.readFileSync(p); } catch { return null; } if (b.includes("Go build ID") || b.includes("go.buildid") || b.includes("runtime.goexit")) if (!b.includes(GO)) return null; return { l: [], hash: crypto.createHash("sha256").update(b).digest("hex") };
 }
 
@@ -79,7 +79,7 @@ function makeBarrier(ctx, { repos = () => [], env = process.env } = {}) {
     }
     if (!idOf(r, l) && claude && l.some((p) => p.pid === claude)) return "Claude Code's own"; return "";
   }
-  return { idOf, own, free, meet, look, among, line, blind: (r, bin) => blind(r, { cwd: line(r.pid)[0]?.cwd || "/", dirs: repos(), bin }) };
+  return { idOf, own, free, meet, look, among, line, blind: (r, bin, sure) => blind(r, { cwd: line(r.pid)[0]?.cwd || "/", dirs: repos(), bin, sure }) };
 }
 /** The command that Kural itself saw start above this process: the outermost shell under this host. What a program writes into its own environment (the name of another command, one he said yes to) counts only where nobody is left to ask. */
 const own = (l) => { const i = l.findIndex((p) => p.pid === process.pid); return (i > 0 && l.slice(0, i).map((p) => marked(p.argv)).filter(Boolean).at(-1)) || ""; };

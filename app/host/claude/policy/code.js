@@ -21,11 +21,11 @@ const PATHS = /\bPATH["'\]}]{0,3}\s{0,4}(?:=>|=(?!=)|:|,)\s{0,4}[fr]?(["'`])([^"
 const nearIn = (h, by) => !OPEN(h) && where(h) === "near" && (!!by || /\.(local|lan|invalid)$/i.test(h) || /^[\d.]+$/.test(h));
 /** The reason, or "". by: the program that runs it, when it stands in the command itself ("" for a file). own: Python and JavaScript, whose connections
  *  net.js follows from the library to the address: there a word or an address in a text says nothing. */
-function code(t, by = "", own = false) {
+function code(t, by = "", own = false, sure = false) {
   const say = (x) => `It works on another computer (${x}).`, near = (h) => nearIn(h, by);
   const hit = RUNS.test(t) ? QUOTED.exec(t) : /^(perl|ruby|php)/.test(by) ? TICKS.exec(t) : /^(expect|tclsh)$/.test(by) ? SPAWN.exec(t) : /awk$/.test(by) ? PIPE.exec(t) : null; if (hit) return say(hit.slice(1).find(Boolean));
   if (!own && WEB.test(t) && [...ips(t), ...urls(t)].some(near)) return say(by || "network"); if (/\bwebbrowser\b/.test(t) && [...ips(t), ...urls(t)].some(near)) return say("a browser"); const lib = !own && loaded(t).find((x) => LIBS.has(x) || LIBS.has(x.split(".")[0].toLowerCase()) || LIBS.has(x.split("/")[0])); if (lib) return say(lib); if (SERIAL_IN.test(t)) return "It uses a device.";
-  if (RUNS.test(t) && /["'`]\/(?:usr\/)?(?:local\/)?s?bin\/\w{0,40}["'`]\s?[+%]/.test(t)) return "Kural can’t read which program it runs."; if (RUNS.test(t) && ownPath(t)) return "It sets its own PATH, so Kural can’t see which programs it starts."; for (const m of t.matchAll(DEV)) if (where(m[1]) !== "here") return say("/dev/tcp");
+  if (!sure && RUNS.test(t) && /["'`]\/(?:usr\/)?(?:local\/)?s?bin\/\w{0,40}["'`]\s?[+%]/.test(t)) return "Kural can’t read which program it runs."; if (!sure && RUNS.test(t) && ownPath(t)) return "It sets its own PATH, so Kural can’t see which programs it starts."; for (const m of t.matchAll(DEV)) if (where(m[1]) !== "here") return say("/dev/tcp");
   if (!own && SOCK.test(t)) for (const m of t.matchAll(OPENS)) if (!/^[^;\n]{0,80}?(["'`](?:localhost|127\.[\d.]+|::1|[^"'`]{0,100}\.sock)["'`]|AF_UNIX|gethostname)/.test(t.slice(m.index + m[0].length - 1, m.index + 120))) return say("network");
   return "";
 }

@@ -160,8 +160,8 @@ No new features. What was decided while repairing:
 | Topic | Decision |
 |---|---|
 | Auto | "Like god mode": the same as Auto in Claude Code. No card for `main` (commit, merge, pull, push, release), for connectors, rule files or a Mac's private folders, for opening a website or leaving one. This wins over rule 3 and over every "Auto too" on older pages |
-| What still asks in Auto | What may move a machine or reaches another computer or container (rule 1), a repository he locked himself, a file that may be secret on its way to ChatGPT, sending a form, paying, deleting, accepting or signing out on a website, a file sent to a website. A spoken message goes by the rules of Agent. Publishing in the browser stays refused |
-| Auto on Windows | Asks only before a command that starts another program than Git and the simple file tools (npm, node, python, cmd): what such a one starts Kural can't watch there. This wins over "Auto asks as Agent does" above |
+| What still asks in Auto | What Kural recognises as a robot, a device or another computer (rule 1; see 1 Jan 2027 below), a repository he locked himself, a file that may be secret on its way to ChatGPT, sending a form, paying, deleting, accepting or signing out on a website, a file sent to a website. A spoken message goes by the rules of Agent. Publishing in the browser stays refused |
+| Auto on Windows | As everywhere since 1 Jan 2027 (below) |
 | Run | Beside Copy at every command in an answer. It goes into the terminal at the bottom of Code: the one he sees if nothing runs in it, else another free one, a new one only when there is none. Never one on another computer. A command that reaches another machine is only written there; his Enter starts it |
 | A chat's own branch | Made at the first change that waits for a commit. A stash, a switch or a pull alone makes none: he stays on the branch he asked for |
 | The search box | Has a close button at the top right, also while an answer is shown |
@@ -174,3 +174,17 @@ No new features. What was decided while repairing:
 | What the AI only makes to show | Lies in the chat's own folder (`chats/<id>/made` in Kural's data), never in a repository unless he wants the file there. Written without a question in every mode, also in Plan. Agents use the folder of their chat, a fork gets a copy |
 | When it goes | With the chat. A deleted chat can come back for 30 days, then the disk is freed. Pictures from ChatGPT and Gemini go then too |
 | The mode of a new chat | Agent or Auto, as he chose it last, in every project and after a restart. Plan isn't kept. "Build it" goes back to the mode before Plan, a fork keeps its mode. Before he ever chose Auto it is Agent. What he says by voice still counts as Agent |
+
+## Auto: nothing on this computer asks (1 Jan 2027, alpha.10)
+
+His words: "any operation on this PC I don't have to hold and press Enter, when in Auto".
+
+| What | Decision |
+|---|---|
+| Runs at once in Auto | Everything on this computer: containers, sudo, a program of his own that Kural can't look into, cron, hidden text, a PATH of its own, also on Windows and a Mac. That Kural can't see into something is no reason to ask |
+| Still the held key in Auto | Only what Kural recognises: a program such as ssh with another host, an address of his network, a serial port or a CAN bus, a robot's or controller's name beside something Kural can't look into, a container whose command or settings name such an address |
+| This computer has more names | Its own network addresses, its name, what its hosts file turns to itself, and Docker's own network are this computer, in every mode; a cluster that runs here (kind, minikube, k3s) is it in Auto |
+| A project called robot | Its containers, pods, databases, packages, topics and web pages are none. A robot is a name where an address stands: `ROBOT_HOST=ur10e`, `--host robot-cell3`, `ssh robot`. Services of the same compose file and simulators (`ursim`, `robot-sim`) are this computer |
+| What this costs | A compiled program of his own, a container or a command with sudo that takes a robot's address from somewhere else runs without a card in Auto. On Linux every other program is still stopped at the connection itself; on Windows and a Mac nothing stands there |
+| Run beside Copy | Waits for his Enter only where Auto would ask, too |
+| Agent and Plan | As before |

@@ -194,7 +194,7 @@ class Reader {
     const text = function* (r, v) { const f = r.fill(v, at); if (f.hidden) yield dark(); else if (!f.sure) yield blind(); for (const t of f.l) yield* r.walk(t, at, deep + 1, more); };
     const own = tool(p); if (own) yield* this.inner(own, a, at, deep, more, inp);
     if (WRAP.has(p)) {
-      if (p === "command" && /^-[vV]$/.test(a[0]?.t)) return; const fed = /^(xargs|parallel)$/.test(p); if (ROOT.test(p)) more = { ...more, unseen: true }; if (AWAY.test(p)) more = { ...more, away: true };
+      if (p === "command" && /^-[vV]$/.test(a[0]?.t)) return; const fed = /^(xargs|parallel)$/.test(p); if (ROOT.test(p)) more = { ...more, unseen: true, asroot: true }; if (AWAY.test(p)) more = { ...more, away: true };
       if (DOCKER.test(p)) { const c = docker(p, w).cmd; if (!c?.length) return; more = { ...more, box: true }; yield { w: c, at, sure, cmd: x, ...more }; return void (yield* this.one(c, x, at, deep + 1, inp, more, sure)); }
       if (p === "crontab") return void (yield* this.table(a, x, at, deep, inp, more)); if (p === "flatpak" || p === "snap") { const c = app(p, w); if (!c) return; more = { ...more, app: true }; yield { w: c, at, sure, cmd: x, ...more }; return void (yield* this.one(c, x, at, deep + 1, inp, more, sure)); }
       const l = behind(p, w);

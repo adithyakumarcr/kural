@@ -2,7 +2,7 @@
 // No answer is a no. node guard-ask.js <socket> <Kural's two folders> <program> [its words]
 const fs = require("fs"), path = require("path"), net = require("net"), [sock, bin, core, prog, ...args] = process.argv.slice(2), WIN = process.platform === "win32";
 for (const s of [process.stdout, process.stderr]) s.on("error", () => {});        // (who called has gone: "git log | head")
-const cwd = () => { try { return process.cwd(); } catch { return "/"; } }, set = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(GIT_CONFIG\w*|TMPDIR|DOCKER_HOST|DOCKER_CONTEXT|CONTAINER_HOST|PGHOST|LD_PRELOAD)$/.test(k)));        // (it may stand in a folder that is gone)
+const cwd = () => { try { return process.cwd(); } catch { return "/"; } }, set = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(GIT_CONFIG\w*|TMPDIR|DOCKER_HOST|DOCKER_CONTEXT|CONTAINER_HOST|KUBECONFIG|ROS_LOCALHOST_ONLY|ROS_AUTOMATIC_DISCOVERY_RANGE|PGHOST|LD_PRELOAD)$/.test(k)));        // (it may stand in a folder that is gone)
 const no = (t, code = 126) => { process.stderr.write(`${t}\n`); process.exitCode = code; };
 const real = () => { for (const d of (process.env.PATH || "").split(path.delimiter)) { if (!d || path.resolve(d) === path.resolve(bin) || path.resolve(d).startsWith(path.resolve(core))) continue; for (const n of WIN ? [`${prog}.exe`, prog] : [prog]) { const f = path.join(d, n); try { if (fs.statSync(f).isFile()) { fs.accessSync(f, fs.constants.X_OK); return f; } } catch { /* not here */ } } } return ""; };
 const f = real(); if (!f) no(`${prog}: command not found`, 127);

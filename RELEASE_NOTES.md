@@ -1,3 +1,18 @@
+## What's new in 2.0.0-alpha.10
+
+- **Auto asks for nothing that stays on your computer.** No long press of Enter any more for Docker containers, `sudo`, your own
+  programs or anything else that runs here, also on Windows and a Mac. Your computer's own address and name, Docker's network
+  and a cluster on your computer count as here, too.
+- **Kural still asks when it sees a robot, a device or another computer**: `ssh`, an address in your network, a serial port.
+- **Good to know:** in Auto, Kural can't see where a container, a command with `sudo` or your own compiled program sends
+  something when no address stands in the command. On Windows and a Mac that is also so for other programs. Use Agent when you
+  work beside a robot that is switched on.
+
+**Tested so far:** Kural's automatic tests on Ubuntu, a Mac and Windows. Robots and other computers were stand-ins.
+
+**Who gets it.** Kural 2 offers it by itself within a day, or at once with "Look for new versions" in Settings, General; then
+click "Install and restart". Your projects, chats and settings stay.
+
 ## What's new in 2.0.0-alpha.9
 
 - **Pictures open large, and you can zoom.** A picture takes the whole window. Zoom with the mouse wheel, by pinching, with
